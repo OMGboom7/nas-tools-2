@@ -500,6 +500,11 @@ func (r *nativeBrushRunner) schedules(w http.ResponseWriter, req *http.Request) 
 		return
 	}
 	defer db.Close()
+	switch req.Pattern {
+	case "POST /api/v1/brush-tasks", "GET /api/v1/brush-tasks/options", "GET /api/v1/brush-tasks/{id}/history":
+		r.editor(w, req, db)
+		return
+	}
 	if req.Method == http.MethodPatch {
 		var edit struct{ Interval, State, PreviousInterval, PreviousState *string }
 		if !decodeServiceRequest(w, req, &edit, "刷流任务参数无效") {

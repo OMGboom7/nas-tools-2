@@ -1025,3 +1025,16 @@ a.nav-item:hover { color: #d9e5f2; background: #101e31; }
 .sites-heading__actions { flex-wrap: wrap; }
 @media (max-width: 900px) { .brush-schedules__row { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 540px) { .brush-schedules__row { grid-template-columns: minmax(0,1fr); } }
+
+.brush-editor { margin: 1rem 0; padding: 1rem; border: 1px solid #40526a; border-radius: 8px; }
+.brush-editor header { display: flex; align-items: center; justify-content: space-between; }
+.brush-editor fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.brush-editor__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem,100%),1fr)); gap: 12px; margin: 1rem 0; }
+.brush-editor label, .brush-editor__rule { display: grid; align-content: start; gap: 4px; }
+.brush-editor label.brush-editor__check { display: flex; align-items: center; gap: .5rem; }
+.brush-editor input:not([type="checkbox"]), .brush-editor select { padding: 8px; min-width: 0; width: 100%; color: inherit; background: #0d192a; border: 1px solid #40526a; border-radius: 6px; }
+.brush-editor details { border-top: 1px solid #30445d; padding: .7rem 0; }
+.brush-editor summary { cursor: pointer; }
+.brush-history { overflow-x: auto; margin: .75rem 0; }
+.brush-history caption { text-align: left; }
+.brush-history th, .brush-history td { padding: .45rem; text-align: left; }

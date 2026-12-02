@@ -31,6 +31,18 @@ func (r brushFractionRule) limit(size, remaining, available int64) (int64, error
 	if size < 0 || remaining < 0 || available <= 0 || r == (brushFractionRule{}) {
 		return 0, errBrushFraction
 	}
+	limit, err := r.targetSize(size)
+	if err != nil {
+		return 0, err
+	}
+	limit = min(limit, remaining, available)
+	if limit <= 0 {
+		return 0, errBrushFraction
+	}
+	return limit, nil
+}
+
+func (r brushFractionRule) targetSize(size int64) (int64, error) {
 	limit := size
 	if r.Ranges != "" || r.Ratios != "" {
 		bounds, ratios := strings.Split(r.Ranges, ","), strings.Split(r.Ratios, ",")
@@ -61,10 +73,6 @@ func (r brushFractionRule) limit(size, remaining, available int64) (int64, error
 			return 0, errBrushFraction
 		}
 		limit = min(max(limit, low), high)
-	}
-	limit = min(limit, remaining, available)
-	if limit <= 0 {
-		return 0, errBrushFraction
 	}
 	return limit, nil
 }

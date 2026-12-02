@@ -1895,3 +1895,27 @@ export async function saveBrushSchedule(token: string, previous: BrushSchedule, 
   const result = await readResponse(response);
   if (!result.success) throw new ApiError(result.message || "无法保存刷流周期", result.code);
 }
+
+export type BrushEditorOptions = {
+  eligible: boolean;
+  sites: { id: string; name: string; promotions?: string[] }[];
+  downloaders: { id: string; name: string }[];
+};
+
+export type BrushHistoryRow = {
+  id: string; name: string; size: string; state: "active" | "removed" | "unknown"; deadline: string; modified: string;
+};
+
+async function brushRequest<T>(token: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch("/api/v1/brush-tasks" + path, body === undefined
+    ? { headers: { Authorization: token } }
+    : { method: "POST", headers: { Authorization: token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const result = await readResponse<T>(response);
+  if (!result.success || result.data == null) throw new ApiError(result.message || "刷流任务请求失败", result.code);
+  return result.data;
+}
+
+export const getBrushOptions = (token: string) => brushRequest<BrushEditorOptions>(token, "/options");
+export const getBrushHistory = (token: string, id: string) => brushRequest<BrushHistoryRow[]>(token, "/" + encodeURIComponent(id) + "/history");
+export const createBrushTask = (token: string, key: string, fields: Record<string, string>) =>
+  brushRequest<number>(token, "", { key, fields });

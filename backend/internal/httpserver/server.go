@@ -580,9 +580,9 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	}
 	var brushAdmin *nativeBrushRunner
 	if nativeAuth != nil && nativeWords != nil && nativeSystemConfig != nil {
-		brushAdmin = &nativeBrushRunner{path: cfg.ApplicationConfigPath, auth: nativeAuth}
+		brushAdmin = &nativeBrushRunner{path: cfg.ApplicationConfigPath, auth: nativeAuth, catalog: cfg.SiteCatalogPath}
 		if cfg.DisableLegacy {
-			brushAdmin.catalog, brushAdmin.generation, brushAdmin.words, brushAdmin.settings = cfg.SiteCatalogPath, rand.Text(), nativeWords, nativeSystemConfig
+			brushAdmin.generation, brushAdmin.words, brushAdmin.settings = rand.Text(), nativeWords, nativeSystemConfig
 			rssRunner.brush = brushAdmin
 		}
 		for endpoint, action := range brushForms {
@@ -591,6 +591,9 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 			}
 		}
 		mux.HandleFunc("GET /api/v1/brush-tasks", brushAdmin.schedules)
+		mux.HandleFunc("POST /api/v1/brush-tasks", brushAdmin.schedules)
+		mux.HandleFunc("GET /api/v1/brush-tasks/options", brushAdmin.schedules)
+		mux.HandleFunc("GET /api/v1/brush-tasks/{id}/history", brushAdmin.schedules)
 		mux.HandleFunc("PATCH /api/v1/brush-tasks/{id}/schedule", brushAdmin.schedules)
 	}
 	mux.HandleFunc("POST /api/v1/rss/run", rssRunner.serveHTTP)
