@@ -1,7 +1,9 @@
 import json
+import os
 import subprocess
 
 from app.utils import SystemUtils
+from config import run_go_helper
 
 
 class FfmpegHelper:
@@ -44,21 +46,22 @@ class FfmpegHelper:
         return False
 
     @staticmethod
-    def get_video_metadata(video_path):
-        """
-        获取视频元数据
-        """
-        if not video_path:
-            return False
+    def complete_video_title(title, video_path):
+        return FfmpegHelper._probe("title", video_path, title) or title
 
+    @staticmethod
+    def get_video_metadata(video_path):
+        return FfmpegHelper._probe("metadata", video_path)
+
+    @staticmethod
+    def _probe(operation, video_path, title=""):
+        if not video_path:
+            return None
         try:
-            command = ['ffprobe', '-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', video_path]
-            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            if result.returncode == 0:
-                return json.loads(result.stdout.decode("utf-8"))
-        except Exception as e:
-            print(e)
-        return None
+            body = json.dumps({"path": os.fspath(video_path), "title": title}).encode()
+            return json.loads(run_go_helper("video-probe", operation, payload=body, timeout=35))
+        except (OSError, TypeError, ValueError, subprocess.SubprocessError):
+            return None
 
     @staticmethod
     def extract_subtitle_from_video(video_path, subtitle_path, subtitle_index=None):

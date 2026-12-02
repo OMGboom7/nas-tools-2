@@ -79,7 +79,7 @@ export async function recoverLibraryScrapeOutput(token:string,review:LibraryScra
 
 export type ScraperOptions = { scraper_nfo: Record<string, Record<string, boolean>>; scraper_pic: Record<string, Record<string, boolean>> };
 export type ScraperReceipt = { id: string; jobId: string; ordinal: number; name: string; state: string; reason?: string; updated: string; results: { name: string; state: string; reason?: string }[] };
-export type ScraperStatus = { enabled: boolean; options: ScraperOptions; fields: ScraperOptions; fingerprint: string; warnings: string[]; receipts: ScraperReceipt[] };
+export type ScraperStatus = { enabled: boolean; videoMetadata?: boolean; options: ScraperOptions; fields: ScraperOptions; fingerprint: string; warnings: string[]; receipts: ScraperReceipt[] };
 function verifiedScraperStatus(value: unknown): value is ScraperStatus {
   const s = value as ScraperStatus | null;
   return !!s && typeof s.enabled === "boolean" && /^[a-f0-9]{64}$/.test(s.fingerprint) && !!s.options?.scraper_nfo && !!s.options.scraper_pic && !!s.fields?.scraper_nfo && !!s.fields.scraper_pic && Array.isArray(s.warnings) && Array.isArray(s.receipts) && s.receipts.every((row) => typeof row.id === "string" && typeof row.jobId === "string" && Array.isArray(row.results));
@@ -93,6 +93,11 @@ export async function saveIntakeScraperOptions(token: string, fingerprint: strin
   if (!confirm || !/^[a-f0-9]{64}$/.test(fingerprint)) throw new ApiError("请审核并明确确认刮削配置", 400);
   const result = await readResponse<ScraperStatus>(await fetch("/api/v1/organization/scraper/options", { method: "PUT", headers: { Authorization: token, "Content-Type": "application/json" }, body: JSON.stringify({ fingerprint, options, confirm }) }));
   if (!result.success || result.code !== 0 || !verifiedScraperStatus(result.data)) throw new ApiError(result.message || "配置保存未核实，请只读刷新，不要自动重试", result.code);
+  return result.data;
+}
+export async function setVideoMetadata(token: string, enabled: boolean): Promise<ScraperStatus> {
+  const result = await readResponse<ScraperStatus>(await fetch("/api/v1/organization/video-metadata", { method: "PUT", headers: { Authorization: token, "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) }));
+  if (!result.success || result.code !== 0 || !verifiedScraperStatus(result.data) || result.data.videoMetadata !== enabled) throw new ApiError(result.message || "视频识别设置保存后未能核实，请刷新配置", result.code);
   return result.data;
 }
 export async function setIntakeScraperEnabled(token: string, enabled: boolean, confirm = false): Promise<ScraperStatus> {

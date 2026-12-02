@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -299,4 +300,28 @@ func TestOrganizationPreviewCapacityFailsBeforeMetadataAndCancellationJoins(t *t
 			t.Fatal(w.Code, w.Body.String())
 		}
 	})
+}
+
+func TestOrganizationVideoMetadataSwitchAndRecognition(t *testing.T) {
+	for _, binary := range []string{"ffmpeg", "ffprobe"} {
+		if _, err := exec.LookPath(binary); err != nil {
+			t.Skipf("%s unavailable", binary)
+		}
+	}
+	f, source, _, input := organizationFixture(t)
+	clip := filepath.Join(source, "Movie.2026.mkv")
+	cmd := exec.CommandContext(t.Context(), "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=s=32x720:d=0.1", "-c:v", "mpeg4", clip)
+	if log, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("create media fixture: %v: %s", err, log)
+	}
+	for _, enabled := range []bool{true, false} {
+		r := nativeJSONRequest(f.handler, "PUT", "/api/v1/organization/video-metadata", f.token, fmt.Sprintf(`{"enabled":%t}`, enabled))
+		if r.Code != 200 || !strings.Contains(r.Body.String(), fmt.Sprintf(`"videoMetadata":%t`, enabled)) {
+			t.Fatal(r.Code, r.Body.String())
+		}
+		status, plan, body := organizationPreview(t, f, input)
+		if status != 200 || len(plan.Items) != 1 || plan.Items[0].Status != "available" || strings.Contains(plan.Items[0].Target, "720p") != enabled {
+			t.Fatal(body)
+		}
+	}
 }

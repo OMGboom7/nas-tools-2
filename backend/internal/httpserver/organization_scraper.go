@@ -59,7 +59,7 @@ func (api *intakeScraper) serveStatus(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, 503, 503, "scraper receipts unavailable")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "data": map[string]any{"enabled": enabled, "options": o, "fields": scraper.Fields, "fingerprint": organization.ScrapeConfigDigest(raw), "warnings": warnings, "receipts": rows}})
+	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "data": map[string]any{"enabled": enabled, "videoMetadata": truthy(objectValue(snapshot["media"])["ffmpeg_video_meta"]), "options": o, "fields": scraper.Fields, "fingerprint": organization.ScrapeConfigDigest(raw), "warnings": warnings, "receipts": rows}})
 }
 func (api *intakeScraper) saveOptions(w http.ResponseWriter, r *http.Request) {
 	if !api.authorize(w, r) {
@@ -127,6 +127,27 @@ func (api *intakeScraper) saveOptions(w http.ResponseWriter, r *http.Request) {
 			status = 400
 		}
 		writeAPIError(w, status, status, "scraper settings not changed; refresh before any retry")
+		return
+	}
+	api.serveStatus(w, r)
+}
+
+func (api *intakeScraper) setVideoMetadata(w http.ResponseWriter, r *http.Request) {
+	if !api.authorize(w, r) {
+		return
+	}
+	var in struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !decodeOrganizationRequest(w, r, &in, "invalid video metadata setting") {
+		return
+	}
+	if in.Enabled == nil {
+		writeAPIError(w, 400, 400, "missing video metadata setting")
+		return
+	}
+	if err := api.organizer.service.configStore.Update(map[string]any{"media.ffmpeg_video_meta": *in.Enabled}); err != nil {
+		writeAPIError(w, 503, 503, "video metadata setting unavailable")
 		return
 	}
 	api.serveStatus(w, r)

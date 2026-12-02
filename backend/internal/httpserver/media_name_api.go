@@ -17,8 +17,9 @@ import (
 )
 
 type mediaNameAPI struct {
-	service    subscriptionService
-	categories mediaCategoryAPI
+	videoLabels string // Optional stream labels from the currently scanned file.
+	service     subscriptionService
+	categories  mediaCategoryAPI
 }
 
 func (api mediaNameAPI) serveAPIKey(response http.ResponseWriter, request *http.Request) {
@@ -160,6 +161,7 @@ func (api mediaNameAPI) recognizeMedia(ctx context.Context, title, subtitle, for
 	if err != nil {
 		return nil, &recognitionFailure{500, "media label configuration is unavailable"}
 	}
+	processed.Title = mediameta.AppendVideoLabels(processed.Title, api.videoLabels)
 	meta, err := mediameta.ParseWithOptionsAndPart(ctx, processed.Title, processedSubtitle.Title, options, selectedPart)
 	if err != nil {
 		return nil, &recognitionFailure{400, "invalid media metadata"}

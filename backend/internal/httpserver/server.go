@@ -1000,6 +1000,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	mux.HandleFunc("POST /api/v1/organization/library-scraper/outputs/{output}/{action}", nativeLibrary.serveOutput)
 	mux.HandleFunc("GET /api/v1/organization/scraper", nativeScraper.serveStatus)
 	mux.HandleFunc("PUT /api/v1/organization/scraper/options", nativeScraper.saveOptions)
+	mux.HandleFunc("PUT /api/v1/organization/video-metadata", nativeScraper.setVideoMetadata)
 	mux.HandleFunc("PUT /api/v1/organization/scraper/enabled", nativeScraper.setEnabled)
 	nativeSubtitles := &subtitleAPI{organizer: &organizer, transport: transport}
 	nativeOpenSubtitles := &openSubtitleAPI{subtitle: nativeSubtitles, system: nativeSystemConfig, transport: transport, browser: nativeBrowser}

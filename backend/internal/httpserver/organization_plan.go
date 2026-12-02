@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 	"github.com/0xforee/nas-tools/backend/internal/organization"
 	"github.com/0xforee/nas-tools/backend/internal/remotestore"
 )
@@ -449,8 +450,8 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 	if err != nil {
 		return fail(422, "source selection changed")
 	}
+	defer selectionRoot.Close()
 	selectedInfo, err := selectionRoot.Lstat(input.Path)
-	selectionRoot.Close()
 	if err != nil {
 		return fail(422, "source selection changed")
 	}
@@ -533,6 +534,10 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 		title := filepath.Base(file.Path)
 		if file.Path == "." {
 			title = filepath.Base(sourcePath)
+		}
+		api.recognition.videoLabels = ""
+		if truthy(media["ffmpeg_video_meta"]) && file.Disc == nil {
+			api.recognition.videoLabels = scannedVideoLabels(ctx, selectionRoot, file)
 		}
 		if assignment, exists := assignments[file.Path]; exists {
 			item.Assigned = true
@@ -780,4 +785,29 @@ func (api organizationAPI) targetName(ctx context.Context, media map[string]any,
 		relative = filepath.Join(category, relative)
 	}
 	return relative + strings.ToLower(extension), nil
+}
+
+func scannedVideoLabels(ctx context.Context, root *os.Root, file organization.File) string {
+	matches := func(info os.FileInfo) bool {
+		return info.Mode().IsRegular() && organization.Identity(info) == file.Identity && info.Size() == file.Size && info.ModTime().UnixNano() == file.Modified
+	}
+	info, err := root.Lstat(file.Path)
+	if err != nil || !matches(info) {
+		return ""
+	}
+	source, err := root.OpenFile(file.Path, mediameta.ProbeReadFlags, 0)
+	if err != nil {
+		return ""
+	}
+	defer source.Close()
+	info, err = source.Stat()
+	if err != nil || !matches(info) {
+		return ""
+	}
+	labels := mediameta.ProbeLabels(ctx, source)
+	info, err = root.Lstat(file.Path)
+	if err != nil || !matches(info) {
+		return ""
+	}
+	return labels
 }
