@@ -1,12 +1,15 @@
+import json
 import os
+
+from config import run_go_helper
 
 
 class PathUtils:
 
     @staticmethod
-    def get_dir_files(in_path, exts="", filesize=0, episode_format=None):
+    def get_dir_files(in_path, exts="", filesize=0):
         """
-        获得目录下的媒体文件列表List ，按后缀、大小、格式过滤
+        获得目录下的媒体文件列表List ，按后缀、大小过滤
         """
         if not in_path:
             return []
@@ -19,9 +22,6 @@ class PathUtils:
                     cur_path = os.path.join(root, file)
                     # 检查路径是否合法
                     if PathUtils.is_invalid_path(cur_path):
-                        continue
-                    # 检查格式匹配
-                    if episode_format and not episode_format.match(file):
                         continue
                     # 检查后缀
                     if exts and os.path.splitext(file)[-1].lower() not in exts:
@@ -38,9 +38,6 @@ class PathUtils:
                 return []
             # 检查后缀
             if exts and os.path.splitext(in_path)[-1].lower() not in exts:
-                return []
-            # 检查格式
-            if episode_format and not episode_format.match(os.path.basename(in_path)):
                 return []
             # 检查文件大小
             if filesize and os.path.getsize(in_path) < filesize:
@@ -120,30 +117,10 @@ class PathUtils:
         """
         判断是否蓝光原盘目录，是则返回原盘的根目录，否则返回空
         """
-        if not path or not os.path.exists(path):
+        if not path:
             return None
-        if os.path.isdir(path):
-            if os.path.exists(os.path.join(path, "BDMV", "index.bdmv")):
-                return path
-            elif os.path.normpath(path).endswith("BDMV") \
-                    and os.path.exists(os.path.join(path, "index.bdmv")):
-                return os.path.dirname(path)
-            elif os.path.normpath(path).endswith("STREAM") \
-                    and os.path.exists(os.path.join(os.path.dirname(path), "index.bdmv")):
-                return PathUtils.get_parent_paths(path, 2)
-            else:
-                # 电视剧原盘下会存在多个目录形如：Spider Man 2021/DIsc1, Spider Man 2021/Disc2
-                for level1 in PathUtils.get_dir_level1_medias(path):
-                    if os.path.exists(os.path.join(level1, "BDMV", "index.bdmv")):
-                        return path
-                return None
-        else:
-            if str(os.path.splitext(path)[-1]).lower() in [".m2ts", ".ts"] \
-                    and os.path.normpath(os.path.dirname(path)).endswith("STREAM") \
-                    and os.path.exists(os.path.join(PathUtils.get_parent_paths(path, 2), "index.bdmv")):
-                return PathUtils.get_parent_paths(path, 3)
-            else:
-                return None
+        payload = json.dumps({"path": os.fspath(path)}).encode()
+        return json.loads(run_go_helper("locate-disc", payload=payload)) or None
 
     @staticmethod
     def get_parent_paths(path, level: int = 1):

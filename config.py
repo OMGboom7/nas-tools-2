@@ -39,8 +39,6 @@ RMT_SUBEXT = ['.srt', '.ass', '.ssa']
 RMT_AUDIO_TRACK_EXT = ['.mka', 'flac', 'ape', 'wav']
 # 电视剧动漫的分类genre_ids
 ANIME_GENREIDS = ['16']
-# 默认过滤的文件大小，150M
-RMT_MIN_FILESIZE = 150 * 1024 * 1024
 # 删种检查时间间隔
 AUTO_REMOVE_TORRENTS_INTERVAL = 1800
 # 下载文件转移检查时间间隔，

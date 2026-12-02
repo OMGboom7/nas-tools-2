@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"path/filepath"
 
 	"github.com/0xforee/nas-tools/backend/internal/backuprestore"
 	"github.com/0xforee/nas-tools/backend/internal/config"
@@ -207,6 +208,33 @@ func execute(ctx context.Context, path, op string, q query) (any, error) {
 		return nil, err
 	}
 	return result, tx.Commit()
+}
+
+// Unprocessed reads all markers from one SQLite snapshot while retaining the
+// original spellings and order expected by the recognition and history callers.
+func Unprocessed(ctx context.Context, configPath string, paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		return paths, nil
+	}
+	keys := make([]string, len(paths))
+	for i, path := range paths {
+		keys[i] = filepath.Clean(path)
+	}
+	result, err := execute(ctx, configPath, "contains", query{Paths: keys})
+	if err != nil {
+		return nil, err
+	}
+	found, ok := result.([]bool)
+	if !ok || len(found) != len(paths) {
+		return nil, errInput
+	}
+	out := make([]string, 0, len(paths))
+	for i, path := range paths {
+		if !found[i] {
+			out = append(out, path)
+		}
+	}
+	return out, nil
 }
 
 func Clear(ctx context.Context, path string) error {

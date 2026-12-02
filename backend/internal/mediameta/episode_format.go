@@ -125,6 +125,15 @@ func (f *FilenameEpisodeFormat) Episodes(filename string, offset int) (int, *int
 }
 
 func (f *FilenameEpisodeFormat) EpisodesContext(ctx context.Context, filename string, offset int) (int, *int, error) {
+	start, end, err := f.MatchEpisodes(ctx, filename)
+	if err != nil {
+		return 0, nil, err
+	}
+	return OffsetEpisodes(start, end, offset)
+}
+
+// MatchEpisodes reads the unshifted numbers for directory candidate filtering.
+func (f *FilenameEpisodeFormat) MatchEpisodes(ctx context.Context, filename string) (int, *int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, nil, err
 	}
@@ -174,7 +183,7 @@ func (f *FilenameEpisodeFormat) EpisodesContext(ctx context.Context, filename st
 			end = &n
 		}
 	}
-	return OffsetEpisodes(start, end, offset)
+	return start, end, nil
 }
 
 // Legacy untyped episode captures accept Unicode decimal digits. Each Nd

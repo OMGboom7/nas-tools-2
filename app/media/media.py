@@ -13,7 +13,7 @@ from app.helper import MetaHelper
 from app.media.meta.metainfo import MetaInfo
 from app.media.tmdbv3api import TMDb, Movie, TV, Find, TMDbException, Discover, Trending, Episode, Genre
 from app.media.tmdbv3api.as_obj import AsObj
-from app.utils import PathUtils, EpisodeFormat, NumberUtils, StringUtils
+from app.utils import PathUtils, NumberUtils, StringUtils
 from app.utils.types import MediaType
 from config import Config, run_go_helper
 
@@ -303,7 +303,7 @@ class Media:
                                 tmdb_info=None,
                                 media_type=None,
                                 season=None,
-                                episode_format: EpisodeFormat = None,
+                                episode_numbers=None,
                                 language=None,
                                 chinese=True,
                                 append_to_response=None):
@@ -313,7 +313,7 @@ class Media:
         :param tmdb_info: 如有传入TMDB信息则以该TMDB信息赋于所有文件，否则按名称从TMDB搜索，用于手工识别时传入
         :param media_type: 媒体类型：电影、电视剧、动漫，如有传入以该类型赋于所有文件，否则按名称从TMDB搜索并识别
         :param season: 季号，如有传入以该季号赋于所有文件，否则从名称中识别
-        :param episode_format: EpisodeFormat
+        :param episode_numbers: 各文件指定的起止集号和分段
         :param language: 语言
         :param chinese: 原标题为英文时是否从别名中搜索中文名称
         :param append_to_response: 附加信息
@@ -343,6 +343,7 @@ class Media:
                 parent_parent_name = os.path.basename(PathUtils.get_parent_paths(file_path, 2))
                 # 过滤掉蓝光原盘目录下的子文件
                 if not os.path.isdir(file_path) \
+                        and os.path.splitext(file_path)[1].lower() in (".ts", ".m2ts") \
                         and PathUtils.get_bluray_dir(file_path):
                     log.info("【Meta】%s 跳过蓝光原盘文件：" % file_path)
                     continue
@@ -402,13 +403,12 @@ class Media:
                     meta_info.set_tmdb_info(tmdb_info)
                     if season and meta_info.type != MediaType.MOVIE:
                         meta_info.begin_season = int(season)
-                    if episode_format:
-                        begin_ep, end_ep, part = episode_format.split_episode(file_name)
-                        if begin_ep is not None:
-                            meta_info.begin_episode = begin_ep
-                            meta_info.part = part
-                        if end_ep is not None:
-                            meta_info.end_episode = end_ep
+                    numbering = (episode_numbers or {}).get(file_path)
+                    if numbering:
+                        meta_info.begin_episode = numbering["start"]
+                        meta_info.part = numbering["part"]
+                        if numbering["end"] is not None:
+                            meta_info.end_episode = numbering["end"]
                     # 加入缓存
                     self.save_rename_cache(file_name, tmdb_info)
                 # 按文件路程存储

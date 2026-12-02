@@ -5,47 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 	"github.com/0xforee/nas-tools/backend/internal/organization"
 )
-
-func legacyEpisodeDetails(value string) (int, *int, bool, error) {
-	if value == "" {
-		return 0, nil, false, nil
-	}
-	separator := "-"
-	filter := false
-	if strings.Contains(value, ",") {
-		separator = ","
-		filter = true
-	}
-	parts := strings.Split(value, separator)
-	if len(parts) > 2 {
-		return 0, nil, false, errors.New("invalid legacy episode details")
-	}
-	parse := func(text string) (int, error) {
-		n, err := strconv.Atoi(text)
-		if err != nil || n < 1 || n > 9999 {
-			return 0, errors.New("invalid legacy episode details")
-		}
-		return n, nil
-	}
-	start, err := parse(parts[0])
-	if err != nil {
-		return 0, nil, false, err
-	}
-	var end *int
-	if len(parts) == 2 {
-		n, err := parse(parts[1])
-		if err != nil || n < start {
-			return 0, nil, false, errors.New("invalid legacy episode details range")
-		}
-		end = &n
-	}
-	return start, end, filter, nil
-}
 
 func validateLegacySelection(choice *organization.LegacyMediaSelection) error {
 	if choice == nil {
@@ -63,7 +26,7 @@ func validateLegacySelection(choice *organization.LegacyMediaSelection) error {
 	if choice.Season != nil && (*choice.Season < 0 || *choice.Season > 99) || choice.EpisodeOffset < -99999 || choice.EpisodeOffset > 99999 || choice.MinimumMB != nil && (*choice.MinimumMB < 0 || *choice.MinimumMB > 1000000) {
 		return errors.New("legacy media selection is out of bounds")
 	}
-	if _, _, filter, err := legacyEpisodeDetails(choice.EpisodeDetails); err != nil {
+	if _, _, filter, err := mediameta.ParseEpisodeDetails(choice.EpisodeDetails); err != nil {
 		return err
 	} else if filter && choice.EpisodeFormat == "" {
 		return errors.New("legacy episode filtering requires a filename template")
@@ -87,7 +50,7 @@ func validateLegacySelection(choice *organization.LegacyMediaSelection) error {
 }
 
 func (api organizationAPI) legacySelectedRecognition(ctx context.Context, title string, choice *organization.LegacyMediaSelection) (*nativeRecognition, *recognitionFailure, bool) {
-	start, end, filter, err := legacyEpisodeDetails(choice.EpisodeDetails)
+	start, end, filter, err := mediameta.ParseEpisodeDetails(choice.EpisodeDetails)
 	if err != nil {
 		return nil, &recognitionFailure{422, err.Error()}, false
 	}

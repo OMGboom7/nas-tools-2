@@ -438,12 +438,9 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 	if result.definition.ConfigDigest == "" {
 		return fail(503, "organization configuration snapshot is unsupported")
 	}
-	minimumMB := int64(150)
-	if value, exists := media["min_filesize"]; exists {
-		minimumMB, err = strconv.ParseInt(text(value), 10, 64)
-		if err != nil || minimumMB < 0 || minimumMB > 1000000 {
-			return fail(422, "configured minimum media file size is invalid")
-		}
+	minimumMB, err := organization.MinimumMediaMB(media)
+	if err != nil {
+		return fail(422, "configured minimum media file size is invalid")
 	}
 	if input.LegacySelection != nil && input.LegacySelection.MinimumMB != nil {
 		minimumMB = *input.LegacySelection.MinimumMB

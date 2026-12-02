@@ -401,17 +401,6 @@ class DbHelper:
             ))
 
     @staticmethod
-    def unprocessed_transfer_files(paths):
-        result = []
-        for start in range(0, len(paths), 256):
-            group = paths[start:start + 256]
-            found = _transfer_cache("contains", paths=[os.path.normpath(path) for path in group])
-            if len(found) != len(group):
-                raise RuntimeError("文件转移缓存查询不完整")
-            result.extend(path for path, present in zip(group, found) if not present)
-        return result
-
-    @staticmethod
     def insert_transfer_blacklist(path):
         if path:
             _transfer_cache("record", path=os.path.normpath(path))

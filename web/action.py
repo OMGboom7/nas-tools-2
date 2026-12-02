@@ -50,7 +50,7 @@ from app.sites.site_userinfo import read_site_statistics
 from app.subscribe import Subscribe
 from app.sync import Sync
 from app.torrentremover import TorrentRemover, manage_removal_tasks
-from app.utils import StringUtils, EpisodeFormat, RequestUtils, PathUtils, \
+from app.utils import StringUtils, RequestUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
 from app.utils.types import RmtMode, OsType, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
     EventType, SystemConfigKey, RssType
@@ -915,6 +915,12 @@ class WebAction:
             outpath = os.path.normpath(outpath)
         if not os.path.exists(inpath):
             return False, "输入路径不存在"
+        try:
+            offset = int(episode_offset or 0)
+        except (TypeError, ValueError):
+            return False, "集号偏移值无效"
+        episode = ({"format": episode_format or "", "details": str(episode_details or ""),
+                    "part": episode_part or None, "offset": offset}, need_fix_all)
         if tmdbid:
             # 有输入TMDBID
             tmdb_info = Media().get_tmdb_info(mtype=media_type, tmdbid=tmdbid)
@@ -928,12 +934,7 @@ class WebAction:
                                                                tmdb_info=tmdb_info,
                                                                media_type=media_type,
                                                                season=season,
-                                                               episode=(
-                                                                   EpisodeFormat(episode_format,
-                                                                                 episode_details,
-                                                                                 episode_part,
-                                                                                 episode_offset),
-                                                                   need_fix_all),
+                                                               episode=episode,
                                                                min_filesize=min_filesize,
                                                                udf_flag=True,
                                                                ignore_download_history=ignore_download_history)
@@ -944,12 +945,7 @@ class WebAction:
                                                                rmt_mode=syncmod,
                                                                target_dir=outpath,
                                                                media_type=media_type,
-                                                               episode=(
-                                                                   EpisodeFormat(episode_format,
-                                                                                 episode_details,
-                                                                                 episode_part,
-                                                                                 episode_offset),
-                                                                   need_fix_all),
+                                                               episode=episode,
                                                                min_filesize=min_filesize,
                                                                udf_flag=True,
                                                                ignore_download_history=ignore_download_history)

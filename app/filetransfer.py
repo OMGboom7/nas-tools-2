@@ -4,6 +4,7 @@ import os
 import random
 import re
 import shutil
+import subprocess
 import traceback
 from enum import Enum
 from threading import Lock
@@ -17,10 +18,10 @@ from app.media import Media, Category, Scraper
 from app.media.meta import MetaInfo
 from app.message import Message
 from app.plugins import EventManager
-from app.utils import EpisodeFormat, PathUtils, StringUtils, SystemUtils, ExceptionUtils, NumberUtils
+from app.utils import PathUtils, StringUtils, SystemUtils, ExceptionUtils, NumberUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType, SyncType, RmtMode, EventType, ProgressKey, MovieTypes
-from config import RMT_AUDIO_TRACK_EXT, RMT_SUBEXT, RMT_MEDIAEXT, RMT_FAVTYPE, RMT_MIN_FILESIZE, DEFAULT_MOVIE_FORMAT, \
+from config import RMT_AUDIO_TRACK_EXT, RMT_SUBEXT, RMT_MEDIAEXT, RMT_FAVTYPE, DEFAULT_MOVIE_FORMAT, \
     DEFAULT_TV_FORMAT, Config, run_go_helper
 
 lock = Lock()
@@ -46,15 +47,12 @@ class FileTransfer:
     _tv_category_flag = None
     _anime_category_flag = None
     _unknown_path = None
-    _min_filesize = RMT_MIN_FILESIZE
     _filesize_cover = False
     _movie_dir_rmt_format = ""
     _movie_file_rmt_format = ""
     _tv_dir_rmt_format = ""
     _tv_season_rmt_format = ""
     _tv_file_rmt_format = ""
-    _ignored_paths = []
-    _ignored_files = ''
     _simplify_library_notification = False
 
     def __init__(self):
@@ -114,24 +112,6 @@ class FileTransfer:
                     self._unknown_path = [self._unknown_path]
                 else:
                     self._unknown_path = []
-            # 最小文件大小
-            min_filesize = media.get('min_filesize')
-            if isinstance(min_filesize, int):
-                self._min_filesize = min_filesize * 1024 * 1024
-            elif isinstance(min_filesize, str) and min_filesize.isdigit():
-                self._min_filesize = int(min_filesize) * 1024 * 1024
-            # 文件路径转移忽略词
-            ignored_paths = media.get('ignored_paths')
-            if ignored_paths:
-                if ignored_paths.endswith(";"):
-                    ignored_paths = ignored_paths[:-1]
-                self._ignored_paths = re.compile(r'%s' % re.sub(r';', r'|', ignored_paths))
-            # 文件名转移忽略词
-            ignored_files = media.get('ignored_files')
-            if ignored_files:
-                if ignored_files.endswith(";"):
-                    ignored_files = ignored_files[:-1]
-                self._ignored_files = re.compile(r'%s' % re.sub(r';', r'|', ignored_files))
             # 高质量文件覆盖
             self._filesize_cover = media.get('filesize_cover')
             # 电影重命名格式
@@ -475,7 +455,7 @@ class FileTransfer:
                        tmdb_info=None,
                        media_type: MediaType = None,
                        season=None,
-                       episode: (EpisodeFormat, bool) = None,
+                       episode=None,
                        min_filesize=None,
                        udf_flag=False,
                        root_path=False,
@@ -491,7 +471,7 @@ class FileTransfer:
         :param tmdb_info: 手动识别转移时传入的TMDB信息对象，如未输入，则按名称笔TMDB实时查询
         :param media_type: 手动识别转移时传入的文件类型，如未输入，则自动识别
         :param season: 手动识别目录或文件时传入的的字号，如未输入，则自动识别
-        :param episode: (EpisodeFormat，是否批处理匹配)
+        :param episode: (集号设置，是否批处理匹配)
         :param min_filesize: 过滤小文件大小的上限值
         :param udf_flag: 自定义转移标志，为True时代表是自定义转移，此时很多处理不一样
         :param root_path: 是否根目录下的文件
@@ -519,16 +499,16 @@ class FileTransfer:
             log.error("【Rmt】文件转移失败，目录或文件不存在：%s" % in_path)
             return __finish_transfer(False, "目录或文件不存在")
 
+        # 默认转移方式
+        if not rmt_mode:
+            rmt_mode = self._default_rmt_mode
+
         # 开始进度
         self.progress.start(ProgressKey.FileTransfer)
         log.info("【Rmt】开始处理：%s，转移方式：%s" % (in_path, rmt_mode.value))
 
         # 集定位参数
         episode = (None, False) if not episode else episode
-
-        # 默认转移方式
-        if not rmt_mode:
-            rmt_mode = self._default_rmt_mode
 
         # 检查下载记录，是否有已识别的信息
         if not tmdb_info and not ignore_download_history:
@@ -547,71 +527,21 @@ class FileTransfer:
         success_flag = True
         # 错误信息
         error_message = ""
-        # 蓝光原盘标识
-        bluray_disk_dir = None
+        request = {
+            "path": os.fspath(in_path), "files": [os.fspath(path) for path in files] if files else [],
+            "monitor": in_from == SyncType.MON, "episode": episode[0] or {},
+            "minimum": str(min_filesize) if str(min_filesize).isdigit() else "",
+        }
+        try:
+            selection = json.loads(run_go_helper("recognition-intake", payload=json.dumps(request).encode(),
+                                                 timeout=None))
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return __finish_transfer(False, "读取待整理文件失败")
+        if not selection["success"] or not selection["files"]:
+            return __finish_transfer(selection["success"], selection["message"])
 
-        # 统一转化为列表
-        if not files:
-            # 如果传入的是个目录
-            if os.path.isdir(in_path):
-                # 回收站及隐藏的文件不处理
-                if PathUtils.is_invalid_path(in_path):
-                    return __finish_transfer(False, "回收站或者隐藏文件夹")
-                # 判断是不是原盘文件夹
-                bluray_disk_dir = PathUtils.get_bluray_dir(in_path)
-                if bluray_disk_dir:
-                    file_list = [bluray_disk_dir]
-                    log.info("【Rmt】当前为蓝光原盘文件夹：%s" % str(in_path))
-                else:
-                    if str(min_filesize) == "0":
-                        # 不限制大小
-                        now_filesize = 0
-                    else:
-                        # 未输入大小限制默认为配置大小限制
-                        now_filesize = self._min_filesize if not str(min_filesize).isdigit() else int(
-                            min_filesize) * 1024 * 1024
-                    # 查找目录下的文件
-                    file_list = PathUtils.get_dir_files(in_path=in_path,
-                                                        episode_format=episode[0],
-                                                        exts=RMT_MEDIAEXT,
-                                                        filesize=now_filesize)
-                    log.debug("【Rmt】文件清单：" + str(file_list))
-                    if len(file_list) == 0:
-                        log.warn("【Rmt】%s 目录下未找到媒体文件，当前最小文件大小限制为 %s"
-                                 % (in_path, StringUtils.str_filesize(now_filesize)))
-                        return __finish_transfer(False,
-                                                 "目录下未找到媒体文件，当前最小文件大小限制为 %s"
-                                                 % StringUtils.str_filesize(now_filesize))
-            # 传入的是个文件
-            else:
-                if os.path.splitext(in_path)[-1].lower() not in RMT_MEDIAEXT:
-                    log.warn("【Rmt】不支持的媒体文件格式，不处理：%s" % in_path)
-                    return __finish_transfer(False, "不支持的媒体文件格式")
-                # 判断是不是原盘文件夹
-                bluray_disk_dir = PathUtils.get_bluray_dir(in_path)
-                if bluray_disk_dir:
-                    file_list = [bluray_disk_dir]
-                    log.info("【Rmt】当前为蓝光原盘文件夹：%s" % bluray_disk_dir)
-                else:
-                    file_list = [in_path]
-        else:
-            # 传入的是个文件列表，这些文失件是in_path下面的文件
-            file_list = files
-
-        #  过滤掉文件列表
-        file_list, msg = self.check_ignore(file_list=file_list)
-        if not file_list:
-            return __finish_transfer(True, msg)
-
-        # 目录同步模式下，过滤掉文件列表中已处理过的
-        if in_from == SyncType.MON:
-            file_list = self.dbhelper.unprocessed_transfer_files(file_list)
-            if not file_list:
-                log.info("【Rmt】所有文件均已成功转移过，没有需要处理的文件！如需重新处理，请清理缓存（服务->清理转移缓存）")
-                return __finish_transfer(True, "没有新文件需要处理")
-
-        # API搜索出媒体信息，传入一个文件列表，得出每一个文件的名称，这里是当前目录下所有的文件了
-        Medias = self.media.get_media_info_on_files(file_list, tmdb_info, media_type, season, episode[0])
+        Medias = self.media.get_media_info_on_files(selection["files"], tmdb_info, media_type, season,
+                                                   selection["episodes"])
         if not Medias:
             log.error("【Rmt】搜索媒体信息出错！")
             return __finish_transfer(False, "搜索媒体信息出错")
@@ -630,6 +560,7 @@ class FileTransfer:
 
         # 处理识别后的每一个文件或单个文件夹
         for file_item, media in Medias.items():
+            bluray_disk_dir = file_item if file_item in selection["discs"] else None
             try:
                 # 总数量
                 total_count = total_count + 1
@@ -1254,41 +1185,6 @@ class FileTransfer:
         season_name = re.sub(r"[-_\s.]*\t", "", self._tv_season_rmt_format.format(**format_dict))
         file_name = re.sub(r"[-_\s.]*\t", "", self._tv_file_rmt_format.format(**format_dict))
         return dir_name, season_name, file_name
-
-    def check_ignore(self, file_list):
-        """
-        检查过滤文件列表中忽略项目
-        :param file_list: 文件路径列表
-        """
-        if not file_list:
-            return [], ""
-        #  过滤掉文件列表中文件路径包含文件路径转移忽略词的
-        if self._ignored_paths:
-            try:
-                for file in file_list[:]:
-                    if re.findall(self._ignored_paths, os.path.dirname(file)):
-                        log.info(f"【Rmt】{file} 文件路径含转移忽略词，已忽略转移")
-                        file_list.remove(file)
-                if not file_list:
-                    return [], "排除文件路径转移忽略词后，没有新文件需要处理"
-            except Exception as err:
-                ExceptionUtils.exception_traceback(err)
-                log.error("【Rmt】文件路径转移忽略词设置有误：%s" % str(err))
-
-        #  过滤掉文件列表中文件名包含文件名转移忽略词的
-        if self._ignored_files:
-            try:
-                for file in file_list[:]:
-                    if re.findall(self._ignored_files, os.path.basename(file)):
-                        log.info(f"【Rmt】{file} 文件名包含转移忽略词，已忽略转移")
-                        file_list.remove(file)
-                if not file_list:
-                    return [], "排除文件名转移忽略词后，没有新文件需要处理"
-            except Exception as err:
-                ExceptionUtils.exception_traceback(err)
-                log.error("【Rmt】文件名转移忽略词设置有误：%s" % str(err))
-
-        return file_list, ""
 
     def get_transfer_info_by(self, tmdbid, season=None, season_episode=None):
         """

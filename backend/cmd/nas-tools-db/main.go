@@ -95,6 +95,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && (os.Args[1] == "recognition-intake" || os.Args[1] == "locate-disc") {
+		if err := organization.RecognitionIntakeCommand(context.Background(), config.ApplicationPath(), os.Args[1], os.Stdin, os.Stdout); err != nil {
+			slog.Error("recognized media selection failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "scan-sync-directories" {
 		if err := organization.ManualSyncScanCommand(context.Background(), config.ApplicationPath(), os.Stdin, os.Stdout); err != nil {
 			slog.Error("directory sync inventory failed")
