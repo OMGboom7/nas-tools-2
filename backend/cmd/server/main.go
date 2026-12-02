@@ -19,6 +19,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/dbinit"
 	"github.com/0xforee/nas-tools/backend/internal/downloadhistory"
 	"github.com/0xforee/nas-tools/backend/internal/externalindexer"
+	"github.com/0xforee/nas-tools/backend/internal/filetransfer"
 	"github.com/0xforee/nas-tools/backend/internal/filterconfig"
 	"github.com/0xforee/nas-tools/backend/internal/httpserver"
 	"github.com/0xforee/nas-tools/backend/internal/mediameta"
@@ -74,6 +75,13 @@ func main() {
 	if len(os.Args) == 3 && os.Args[1] == "media-cache" {
 		if err := mediasync.LegacyReadCommand(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin, os.Stdout); err != nil {
 			slog.Error("media index unavailable")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "transfer-file" {
+		if err := filetransfer.Command(context.Background(), os.Stdin, os.Stdout); err != nil {
+			slog.Error("invalid file transfer request")
 			os.Exit(1)
 		}
 		return
