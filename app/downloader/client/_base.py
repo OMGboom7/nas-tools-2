@@ -90,15 +90,6 @@ class _IDownloadClient(metaclass=ABCMeta):
         pass
 
     @abstractmethod
-    def get_remove_torrents(self, config):
-        """
-        获取需要清理的种子清单
-        :param config: 删种策略
-        :return: 种子ID列表
-        """
-        pass
-
-    @abstractmethod
     def add_torrent(self, **kwargs):
         """
         添加下载任务

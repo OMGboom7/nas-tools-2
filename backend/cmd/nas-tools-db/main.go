@@ -55,6 +55,20 @@ func main() {
 		return
 	}
 
+	if len(os.Args) == 2 && os.Args[1] == "removal-task-scheduler" {
+		if err := httpserver.RemovalTimerCommand(config.ApplicationPath(), os.Stdin); err != nil {
+			slog.Error("automatic torrent removal scheduler unavailable")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "removal-tasks" {
+		if err := httpserver.RemovalTasksCommand(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin, os.Stdout); err != nil {
+			slog.Error("automatic torrent removal unavailable")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "brush-tasks" {
 		if err := httpserver.BrushTasksCommand(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin, os.Stdout); err != nil {
 			slog.Error("brush task management unavailable", "error", err)

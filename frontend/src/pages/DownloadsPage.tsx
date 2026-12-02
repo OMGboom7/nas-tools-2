@@ -167,6 +167,7 @@ export function DownloadsPage({ session, currentPath, onNavigate, onLogout, onSe
       <div className="downloads-page">
         <header className="downloads-heading">
           <div><p className="eyebrow">DOWNLOAD CENTER</p><h1>下载任务</h1><p className="summary">查看下载进度，控制当前任务，并回顾最近的下载记录。</p></div>
+          {String(session.user.userid) === "0" && <button className="secondary-button" type="button" onClick={()=>onNavigate("/torrent_remove")}>自动删种</button>}
           <button className="secondary-button" type="button" onClick={() => void refresh()} disabled={state.kind === "loading"}>刷新</button>
         </header>
 

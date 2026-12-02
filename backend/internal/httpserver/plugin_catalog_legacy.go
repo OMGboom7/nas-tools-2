@@ -83,6 +83,19 @@ func (s pluginService) legacyCommandRoutes(reads map[string]http.HandlerFunc, br
 			writeAPIError(w, 410, 410, "旧文件名恢复入口已迁移，请在服务页上传 ZIP 并按提示离线恢复")
 			return
 		}
+		if s.auth != nil && (isRemovalManagement(envelope.Cmd) || envelope.Cmd == executeRemoval || envelope.Cmd == previewRemoval) {
+			api := configurationAPI{authentication: s.auth, path: s.applicationConfigPath}
+			if !api.requireAdministrator(w, r) {
+				return
+			}
+			fields, e := decodeBrushFields(bytes.NewReader(envelope.Data))
+			if e != nil {
+				writeAPIError(w, 400, 400, "自动删种操作格式无效")
+				return
+			}
+			api.removalResponse(w, r, envelope.Cmd, fields, false, s.client.Transport)
+			return
+		}
 		if s.auth != nil && recognitioncache.IsCacheAction(envelope.Cmd) {
 			api := configurationAPI{authentication: s.auth, path: s.applicationConfigPath}
 			if !api.requireAdministrator(w, r) {

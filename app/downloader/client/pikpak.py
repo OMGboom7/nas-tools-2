@@ -98,9 +98,6 @@ class PikPak(_IDownloadClient):
     def get_transfer_task(self, **kwargs):
         pass
 
-    def get_remove_torrents(self, **kwargs):
-        return []
-
     def add_torrent(self, content, download_dir=None, **kwargs):
         try:
             task = asyncio.run(self._client.offline_download(content, download_dir))

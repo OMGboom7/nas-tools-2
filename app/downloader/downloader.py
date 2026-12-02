@@ -695,25 +695,6 @@ class Downloader:
             ExceptionUtils.exception_traceback(err)
             return None
 
-    def get_remove_torrents(self, downloader_id=None, config=None):
-        """
-        查询符合删种策略的种子信息
-        :return: 符合删种策略的种子信息列表
-        """
-        if not config or not downloader_id:
-            return []
-        _client = self.__get_client(downloader_id)
-        if not _client:
-            return []
-        config["filter_tags"] = []
-        if config.get("onlynastool"):
-            config["filter_tags"] = config["tags"] + [PT_TAG]
-        else:
-            config["filter_tags"] = config["tags"]
-        torrents = _client.get_remove_torrents(config=config)
-        torrents.sort(key=lambda x: x.get("name"))
-        return torrents
-
     def get_downloading_torrents(self, downloader_id=None, ids=None, tag=None):
         """
         查询正在下载中的种子信息

@@ -82,9 +82,6 @@ class Pan115(_IDownloadClient):
     def get_transfer_task(self, **kwargs):
         pass
 
-    def get_remove_torrents(self, **kwargs):
-        return []
-
     def add_torrent(self, content, download_dir=None, **kwargs):
         if not self._client:
             return False

@@ -102,9 +102,6 @@ class Aria2(_IDownloadClient):
             trans_tasks.append({'path': os.path.join(true_path, name).replace("\\", "/"), 'id': torrent.get("gid")})
         return trans_tasks
 
-    def get_remove_torrents(self, **kwargs):
-        return []
-
     def add_torrent(self, content, download_dir=None, **kwargs):
         if not self._client:
             return None

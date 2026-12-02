@@ -15,7 +15,9 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/config"
 )
 
-func brushPageLink(path string) string {
+func brushPageLink(path string) string { return classicPageLink(path, "brushtask") }
+
+func classicPageLink(path, page string) string {
 	cfg, err := config.NewStore(path).Snapshot()
 	if err != nil {
 		return ""
@@ -32,7 +34,7 @@ func brushPageLink(path string) string {
 		return ""
 	}
 	q := u.Query()
-	q.Set("next", "brushtask")
+	q.Set("next", page)
 	u.RawQuery = q.Encode()
 	return u.String()
 }

@@ -12,6 +12,7 @@ import { SearchPage } from "./pages/SearchPage";
 import { SitesPage } from "./pages/SitesPage";
 import { ServicesPage } from "./pages/ServicesPage";
 import { SubscriptionsPage } from "./pages/SubscriptionsPage";
+import { RemovalTasks } from "./components/RemovalTasks";
 import { RecognitionCachePanel } from "./components/RecognitionCachePanel";
 import { SiteStatisticsPanel } from "./components/SiteStatisticsPanel";
 import { SystemMessageCenter } from "./components/SystemMessageCenter";
@@ -93,6 +94,12 @@ export function App() {
       onNavigate={handleNavigate} onLogout={handleLogout}>
       <RecognitionCachePanel key={JSON.stringify([session.token, path])} token={session.token}
         bookmark={path.slice("/tmdbcache".length)} onSessionExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
+  }
+  if (path === "/torrent_remove" && String(session.user.userid) === "0") {
+    return <WorkspaceLayout user={session.user} currentPath="/downloads" section="下载管理" page="自动删种"
+      onNavigate={handleNavigate} onLogout={handleLogout}>
+      <RemovalTasks key={session.token} token={session.token} onSessionExpired={handleSessionExpired} />
     </WorkspaceLayout>;
   }
   if (path === "/messages") {

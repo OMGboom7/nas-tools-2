@@ -49,7 +49,7 @@ from app.sites import Sites, SiteUserInfo, SiteCookie, SiteConf
 from app.sites.site_userinfo import read_site_statistics
 from app.subscribe import Subscribe
 from app.sync import Sync
-from app.torrentremover import TorrentRemover
+from app.torrentremover import TorrentRemover, manage_removal_tasks
 from app.utils import StringUtils, EpisodeFormat, RequestUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
 from app.utils.types import RmtMode, OsType, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
@@ -205,11 +205,11 @@ class WebAction:
             "update_sites_cookie_ua": self.__update_sites_cookie_ua,
             "update_site_cookie_ua": self.__update_site_cookie_ua,
             "set_site_captcha_code": self.__set_site_captcha_code,
-            "update_torrent_remove_task": self.__update_torrent_remove_task,
-            "get_torrent_remove_task": self.__get_torrent_remove_task,
-            "delete_torrent_remove_task": self.__delete_torrent_remove_task,
-            "get_remove_torrents": self.__get_remove_torrents,
-            "auto_remove_torrents": self.__auto_remove_torrents,
+            "update_torrent_remove_task": partial(manage_removal_tasks, "update_torrent_remove_task"),
+            "get_torrent_remove_task": partial(manage_removal_tasks, "get_torrent_remove_task"),
+            "delete_torrent_remove_task": partial(manage_removal_tasks, "delete_torrent_remove_task"),
+            "get_remove_torrents": partial(manage_removal_tasks, "get_remove_torrents"),
+            "auto_remove_torrents": partial(manage_removal_tasks, "auto_remove_torrents"),
             "list_brushtask_torrents": partial(manage_brush_tasks, "list_brushtask_torrents"),
             "set_system_config": self.__set_system_config,
             "get_site_user_statistics": self.get_site_user_statistics,
@@ -344,7 +344,7 @@ class WebAction:
         # 启动自定义订阅服务
         RssChecker()
         # 启动自动删种服务
-        TorrentRemover()
+        TorrentRemover().init_config()
         # 加载插件
         PluginManager()
         WebAction._telegram_receiver.start()
@@ -4141,60 +4141,6 @@ class WebAction:
         code = data.get("code")
         value = data.get("value")
         SiteCookie().set_code(code=code, value=value)
-        return {"code": 0}
-
-    @staticmethod
-    def __update_torrent_remove_task(data):
-        """
-        更新自动删种任务
-        """
-        flag, msg = TorrentRemover().update_torrent_remove_task(data=data)
-        if not flag:
-            return {"code": 1, "msg": msg}
-        else:
-            return {"code": 0}
-
-    @staticmethod
-    def __get_torrent_remove_task(data=None):
-        """
-        获取自动删种任务
-        """
-        if data:
-            tid = data.get("tid")
-        else:
-            tid = None
-        return {"code": 0, "detail": TorrentRemover().get_torrent_remove_tasks(taskid=tid)}
-
-    @staticmethod
-    def __delete_torrent_remove_task(data):
-        """
-        删除自动删种任务
-        """
-        tid = data.get("tid")
-        flag = TorrentRemover().delete_torrent_remove_task(taskid=tid)
-        if flag:
-            return {"code": 0}
-        else:
-            return {"code": 1}
-
-    @staticmethod
-    def __get_remove_torrents(data):
-        """
-        获取满足自动删种任务的种子
-        """
-        tid = data.get("tid")
-        flag, torrents = TorrentRemover().get_remove_torrents(taskid=tid)
-        if not flag or not torrents:
-            return {"code": 1, "msg": "未获取到符合处理条件种子"}
-        return {"code": 0, "data": torrents}
-
-    @staticmethod
-    def __auto_remove_torrents(data):
-        """
-        执行自动删种任务
-        """
-        tid = data.get("tid")
-        TorrentRemover().auto_remove_torrents(taskids=tid)
         return {"code": 0}
 
     @staticmethod
