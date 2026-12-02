@@ -40,10 +40,16 @@ func (r *nativeBrushRunner) identify(ctx context.Context, c brushScanCandidate) 
 	if err != nil {
 		return brushMediaInput{}, nil, err
 	}
-	meta, err := mediameta.ParseWithOptionsAndPart(ctx, processed.Title, "", options, nil)
+	meta, err := mediameta.ParseWithOptions(ctx, processed.Title, "", options)
 	if err != nil {
 		return brushMediaInput{}, nil, err
 	}
+	info, _ := classicLocalTitle(c.Brush.Title, processed, meta)
+	info["site"], info["enclosure"], info["size"] = c.SiteName, c.Brush.Enclosure, c.Brush.Size
+	return brushMediaInput{Type: text(info["type"])}, info, nil
+}
+
+func classicLocalTitle(title string, processed wordconfig.ProcessResult, meta mediameta.Metadata) (map[string]any, mediameta.EpisodeInfo) {
 	// Original video parsers treat a bare one-to-four digit video filename
 	// as an episode, including names that otherwise resemble a release year.
 	ext := filepath.Ext(processed.Title)
@@ -52,12 +58,12 @@ func (r *nativeBrushRunner) identify(ctx context.Context, c brushScanCandidate) 
 		n, _ := strconv.Atoi(number)
 		meta = mediameta.Metadata{Episodes: mediameta.EpisodeInfo{TV: true, Episode: &n}}
 	}
-	media := brushMediaInput{Type: "电影"}
+	label := "电影"
 	ep := meta.Episodes
 	seasons := brushEpisodeList(ep.Season, ep.EndSeason)
 	seasonCount := len(seasons)
 	if ep.TV {
-		media.Type = "电视剧"
+		label = "电视剧"
 		if len(seasons) == 0 {
 			seasons = []int{1}
 		}
@@ -76,20 +82,20 @@ func (r *nativeBrushRunner) identify(ctx context.Context, c brushScanCandidate) 
 	}
 	info := map[string]any{
 		"id": nil, "orgid": nil, "tmdb_id": nil, "imdb_id": nil, "title": nil, "year": brushOptionalText(meta.Year),
-		"type": media.Type, "media_type": media.Type, "vote": 0, "image": nil, "overview": "", "link": "",
+		"type": label, "media_type": label, "vote": 0, "image": nil, "overview": "", "link": "",
 		"season": seasons, "episode": brushEpisodeList(ep.Episode, ep.EndEpisode), "backdrop": "../static/img/tmdb.webp", "poster": "",
-		"org_string": c.Brush.Title, "rev_string": processed.Title, "subtitle": nil,
+		"org_string": title, "rev_string": processed.Title, "subtitle": nil,
 		"cn_name": brushOptionalText(strings.Join(cn, " ")), "en_name": brushOptionalText(cases.Title(language.Und).String(strings.Join(en, " "))),
 		"total_seasons": seasonCount, "total_episodes": ep.Count, "part": brushOptionalText(meta.Part),
 		"resource_type": brushOptionalText(meta.Source), "resource_effect": brushOptionalText(meta.Effect), "resource_pix": brushOptionalText(meta.Resolution),
 		"resource_team": brushOptionalText(meta.Team), "customization": brushOptionalText(meta.Customization), "video_encode": brushOptionalText(meta.VideoCodec), "audio_encode": brushOptionalText(meta.AudioCodec),
 		"category": "", "douban_id": 0, "keyword": nil, "original_language": nil, "original_title": nil, "release_date": nil, "networks": nil, "runtime": 0,
-		"fav": "0", "rss_sites": []string{}, "search_sites": []string{}, "site": c.SiteName, "site_order": 0, "user_name": nil, "enclosure": c.Brush.Enclosure,
-		"res_order": 0, "filter_rule": nil, "over_edition": nil, "size": c.Brush.Size, "seeders": 0, "peers": 0, "page_url": nil, "upload_volume_factor": nil,
+		"fav": "0", "rss_sites": []string{}, "search_sites": []string{}, "site": nil, "site_order": 0, "user_name": nil, "enclosure": nil,
+		"res_order": 0, "filter_rule": nil, "over_edition": nil, "size": 0, "seeders": 0, "peers": 0, "page_url": nil, "upload_volume_factor": nil,
 		"download_volume_factor": nil, "hit_and_run": nil, "rssid": nil, "save_path": nil, "download_setting": nil,
 		"ignored_words": processed.Ignored, "replaced_words": processed.Replaced, "offset_words": processed.Offsets,
 	}
-	return media, info, nil
+	return info, ep
 }
 
 func brushOptionalText(s string) any {
@@ -102,10 +108,10 @@ func brushOptionalText(s string) any {
 func brushEpisodeList(first, last *int) []int {
 	list := []int{}
 	if first != nil {
-		end := *first
-		if last != nil {
-			end = *last
+		if last == nil {
+			return []int{*first}
 		}
+		end := *last
 		for i := *first; i <= end; i++ {
 			list = append(list, i)
 		}

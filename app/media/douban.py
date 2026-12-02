@@ -1,6 +1,4 @@
-import json
 import random
-import subprocess
 from threading import Lock
 from time import sleep
 
@@ -14,7 +12,6 @@ from app.utils import ExceptionUtils, StringUtils
 from app.utils import RequestUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType
-from config import run_go_helper
 
 lock = Lock()
 prefer_webp = True
@@ -26,38 +23,6 @@ def get_douban_detail(doubanid, mtype=None, wait=False):
     if mtype:
         return douban_subject("movie" if mtype == MediaType.MOVIE else "tv", doubanid) or None
     return douban_subject("movie", doubanid) or douban_subject("tv", doubanid) or None
-
-
-def search_douban_medias(keyword, mtype: MediaType = None, season=None, episode=None, page=1):
-    if not keyword or mtype not in (None, MediaType.MOVIE, MediaType.TV):
-        return []
-    kind = "movie" if mtype == MediaType.MOVIE else "tv" if mtype else ""
-    query = {"title": keyword, "kind": kind, "page": int(page)}
-    try:
-        rows = json.loads(run_go_helper("search-titles", "douban", payload=json.dumps(query).encode(), timeout=40))
-    except (OSError, ValueError, subprocess.SubprocessError):
-        log.warn("【Douban】豆瓣词条搜索暂不可用")
-        return []
-    medias = []
-    for row in rows:
-        media = MetaInfo(title=row["title"])
-        media.title = row["title"]
-        media.type = MediaType.MOVIE if row["kind"] == "movie" else MediaType.TV
-        if (season or episode) and media.type != MediaType.TV:
-            continue
-        if season and season != 1 and media.begin_season != season:
-            continue
-        if episode and str(episode).isdigit():
-            media.begin_episode = int(episode)
-            media.title = f"{media.title} 第{episode}集"
-        media.year = row["year"]
-        media.tmdb_id = f"DB:{row['id']}"
-        media.douban_id = row["id"]
-        media.overview = row["overview"]
-        media.poster_path = row["image"]
-        media.vote_average = row["vote"]
-        medias.append(media)
-    return medias
 
 
 @singleton
@@ -191,7 +156,6 @@ class DouBan:
             sleep(time)
         return self.doubanweb.user(cookie=self.cookie, userid=userid)
 
-    search_douban_medias = staticmethod(search_douban_medias)
 
     def get_media_detail_from_web(self, doubanid):
         """

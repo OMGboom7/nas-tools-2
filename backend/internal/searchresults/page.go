@@ -15,13 +15,13 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/mediasync"
 )
 
-type mediaQuery struct {
+type MediaQuery struct {
 	Movie bool   `json:"movie"`
 	Title string `json:"title"`
 	Year  string `json:"year"`
 	ID    string `json:"id"`
 }
-type mediaState struct {
+type MediaState struct {
 	Favorite     string  `json:"fav"`
 	Subscription any     `json:"rssid"`
 	ItemID       *string `json:"item_id"`
@@ -67,7 +67,7 @@ func withPageReader(ctx context.Context, path string, read func(context.Context,
 	return read(ctx, &r)
 }
 
-func (r *pageReader) libraryID(ctx context.Context, q mediaQuery) (*string, error) {
+func (r *pageReader) libraryID(ctx context.Context, q MediaQuery) (*string, error) {
 	if q.Title == "" {
 		return nil, nil
 	}
@@ -93,8 +93,8 @@ func (r *pageReader) libraryID(ctx context.Context, q mediaQuery) (*string, erro
 	return mediasync.IndexedTitleID(ctx, r.media, r.server, q.Title, q.Year, q.ID, q.Movie)
 }
 
-func (r *pageReader) state(ctx context.Context, q mediaQuery) (mediaState, error) {
-	state := mediaState{Favorite: "0", Subscription: ""}
+func (r *pageReader) state(ctx context.Context, q MediaQuery) (MediaState, error) {
+	state := MediaState{Favorite: "0", Subscription: ""}
 	if q.Title == "" {
 		return state, nil
 	}
@@ -129,7 +129,7 @@ func (r *pageReader) state(ctx context.Context, q mediaQuery) (mediaState, error
 		var id int64
 		err := r.user.QueryRowContext(ctx, "SELECT ID FROM "+table+" WHERE TMDBID=? ORDER BY ID LIMIT 1", q.ID).Scan(&id)
 		if err == nil {
-			return mediaState{Favorite: "1", Subscription: id}, nil
+			return MediaState{Favorite: "1", Subscription: id}, nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return state, err
@@ -157,7 +157,7 @@ func (r *pageReader) state(ctx context.Context, q mediaQuery) (mediaState, error
 			return state, err
 		}
 		if q.ID == "" || existing == "" || existing == q.ID {
-			return mediaState{Favorite: "1", Subscription: id}, nil
+			return MediaState{Favorite: "1", Subscription: id}, nil
 		}
 		// Old clients distinguish a conflicting same-title subscription (null)
 		// from a title with no matching subscription at all (empty string).
@@ -173,10 +173,10 @@ func (r *pageReader) state(ctx context.Context, q mediaQuery) (mediaState, error
 	return state, err
 }
 
-func mediaStates(ctx context.Context, path string, queries []mediaQuery) ([]mediaState, error) {
-	states := make([]mediaState, 0, len(queries))
+func MediaStates(ctx context.Context, path string, queries []MediaQuery) ([]MediaState, error) {
+	states := make([]MediaState, 0, len(queries))
 	err := withPageReader(ctx, path, func(ctx context.Context, r *pageReader) error {
-		cache := map[mediaQuery]mediaState{}
+		cache := map[MediaQuery]MediaState{}
 		for _, q := range queries {
 			state, ok := cache[q]
 			if !ok {
@@ -210,7 +210,7 @@ func SavedPage(ctx context.Context, path string) (map[string]any, error) {
 			}
 			title, _ := h["title"].(string)
 			year, _ := h["year"].(string)
-			state, err := r.state(ctx, mediaQuery{Movie: h["type_key"] == "MOV", ID: id, Title: title, Year: year})
+			state, err := r.state(ctx, MediaQuery{Movie: h["type_key"] == "MOV", ID: id, Title: title, Year: year})
 			if err != nil {
 				return err
 			}

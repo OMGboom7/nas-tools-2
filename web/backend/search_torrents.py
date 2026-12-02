@@ -317,7 +317,7 @@ def search_media_by_message(started, in_from: SearchType, user_id, user_name=Non
 
         # 搜索名称
         try:
-            medias = WebUtils.search_media_infos(keyword=content)
+            medias = WebUtils.search_media_infos(keyword=content, chat=True)
         except TMDbException:
             Message().send_channel_msg(expected_scope=scope, channel=in_from, title="TMDB 词条搜索暂不可用", user_id=user_id)
             return
@@ -328,7 +328,7 @@ def search_media_by_message(started, in_from: SearchType, user_id, user_name=Non
                                        user_id=user_id)
             return
 
-        choices = medias[:8]
+        choices = [_selected_media(candidate) for candidate in medias[:8]]
         for media in choices:
             media.rss_sites = criteria["rss"]
             media.search_sites = criteria["indexers"]

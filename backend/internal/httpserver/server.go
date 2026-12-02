@@ -717,6 +717,11 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	mux.HandleFunc("POST /api/v1/subscriptions/history/{type}/{id}/{action}", subscriptions.controlHistory)
 	discovery := discoveryService{client: &http.Client{Transport: transport}, images: images, config: nativeConfig, databasePath: nativeUserDatabasePath, mediaCache: &mediaSync}
 	mediaDetails := mediaDetailAPI{service: subscriptions, cache: &mediaSync, discovery: discovery, auth: nativeAuth}
+	titleCatalog := mediaTitleCatalog{mediaDetailAPI: mediaDetails, categories: organizer.recognition.categories}
+	if nativeWords != nil {
+		mux.HandleFunc("POST /api/v1/media/search", titleCatalog.serve)
+		mux.HandleFunc("GET /api/v1/media/search", titleCatalog.serve)
+	}
 	mux.HandleFunc("GET /media_detail", mediaDetailRedirect)
 	mux.HandleFunc("POST /media_detail", mediaDetailRedirect)
 	mux.HandleFunc("GET /api/v1/media/details/{kind}/{id}", mediaDetails.serveDetail)
@@ -1037,6 +1042,9 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
+	if nativeWords != nil {
+		commandHandlers["search_media_infos"] = titleCatalog.serve
+	}
 	if nativeAuth != nil || cfg.DisableLegacy {
 		mux.HandleFunc("POST /api/v1/library/sync/start", mediaSync.compatSyncStart)
 		commandHandlers["get_search_result"] = readSavedSearch

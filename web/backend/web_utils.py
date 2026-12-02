@@ -1,13 +1,15 @@
 from functools import lru_cache
 
-import cn2an
+import json
+import subprocess
 
 from app.media import Media, Bangumi
-from app.media.douban import get_douban_detail, search_douban_medias
+from app.media.douban import get_douban_detail
 from app.media.meta import MetaInfo
 from app.utils import StringUtils, ExceptionUtils, SystemUtils, RequestUtils, IpUtils
 from app.utils.types import MediaType
-from config import Config
+from config import Config, run_go_helper
+from app.media.tmdbv3api import TMDbException
 from version import APP_VERSION
 
 
@@ -113,44 +115,15 @@ class WebUtils:
         return None
 
     @staticmethod
-    def search_media_infos(keyword, source=None, page=1):
-        """
-        搜索TMDB或豆瓣词条
-        :param: keyword 关键字
-        :param: source 渠道 tmdb/douban
-        :param: season 季号
-        :param: episode 集号
-        """
+    def search_media_infos(keyword, source=None, page=1, *, chat=False):
         if not keyword:
             return []
-        mtype, key_word, season_num, episode_num, _, content = StringUtils.get_keyword_from_string(keyword)
-        if source == "tmdb":
-            use_douban_titles = False
-        elif source == "douban":
-            use_douban_titles = True
-        else:
-            use_douban_titles = Config().get_config("laboratory").get("use_douban_titles")
-        if use_douban_titles:
-            medias = search_douban_medias(keyword=key_word, mtype=mtype, season=season_num,
-                                          episode=episode_num, page=page)
-        else:
-            meta_info = MetaInfo(title=content)
-            tmdbinfos = Media().get_tmdb_infos(title=meta_info.get_name(),
-                                               year=meta_info.year,
-                                               mtype=mtype,
-                                               page=page)
-            medias = []
-            for tmdbinfo in tmdbinfos:
-                tmp_info = MetaInfo(title=keyword)
-                tmp_info.set_tmdb_info(tmdbinfo)
-                if meta_info.type != MediaType.MOVIE and tmp_info.type == MediaType.MOVIE:
-                    continue
-                if tmp_info.begin_season:
-                    tmp_info.title = "%s 第%s季" % (tmp_info.title, cn2an.an2cn(meta_info.begin_season, mode='low'))
-                if tmp_info.begin_episode:
-                    tmp_info.title = "%s 第%s集" % (tmp_info.title, meta_info.begin_episode)
-                medias.append(tmp_info)
-        return medias
+        query = {"keyword": keyword, "searchtype": source or "", "page": int(page)}
+        try:
+            return json.loads(run_go_helper("search-titles", "catalog-chat" if chat else "catalog",
+                                            payload=json.dumps(query, ensure_ascii=False).encode(), timeout=75))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise TMDbException("影视词条查询暂不可用") from None
 
     @staticmethod
     def get_page_range(current_page, total_page):

@@ -19,7 +19,7 @@ func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) 
 	var q struct {
 		ID      *int64
 		Rows    []row
-		Queries []mediaQuery
+		Queries []MediaQuery
 	}
 	input := &io.LimitedReader{R: in, N: 64 << 20}
 	decoder := json.NewDecoder(input)
@@ -32,7 +32,7 @@ func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) 
 		if q.Queries == nil || q.Rows != nil || q.ID != nil {
 			return errInput
 		}
-		values, err := mediaStates(ctx, path, q.Queries)
+		values, err := MediaStates(ctx, path, q.Queries)
 		if err != nil {
 			return err
 		}

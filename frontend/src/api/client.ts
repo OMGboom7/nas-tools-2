@@ -1985,3 +1985,12 @@ export const getBrushOptions = (token: string) => brushRequest<BrushEditorOption
 export const getBrushHistory = (token: string, id: string) => brushRequest<BrushHistoryRow[]>(token, "/" + encodeURIComponent(id) + "/history");
 export const createBrushTask = (token: string, key: string, fields: Record<string, string>) =>
   brushRequest<number>(token, "", { key, fields });
+
+export type TitleSearchHit = { fav: string; id: string | number; type: string; title: string; year: string | number | null; poster: string; overview: string };
+export async function searchMediaTitles(token: string, keyword: string, source: string, page: number, signal?: AbortSignal): Promise<TitleSearchHit[]> {
+  const params = new URLSearchParams({ keyword, source, page: String(page) });
+  const response = await fetch(`/api/v1/media/search?${params}`, { headers: { Authorization: token }, signal });
+  const result = await readResponse<{ result: TitleSearchHit[] }>(response);
+  if (!result.success || !Array.isArray(result.data?.result)) throw new ApiError(result.message || "影视词条查询失败", result.code);
+  return result.data.result;
+}

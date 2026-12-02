@@ -34,6 +34,9 @@ type tmdbTitleChoice struct {
 }
 
 func SearchTitlesCommand(ctx context.Context, configPath, provider string, in io.Reader, out io.Writer) error {
+	if provider == "catalog" || provider == "catalog-chat" {
+		return mediaCatalogCommand(ctx, configPath, provider == "catalog-chat", in, out)
+	}
 	if provider == "recognize" {
 		return recognitionLookupCommand(ctx, configPath, in, out)
 	}

@@ -60,3 +60,12 @@ func TestSearchKeywordCommand(t *testing.T) {
 		t.Fatalf("%s: %v", &out, err)
 	}
 }
+
+func TestCatalogTitlePreservesMixedAndLargeOrdinals(t *testing.T) {
+	for title, want := range map[string]int{"星海 第2百3集": 230, "星海 第一百零一集": 101, "星海 第10101集": 10101, "星海 S02E06": 6} {
+		meta, err := ParseCatalogTitle(t.Context(), title, LabelOptions{})
+		if err != nil || meta.Title != "星海" || meta.Episodes.Episode == nil || *meta.Episodes.Episode != want {
+			t.Fatalf("%q: %+v, %v", title, meta, err)
+		}
+	}
+}

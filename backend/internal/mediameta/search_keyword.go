@@ -1,6 +1,7 @@
 package mediameta
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -82,6 +83,48 @@ func ParseSearchKeyword(input string) (SearchKeyword, error) {
 		parsed.Title = parsed.Year
 	}
 	return parsed, nil
+}
+
+// ParseCatalogTitle applies the interactive numeral grammar to explicit season
+// and episode tokens while retaining filename recognition for the rest of a title.
+func ParseCatalogTitle(ctx context.Context, title string, options LabelOptions) (Metadata, error) {
+	normalized := title
+	var season, episode *int
+	for _, part := range []struct {
+		pattern *regexp.Regexp
+		suffix  string
+		large   **int
+	}{{searchSeason, "季", &season}, {searchEpisode, "集", &episode}} {
+		first := true
+		normalized = part.pattern.ReplaceAllStringFunc(normalized, func(token string) string {
+			match := part.pattern.FindStringSubmatch(token)
+			n, err := searchOrdinal(match[1])
+			if err != nil {
+				return token
+			}
+			// Filename ranges are bounded. A single interactive ordinal can be
+			// larger and still represents just one item in the result.
+			if first && n > 10000 {
+				*part.large = &n
+			}
+			first = false
+			return "第" + strconv.Itoa(min(n, 10000)) + part.suffix
+		})
+	}
+	meta, err := ParseWithOptions(ctx, normalized, "", options)
+	if err != nil {
+		return Metadata{}, err
+	}
+	if season != nil && meta.Episodes.Season != nil && *meta.Episodes.Season == 10000 && meta.Episodes.EndSeason == nil {
+		meta.Episodes.Season = season
+	}
+	if episode != nil && meta.Episodes.Episode != nil && *meta.Episodes.Episode == 10000 && meta.Episodes.EndEpisode == nil {
+		meta.Episodes.Episode = episode
+	}
+	if normalized != title {
+		meta.Team, meta.Customization, err = MatchLabels(ctx, title, options)
+	}
+	return meta, err
 }
 
 // The interactive search grammar accepts Chinese digits, colloquial hundreds

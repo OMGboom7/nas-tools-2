@@ -78,9 +78,9 @@ func TestSavedPageUsesOriginalSubscriptionRulesAndSelectedLibrary(t *testing.T) 
 		}
 		prev = idx
 	}
-	q := mediaQuery{Movie: true, Title: "conflict", ID: "24", Year: "2025"}
-	b := f.call(t, "states", row{"queries": []mediaQuery{q, {Title: "Show S02", ID: "BG:other", Year: "2025"}, q}})
-	var states []mediaState
+	q := MediaQuery{Movie: true, Title: "conflict", ID: "24", Year: "2025"}
+	b := f.call(t, "states", row{"queries": []MediaQuery{q, {Title: "Show S02", ID: "BG:other", Year: "2025"}, q}})
+	var states []MediaState
 	if json.Unmarshal(b, &states) != nil || len(states) != 3 || !reflect.DeepEqual(states[0], states[2]) || states[0].Favorite != "2" || *states[0].ItemID != "local movie" || states[1].Subscription != float64(8) {
 		t.Fatal(string(b))
 	}

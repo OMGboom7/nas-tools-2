@@ -5,6 +5,7 @@ import { PeoplePage } from "./pages/PeoplePage";
 import { PersonCreditsPage } from "./pages/PersonCreditsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
+import { TitleSearchPage } from "./pages/TitleSearchPage";
 import { DiscoveryPage } from "./pages/DiscoveryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
@@ -78,6 +79,11 @@ export function App() {
   }
   if (path.startsWith("/recommend?")) {
     const query = new URLSearchParams(path.slice("/recommend?".length));
+    if (query.get("type") === "SEARCH") {
+      return <WorkspaceLayout user={session.user} currentPath="/discover" section="探索" page="影视搜索" onNavigate={handleNavigate} onLogout={handleLogout}>
+        <TitleSearchPage onNavigate={handleNavigate} key={JSON.stringify([session.token, path])} token={session.token} query={query} onSessionExpired={handleSessionExpired} />
+      </WorkspaceLayout>;
+    }
     if (query.get("subtype") === "person") {
       return <WorkspaceLayout user={session.user} currentPath="/discover" section="媒体" page="参演作品" onNavigate={handleNavigate} onLogout={handleLogout}>
         <PersonCreditsPage key={JSON.stringify([session.token, path])} token={session.token} query={query} onNavigate={handleNavigate} onSessionExpired={handleSessionExpired} />

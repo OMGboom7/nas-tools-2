@@ -2044,9 +2044,8 @@ class WebAction:
             # 搜索词条
             Keyword = data.get("keyword")
             Source = data.get("source")
-            medias = WebUtils.search_media_infos(
+            res_list = WebUtils.search_media_infos(
                 keyword=Keyword, source=Source, page=CurrentPage)
-            res_list = [media.to_dict() for media in medias]
         elif Type == "DOWNLOADED":
             # 近期下载
             res_list = self.get_downloaded({
@@ -3177,7 +3176,7 @@ class WebAction:
         medias = WebUtils.search_media_infos(keyword=SearchWord,
                                              source=SearchSourceType)
 
-        return {"code": 0, "result": [media.to_dict() for media in medias]}
+        return {"code": 0, "result": medias}
 
     @staticmethod
     def get_movie_rss_list():
