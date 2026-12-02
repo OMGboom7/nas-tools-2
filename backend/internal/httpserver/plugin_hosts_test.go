@@ -1,6 +1,8 @@
 package httpserver
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -171,5 +173,47 @@ func TestHostsPluginLifecycleWithoutPython(t *testing.T) {
 	untouched, _ := os.ReadFile(renamed)
 	if strings.Contains(string(untouched), "next.local") {
 		t.Fatal("symlink target changed")
+	}
+}
+
+func TestCustomHostsCommandWithSavedMappings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hosts")
+	original := "127.0.0.1 localhost\n# CustomHostsPlugin\n127.0.0.5 obsolete\n"
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(input string) (bool, []string, error) {
+		var output bytes.Buffer
+		err := CustomHostsCommand(context.Background(), []string{"apply", path}, strings.NewReader(input), &output)
+		var status struct {
+			Applied bool
+			Invalid []string
+		}
+		if err == nil {
+			err = json.Unmarshal(output.Bytes(), &status)
+		}
+		return status.Applied, status.Invalid, err
+	}
+	active, invalid, err := run(`["::1 localhost-v6\n","bad address\n"]`)
+	if err != nil || !active || len(invalid) != 1 || invalid[0] != "bad address\n" {
+		t.Fatalf("active=%v invalid=%q err=%v", active, invalid, err)
+	}
+	want := "127.0.0.1 localhost\n# CustomHostsPlugin\n::1\tlocalhost-v6\n# End CustomHostsPlugin\n"
+	for _, tc := range []struct {
+		input             string
+		active, malformed bool
+	}{
+		{`"::1 localhost-v6"`, true, false}, {`"invalid"`, false, false},
+		{`null`, false, false}, {`{"hosts":"bad"}`, false, true},
+		{`["::1 ok",false]`, false, true}, {`"::1 ok" true`, false, true},
+	} {
+		active, _, err := run(tc.input)
+		if active != tc.active || (err != nil) != tc.malformed {
+			t.Fatalf("%s: active=%t err=%v", tc.input, active, err)
+		}
+		content, err := os.ReadFile(path)
+		if err != nil || string(content) != want {
+			t.Fatalf("file=%q err=%v", content, err)
+		}
 	}
 }

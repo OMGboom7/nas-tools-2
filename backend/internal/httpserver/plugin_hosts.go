@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -19,6 +21,48 @@ type nativeHostsPlugin struct {
 
 func (service pluginService) nativeHosts(id string) bool {
 	return strings.TrimSpace(id) == "CustomHosts" && service.system != nil && service.hosts != nil
+}
+
+func hostsFormFields() []any {
+	return []any{map[string]any{"type": "div", "content": []any{
+		[]any{map[string]any{"title": "Hosts 映射", "type": "textarea", "tooltip": "将有效映射写入系统 Hosts 文件", "content": map[string]any{"id": "hosts", "rows": 10, "placeholder": "每行一个配置，格式为：ip host1 host2 ..."}}},
+		[]any{map[string]any{"title": "无效映射", "type": "textarea", "readonly": true, "tooltip": "请在上方 Hosts 映射中修正这些行", "content": map[string]any{"id": "err_hosts", "rows": 3}}},
+		[]any{map[string]any{"title": "开启 Hosts 同步", "type": "switch", "id": "enable", "tooltip": "开启后将映射写入系统 Hosts 文件"}},
+	}}}
+}
+
+// CustomHostsCommand runs on the data host selected by the original plugin
+// manager. Mappings come from stdin. The manager supplies the system file path.
+func CustomHostsCommand(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
+	if len(args) == 1 && args[0] == "fields" {
+		return json.NewEncoder(out).Encode(hostsFormFields())
+	}
+	if len(args) != 2 || args[0] != "apply" || !filepath.IsAbs(args[1]) {
+		return customhosts.ErrInput
+	}
+	// JSON escaping can expand one input byte to six, plus array delimiters.
+	const maxJSON = 512 << 10
+	raw, err := io.ReadAll(io.LimitReader(in, maxJSON+1))
+	if err != nil {
+		return err
+	}
+	var lines any
+	if len(raw) > maxJSON || json.Unmarshal(raw, &lines) != nil {
+		return customhosts.ErrInput
+	}
+	input, err := nativeHostsInput(lines)
+	if err != nil {
+		return err
+	}
+	result, err := customhosts.Apply(ctx, args[1], input)
+	if err != nil {
+		return err
+	}
+	invalid := make([]string, 0, len(result.Invalid))
+	for _, line := range result.Invalid {
+		invalid = append(invalid, line.Text+"\n")
+	}
+	return json.NewEncoder(out).Encode(map[string]any{"applied": result.Applied, "invalid": invalid})
 }
 
 func hostsPluginDetail(values map[string]any) pluginConfigDetail {

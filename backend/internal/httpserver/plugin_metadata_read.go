@@ -554,12 +554,7 @@ func (service pluginService) metadataLegacyListRoute() http.Handler {
 				if !service.auth.service.IsAdministrator(claims.Username) {
 					continue
 				}
-				fields := []any{map[string]any{"type": "div", "content": []any{
-					[]any{map[string]any{"title": "Hosts 映射", "type": "textarea", "content": map[string]any{"id": "hosts", "rows": 5}}},
-					[]any{map[string]any{"title": "无效映射", "type": "textarea", "readonly": true, "content": map[string]any{"id": "err_hosts", "rows": 3}}},
-					[]any{map[string]any{"title": "开启 Hosts 同步", "type": "switch", "id": "enable"}},
-				}}}
-				result[id] = map[string]any{"name": "自定义Hosts", "desc": "修改系统hosts文件，加速网络访问。", "version": "1.0", "icon": "hosts.png", "prefix": "customhosts_", "color": "#02C4E0", "fields": fields, "config": config, "state": active}
+				result[id] = map[string]any{"name": "自定义Hosts", "desc": "修改系统hosts文件，加速网络访问。", "version": "1.0", "icon": "hosts.png", "prefix": "customhosts_", "color": "#02C4E0", "fields": hostsFormFields(), "config": config, "state": active}
 				continue
 			}
 			detail := metadataPluginFields(id, config)

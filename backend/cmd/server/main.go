@@ -380,6 +380,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "custom-hosts" {
+		if err := httpserver.CustomHostsCommand(context.Background(), os.Args[2:], os.Stdin, os.Stdout); err != nil {
+			slog.Error("custom-hosts", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "plugin-page" {
 		if err := pluginpage.Convert(os.Stdin, os.Stdout); err != nil {
 			slog.Error("plugin-page", "error", err)
