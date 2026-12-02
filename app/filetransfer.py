@@ -6,7 +6,6 @@ import re
 import subprocess
 import traceback
 from enum import Enum
-from threading import Lock
 from time import sleep
 from uuid import uuid4
 
@@ -16,13 +15,10 @@ from app.helper import DbHelper, ProgressHelper
 from app.helper import ThreadHelper
 from app.media import Media, Category, Scraper
 from app.plugins import EventManager
-from app.utils import PathUtils, SystemUtils, ExceptionUtils
+from app.utils import PathUtils, ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType, SyncType, RmtMode, ProgressKey
 from config import RMT_MEDIAEXT, Config, run_go_helper
-
-lock = Lock()
-
 
 @singleton
 class FileTransfer:
@@ -66,35 +62,6 @@ class FileTransfer:
                                                           RmtMode.COPY)
 
     @staticmethod
-    def __transfer_command(file_item, target_file, rmt_mode):
-        """
-        使用系统命令处理单个文件
-        :param file_item: 文件路径
-        :param target_file: 目标文件路径
-        :param rmt_mode: RmtMode转移方式
-        """
-        with lock:
-            mode = rmt_mode.name.lower() if isinstance(rmt_mode, RmtMode) else "copy"
-            retcode, retmsg = SystemUtils.transfer(mode, file_item, target_file)
-        if retcode != 0:
-            log.error("【Rmt】%s" % retmsg)
-        return retcode
-
-    @staticmethod
-    def __transfer_other_files(org_name, new_name, rmt_mode, over_flag):
-        request = {"source": os.fspath(org_name), "target": os.fspath(new_name),
-                   "mode": rmt_mode.name.lower(), "overwrite": over_flag}
-        try:
-            result = json.loads(run_go_helper("transfer-companions", payload=json.dumps(request).encode(),
-                                              timeout=None))
-        except (OSError, ValueError, subprocess.SubprocessError) as err:
-            log.error("【Rmt】附件转移失败：%s" % err)
-            return -1
-        if result["code"]:
-            log.error("【Rmt】附件转移失败：%s" % result["message"])
-        return result["code"]
-
-    @staticmethod
     def _transfer_tree(kind, source, target, mode):
         request = {"kind": kind, "source": os.fspath(source), "target": os.fspath(target),
                    "mode": mode.name.lower()}
@@ -113,39 +80,16 @@ class FileTransfer:
             return False
         return self._target_query("contains", source=os.fspath(path))
 
-    def __transfer_file(self, file_item, plan, rmt_mode):
-        new_file = plan["target"]
-        old_file = plan["previous"]
-        over_flag = plan["action"] == "replace"
-        if rmt_mode not in ModuleConf.REMOTE_RMT_MODES:
-            request = {"source": os.fspath(file_item), "target": new_file, "mode": rmt_mode.name.lower(),
-                       "previous": old_file, "revision": plan.get("revision", ""),
-                       "sourceRevision": plan.get("sourceRevision", "")}
-            result = json.loads(run_go_helper("install-organized-file", payload=json.dumps(request).encode(),
-                                              timeout=None))
-            if result["code"]:
-                log.error("【Rmt】文件转移失败：%s" % result["message"])
-            return result["code"]
-        file_name = os.path.basename(file_item)
-        if not over_flag and os.path.exists(new_file):
-            log.warn("【Rmt】文件已存在：%s" % new_file)
-            return -1
-        retcode = self.__transfer_other_files(file_item, new_file, rmt_mode, over_flag)
-        if retcode != 0:
-            return retcode
-        if over_flag and old_file and os.path.isfile(old_file):
-            log.info("【Rmt】正在删除已存在的文件：%s" % old_file)
-            os.remove(old_file)
-        log.info("【Rmt】正在转移文件：%s 到 %s" % (file_name, new_file))
-        retcode = self.__transfer_command(file_item=file_item,
-                                          target_file=new_file,
-                                          rmt_mode=rmt_mode)
-        if retcode == 0:
-            log.info("【Rmt】文件 %s %s完成" % (file_name, rmt_mode.value))
-        else:
-            log.error("【Rmt】文件 %s %s失败，错误码 %s" % (file_name, rmt_mode.value, str(retcode)))
-            return retcode
-        return 0
+    @staticmethod
+    def __transfer_file(file_item, plan, rmt_mode):
+        request = {"source": os.fspath(file_item), "target": plan["target"], "mode": rmt_mode.name.lower(),
+                   "previous": plan["previous"], "revision": plan.get("revision", ""),
+                   "sourceRevision": plan.get("sourceRevision", "")}
+        result = json.loads(run_go_helper("install-organized-file", payload=json.dumps(request).encode(),
+                                          timeout=None))
+        if result["code"]:
+            log.error("【Rmt】文件转移失败：%s" % result["message"])
+        return result["code"]
 
     @staticmethod
     def _transfer_notice(operation, run, **fields):
@@ -377,7 +321,7 @@ class FileTransfer:
 
                 plan = self._media_target("placement", media, dist_path, source=os.fspath(file_item),
                                          bluRay=bool(bluray_disk_dir),
-                                         remote=rmt_mode in ModuleConf.REMOTE_RMT_MODES,
+                                         mode=rmt_mode.name.lower(), remote=rmt_mode in ModuleConf.REMOTE_RMT_MODES,
                                          manual=bool(udf_flag), softlink=rmt_mode == RmtMode.SOFTLINK)
                 ret_dir_path = plan["directory"]
                 ret_file_path = plan["stem"] or None
@@ -544,7 +488,9 @@ class FileTransfer:
     @staticmethod
     def _target_query(action, **params):
         request = {"action": action, **params}
-        return json.loads(run_go_helper("organization-target", payload=json.dumps(request).encode(), timeout=60))
+        # Replacing remote media reads the previous object before approving its revision.
+        timeout = None if action == "placement" and params.get("remote") else 60
+        return json.loads(run_go_helper("organization-target", payload=json.dumps(request).encode(), timeout=timeout))
 
     def _media_target(self, action, media, dest=None, kind=None, **options):
         kind = kind or media.type.name.lower()

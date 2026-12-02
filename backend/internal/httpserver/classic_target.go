@@ -15,17 +15,18 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/backuprestore"
 	"github.com/0xforee/nas-tools/backend/internal/config"
 	"github.com/0xforee/nas-tools/backend/internal/diskusage"
+	"github.com/0xforee/nas-tools/backend/internal/filetransfer"
 	"github.com/0xforee/nas-tools/backend/internal/organization"
 	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 )
 
 type classicTargetQuery struct {
-	BeginEpisode                         int
-	Action, Kind, Source, Root, Category string
-	Categorized, HasSeason, HasEpisode   bool
-	BluRay, Softlink, Manual, Remote     bool
-	Size                                 int64
-	Fields                               map[string]any
+	BeginEpisode                               int
+	Action, Kind, Source, Root, Category, Mode string
+	Categorized, HasSeason, HasEpisode         bool
+	BluRay, Softlink, Manual, Remote           bool
+	Size                                       int64
+	Fields                                     map[string]any
 }
 type classicTarget struct {
 	Directory       string `json:"directory"`
@@ -232,7 +233,7 @@ func classicDirectoryExists(root, relative string) (bool, error) {
 	return true, nil
 }
 
-func classicTargetLayout(q classicTargetQuery, names []string, favorite string) (classicTarget, error) {
+func classicTargetLayout(ctx context.Context, q classicTargetQuery, names []string, favorite string) (classicTarget, error) {
 	var target classicTarget
 	if q.Root == "" || q.Categorized && q.Category != "" && (!filepath.IsLocal(q.Category) || filepath.Base(q.Category) != q.Category || strings.ContainsAny(q.Category, "\\/\x00\r\n") || q.Category == ".") {
 		return target, organization.ErrPath
@@ -242,8 +243,18 @@ func classicTargetLayout(q classicTargetQuery, names []string, favorite string) 
 	if q.Categorized {
 		group = q.Category
 	}
+	directoryExists := classicDirectoryExists
+	if q.Remote && q.Mode != "" {
+		directoryExists = func(root, relative string) (bool, error) {
+			_, exists, isDir, err := filetransfer.RemoteStat(ctx, q.Mode, filepath.Join(root, relative))
+			if err == nil && exists && !isDir {
+				return false, organization.ErrPath
+			}
+			return exists, err
+		}
+	}
 	if q.Action == "lookup" && q.Kind == "movie" && q.Categorized {
-		ok, err := classicDirectoryExists(q.Root, filepath.Join(favorite, dir))
+		ok, err := directoryExists(q.Root, filepath.Join(favorite, dir))
 		if err != nil {
 			return target, err
 		}
@@ -255,7 +266,7 @@ func classicTargetLayout(q classicTargetQuery, names []string, favorite string) 
 		return target, nil
 	}
 	relative := filepath.Join(group, dir)
-	exists, err := classicDirectoryExists(q.Root, relative)
+	exists, err := directoryExists(q.Root, relative)
 	if err != nil {
 		return target, err
 	}
@@ -264,6 +275,23 @@ func classicTargetLayout(q classicTargetQuery, names []string, favorite string) 
 		return target, nil
 	}
 	target.File = filepath.Join(target.Directory, names[len(names)-1])
+	if q.Remote && q.Mode != "" {
+		entries, err := filetransfer.RemoteEntries(ctx, q.Mode, target.Directory)
+		if err != nil {
+			return target, err
+		}
+		for _, ext := range localMediaExtensionOrder {
+			file := target.File + ext
+			if isDir, found := entries[filepath.Base(file)]; found {
+				if isDir {
+					return target, organization.ErrPath
+				}
+				target.File, target.FileExists = file, true
+				break
+			}
+		}
+		return target, nil
+	}
 	if exists {
 		for _, ext := range localMediaExtensionOrder {
 			file := target.File + ext
@@ -381,12 +409,12 @@ func ClassicTargetCommand(ctx context.Context, path string, in io.Reader, out io
 			return err
 		}
 	}
-	target, err := classicTargetLayout(q, names, favorite)
+	target, err := classicTargetLayout(ctx, q, names, favorite)
 	if err != nil {
 		return err
 	}
 	if placement {
-		plan, err := classicPlacement(target, q, truthy(media["filesize_cover"]))
+		plan, err := classicPlacement(ctx, target, q, truthy(media["filesize_cover"]))
 		if err != nil {
 			return err
 		}

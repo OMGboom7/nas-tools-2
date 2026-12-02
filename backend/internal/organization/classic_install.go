@@ -57,7 +57,7 @@ func ClassicInstallCommand(ctx context.Context, path string, in io.Reader, out i
 		return errors.New("invalid organized file transfer request")
 	}
 	q := companionRequest{Source: request.Source, Target: request.Target, Mode: request.Mode, Overwrite: request.Previous != ""}
-	if RemoteMode(q.Mode) || q.Overwrite != (request.Revision != "") || q.Overwrite != (request.SourceRevision != "") || q.Overwrite && (q.Mode == "softlink" ||
+	if q.Overwrite != (request.Revision != "") || q.Overwrite != (request.SourceRevision != "") || q.Overwrite && (q.Mode == "softlink" ||
 		FileKind(request.Previous) != "media" || companionStem(request.Previous) != companionStem(q.Target)) {
 		return ErrPath
 	}

@@ -262,6 +262,9 @@ func transferClassicFiles(ctx context.Context, path string, q companionRequest, 
 		return err
 	}
 	if media != nil {
+		if RemoteMode(q.Mode) {
+			return installClassicRemote(ctx, q, *media, files)
+		}
 		return installClassicFile(ctx, q, *media, files)
 	}
 	return applyCompanions(ctx, q, files)

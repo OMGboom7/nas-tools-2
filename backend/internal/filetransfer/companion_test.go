@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -89,4 +90,73 @@ func TestCompanionMinIOClient(t *testing.T) {
 		}
 	}
 
+}
+
+func TestRemotePublishKeepsVersionsOnUncertainReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX MinIO fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FIXTURE_REMOTE", dir)
+	const mc = `#!/bin/sh
+set -eu
+case "$1" in
+--json)
+  [ "$2" = stat ]
+  object="$FIXTURE_REMOTE/${3#NASTOOL/}"
+  if [ -f "$object" ]; then
+    size=$(wc -c < "$object")
+    echo "{\"status\":\"success\",\"type\":\"file\",\"size\":$size}"
+  else
+    echo '{"status":"error","error":{"cause":{"error":{"Code":"NoSuchKey"}}}}'
+    exit 1
+  fi ;;
+cat) cat "$FIXTURE_REMOTE/${2#NASTOOL/}" ;;
+cp)
+  target="$FIXTURE_REMOTE/${3#NASTOOL/}"
+  case "$2" in
+    NASTOOL/*) source="$FIXTURE_REMOTE/${2#NASTOOL/}" ;;
+    *) source="$2" ;;
+  esac
+  case "$2:$3" in
+    NASTOOL/*:NASTOOL/bucket/film.mkv) printf partial > "$target"; exit 31 ;;
+  esac
+  cp "$source" "$target" ;;
+*) exit 90 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "mc"), []byte(mc), 0700); err != nil {
+		t.Fatal(err)
+	}
+	bucket := filepath.Join(dir, "bucket")
+	if err := os.Mkdir(bucket, 0700); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(bucket, "film.mkv")
+	src := filepath.Join(dir, "input.mkv")
+	for p, data := range map[string]string{src: "new", dest: "old"} {
+		if err := os.WriteFile(p, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const key = "/bucket/film.mkv"
+	prior, err := RemoteFileDigest(t.Context(), "minio", key, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = PublishRemoteFile(t.Context(), "minio", src, key, prior)
+	if err == nil {
+		t.Fatal("unacknowledged publication succeeded")
+	}
+	backups, e := filepath.Glob(filepath.Join(bucket, ".nastool-upload-*.previous"))
+	if e != nil || len(backups) != 1 || !strings.Contains(err.Error(), filepath.Base(backups[0])) {
+		t.Fatal(backups, err, e)
+	}
+	for p, want := range map[string]string{src: "new", dest: "partial", backups[0]: "old", strings.TrimSuffix(backups[0], ".previous"): "new"} {
+		raw, e := os.ReadFile(p)
+		if e != nil || string(raw) != want {
+			t.Fatal(p, string(raw), e)
+		}
+	}
 }
