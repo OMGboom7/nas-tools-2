@@ -438,7 +438,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 			recognition: &mediaNameAPI{service: subscriptionService{client: &http.Client{Transport: transport}, configStore: nativeConfig, systemConfig: nativeSystemConfig, words: nativeWords}, categories: mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}},
 		}
 	}
-	readSavedSearch := savedSearchResults(nativeAuth, cfg.ApplicationConfigPath)
+	readSavedSearch := savedSearchResults(nativeAuth, cfg.ApplicationConfigPath, cfg.DisableLegacy)
 	if nativeAuth != nil || cfg.DisableLegacy {
 		mux.HandleFunc("POST /api/v1/search/result", readSavedSearch)
 	}
@@ -1080,6 +1080,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
 	if cfg.DisableLegacy && nativeAuth != nil {
 		registerSystemMaintenance(mux, commandHandlers, nativeAuth, maintenance)
+		classicSearch := classicSearchAPI{catalog: titleCatalog, search: search.native, path: cfg.ApplicationConfigPath}
+		mux.HandleFunc("POST /api/v1/search/keyword", classicSearch.serve)
+		commandHandlers["search"] = classicSearch.serve
 		services := manualServiceAPI{auth: nativeAuth, search: subscriptionRunner, jobs: mediaSync.manualJobs, configPath: cfg.ApplicationConfigPath}
 		mux.HandleFunc("POST /api/v1/service/run", services.serve)
 		commandHandlers["sch"] = services.serve

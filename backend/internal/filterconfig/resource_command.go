@@ -18,8 +18,8 @@ import (
 type resourceRequest struct {
 	Op         string
 	LocalTitle LocalTitleMatch
-	Filter     resourceFilter
-	Scope      releaseScope
+	Filter     ResourceFilter
+	Scope      ReleaseScope
 	Group      int64
 }
 
@@ -47,7 +47,7 @@ func (session *resourceSession) evaluate(ctx context.Context, request resourceRe
 		return request.LocalTitle.Decide(), nil
 	}
 	if request.Op == "scope" {
-		return request.Scope.matches(), nil
+		return request.Scope.Matches(), nil
 	}
 	group := request.Group
 	if request.Op == "match" {
@@ -62,7 +62,7 @@ func (session *resourceSession) evaluate(ctx context.Context, request resourceRe
 	}
 	switch request.Op {
 	case "match":
-		return request.Filter.evaluate(ctx, session.groups)
+		return request.Filter.Evaluate(ctx, session.groups)
 	case "highest", "needsPromotion":
 		selected, err := selectResourceGroup(session.groups, group)
 		if err != nil {

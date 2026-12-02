@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/externalindexer"
 	"github.com/0xforee/nas-tools/backend/internal/searchcache"
+	"github.com/0xforee/nas-tools/backend/internal/siteconfig"
 )
 
 var errNativeSearchSelection = errors.New("requested search indexer is not enabled")
@@ -21,12 +23,23 @@ var errNativeSearchSelection = errors.New("requested search indexer is not enabl
 // Empty requested means the currently enabled global set, as in legacy RSS.
 // Nonempty requested is a strict subset; unavailable selections never widen it.
 func (service *nativeExternalResourceSearch) fetchResources(ctx context.Context, keyword string, requested []string) ([]externalindexer.Resource, error) {
-	return service.fetchSelectedResources(ctx, keyword, requested, nil)
+	return service.fetchSelectedResources(ctx, keyword, requested, nil, nil)
+}
+
+type classicIndexerQuery struct {
+	names  []string
+	kind   string
+	sites  map[string]siteconfig.Site
+	failed error
+}
+
+func (q *classicIndexerQuery) accepts(name string) bool {
+	return q == nil || len(q.names) == 0 || slices.Contains(q.names, name)
 }
 
 // A site page is limited to one enabled external indexer. A blank query
 // requests its recent releases, while normal searches require a keyword.
-func (service *nativeExternalResourceSearch) fetchSelectedResources(ctx context.Context, keyword string, requested []string, page *int) ([]externalindexer.Resource, error) {
+func (service *nativeExternalResourceSearch) fetchSelectedResources(ctx context.Context, keyword string, requested []string, page *int, classic *classicIndexerQuery) ([]externalindexer.Resource, error) {
 	if page != nil && (len(requested) != 1 || (!strings.HasSuffix(requested[0], "-jackett") && !strings.HasSuffix(requested[0], "-prowlarr"))) {
 		return nil, errNativeSearchSelection
 	}
@@ -101,7 +114,7 @@ func (service *nativeExternalResourceSearch) fetchSelectedResources(ctx context.
 	}
 	resources := []externalindexer.Resource{}
 	if len(builtin) != 0 {
-		resources, err = service.searchBuiltin(ctx, builtin, keyword)
+		resources, err = service.searchBuiltinPage(ctx, builtin, keyword, nil, classic)
 		if err != nil {
 			return nil, err
 		}
@@ -133,25 +146,40 @@ func (service *nativeExternalResourceSearch) fetchSelectedResources(ctx context.
 		}
 		indexers, err := externalindexer.Discover(ctx, configuration, service.transport)
 		if err != nil {
-			return nil, err
+			if classic == nil || ctx.Err() != nil {
+				return nil, err
+			}
+			classic.failed = err
+			continue
 		}
 		for _, indexer := range indexers {
 			if !allowed[indexer.ID] {
 				continue
 			}
 			delete(allowed, indexer.ID)
+			if !classic.accepts(indexer.Name) {
+				continue
+			}
 			var items []externalindexer.Resource
-			if page == nil {
+			if page == nil && classic == nil {
 				items, err = externalindexer.Search(ctx, configuration, indexer, keyword, service.transport)
 			} else {
 				started := time.Now()
-				items, err = externalindexer.Page(ctx, configuration, indexer, keyword, *page, service.transport)
+				pageNumber := 0
+				if page != nil {
+					pageNumber = *page
+				}
+				items, err = externalindexer.Page(ctx, configuration, indexer, keyword, pageNumber, service.transport)
 				if recordErr := service.sites.RecordBuiltinRequest(ctx, indexer.Name, started, err == nil); recordErr != nil {
 					slog.Warn("could not record external site resource request statistics")
 				}
 			}
 			if err != nil {
-				return nil, err
+				if classic == nil || ctx.Err() != nil {
+					return nil, err
+				}
+				classic.failed = err
+				continue
 			}
 			resources = append(resources, items...)
 			if len(resources) > 2000 {
@@ -160,7 +188,11 @@ func (service *nativeExternalResourceSearch) fetchSelectedResources(ctx context.
 		}
 	}
 	if len(allowed) > 0 {
-		return nil, errors.New("selected indexer is unavailable")
+		err := errors.New("selected indexer is unavailable")
+		if classic == nil {
+			return nil, err
+		}
+		classic.failed = err
 	}
 	return resources, nil
 }

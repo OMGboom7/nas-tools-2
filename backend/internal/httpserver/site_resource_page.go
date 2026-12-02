@@ -112,9 +112,9 @@ func (s *nativeExternalResourceSearch) siteResourcePage(fallback http.Handler) h
 			}
 			var items []externalindexer.Resource
 			if external {
-				items, err = s.fetchSelectedResources(ctx, probe.PostForm.Get("keyword"), []string{id}, &page)
+				items, err = s.fetchSelectedResources(ctx, probe.PostForm.Get("keyword"), []string{id}, &page, nil)
 			} else {
-				items, err = s.searchBuiltinPage(ctx, map[string]bool{def.ID: true}, probe.PostForm.Get("keyword"), &page)
+				items, err = s.searchBuiltinPage(ctx, map[string]bool{def.ID: true}, probe.PostForm.Get("keyword"), &page, nil)
 			}
 			if err == nil {
 				rows, err = s.cachedSitePage(items, strconv.FormatInt(user.ID, 10)+":"+user.Name)

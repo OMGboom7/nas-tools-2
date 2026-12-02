@@ -12,32 +12,32 @@ import (
 
 func TestResourceDecision(t *testing.T) {
 	free, one := 0., 1.
-	q := resourceFilter{Quality: "WEB", Edition: "WEB-DL", Resolution: "4k", Pixels: "2160p", Team: "GROUP|译组", Separator: "/", Include: "(?<=WEB-)DL", Exclude: "CAM", Keyword: "字幕", Promotion: "* 0.0", Download: &free,
+	q := ResourceFilter{Quality: "WEB", Edition: "WEB-DL", Resolution: "4k", Pixels: "2160p", Team: "GROUP|译组", Separator: "/", Include: "(?<=WEB-)DL", Exclude: "CAM", Keyword: "字幕", Promotion: "* 0.0", Download: &free,
 		Metadata: TorrentMetadata{Title: "剧.WEB-DL-GROUP@译组@GROUP", Subtitle: "字幕", SizeBytes: 4 << 30, Episodes: 2, RequireKnown: true}}
 	groups := []GroupInfo{{Group: Group{ID: 8, Default: true}, Rules: []Rule{{ID: 9, Priority: "2", Size: "1,3"}}}}
 	for _, tt := range []struct {
 		name    string
-		edit    func(*resourceFilter)
+		edit    func(*ResourceFilter)
 		matched bool
 		reason  string
 		team    string
 		size    bool
 	}{
-		{"full decision", func(*resourceFilter) {}, true, "", "GROUP/译组", true},
-		{"preclassified", func(q *resourceFilter) { q.ReleaseGroup = "group" }, true, "", "", true},
-		{"capture", func(q *resourceFilter) { q.Team = "G(ROUP)" }, true, "", "ROUP", true},
-		{"missing edition", func(q *resourceFilter) { q.Edition = "" }, false, "质量", "", false},
-		{"resolution", func(q *resourceFilter) { q.Pixels = "720p" }, false, "分辨率", "", false},
-		{"paid", func(q *resourceFilter) { q.Download = &one; q.Include = "absent" }, false, "促销", "GROUP/译组", false},
-		{"zero cannot pass paid", func(q *resourceFilter) { q.Promotion = "* 1" }, false, "促销", "GROUP/译组", false},
-		{"unknown promotion", func(q *resourceFilter) { q.Download = nil }, false, "促销", "GROUP/译组", false},
-		{"text condition", func(q *resourceFilter) { q.Exclude = "字幕" }, false, "排除", "GROUP/译组", false},
-		{"unknown count", func(q *resourceFilter) { q.Metadata.Episodes = 0 }, false, "", "GROUP/译组", true},
+		{"full decision", func(*ResourceFilter) {}, true, "", "GROUP/译组", true},
+		{"preclassified", func(q *ResourceFilter) { q.ReleaseGroup = "group" }, true, "", "", true},
+		{"capture", func(q *ResourceFilter) { q.Team = "G(ROUP)" }, true, "", "ROUP", true},
+		{"missing edition", func(q *ResourceFilter) { q.Edition = "" }, false, "质量", "", false},
+		{"resolution", func(q *ResourceFilter) { q.Pixels = "720p" }, false, "分辨率", "", false},
+		{"paid", func(q *ResourceFilter) { q.Download = &one; q.Include = "absent" }, false, "促销", "GROUP/译组", false},
+		{"zero cannot pass paid", func(q *ResourceFilter) { q.Promotion = "* 1" }, false, "促销", "GROUP/译组", false},
+		{"unknown promotion", func(q *ResourceFilter) { q.Download = nil }, false, "促销", "GROUP/译组", false},
+		{"text condition", func(q *ResourceFilter) { q.Exclude = "字幕" }, false, "排除", "GROUP/译组", false},
+		{"unknown count", func(q *ResourceFilter) { q.Metadata.Episodes = 0 }, false, "", "GROUP/译组", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			input := q
 			tt.edit(&input)
-			got, err := input.evaluate(t.Context(), groups)
+			got, err := input.Evaluate(t.Context(), groups)
 			if err != nil || got.Matched != tt.matched || !strings.Contains(got.Reason, tt.reason) || got.Team != tt.team || got.SizeChecked != tt.size || got.Matched && got.Order != 98 {
 				t.Fatalf("%+v, %v", got, err)
 			}
@@ -46,25 +46,25 @@ func TestResourceDecision(t *testing.T) {
 }
 
 func TestResourceSearchScope(t *testing.T) {
-	s := releaseScope{Seasons: []int{2}, WantedSeasons: []int{2}, Episodes: []int{1, 4}, WantedEpisodes: []int{1, 4}, Year: "2026", WantedYear: "2026"}
-	if !s.matches() {
+	s := ReleaseScope{Seasons: []int{2}, WantedSeasons: []int{2}, Episodes: []int{1, 4}, WantedEpisodes: []int{1, 4}, Year: "2026", WantedYear: "2026"}
+	if !s.Matches() {
 		t.Fatal("non-contiguous selection rejected")
 	}
 	s.Episodes = []int{1, 2, 4}
-	if s.matches() {
+	if s.Matches() {
 		t.Fatal("partial overlap accepted")
 	}
 	s.Episodes = nil
-	if !s.matches() {
+	if !s.Matches() {
 		t.Fatal("whole season excluded")
 	}
 	s.WantedYear = "2025"
-	if s.matches() {
+	if s.Matches() {
 		t.Fatal("incorrect year")
 	}
 	s.WantedYear = ""
 	s.Seasons = nil
-	if s.matches() {
+	if s.Matches() {
 		t.Fatal("unknown season")
 	}
 }

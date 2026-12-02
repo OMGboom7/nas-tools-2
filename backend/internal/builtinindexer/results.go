@@ -185,6 +185,13 @@ func ParseResults(ctx context.Context, plan Plan, body []byte, options ResultOpt
 			return nil, ErrResponse
 		}
 		resource := externalindexer.Resource{IndexerID: plan.Definition.ID, Indexer: plan.Definition.Name, Title: title, Description: fields["description"], PageURL: page, DownloadURL: download, IMDbID: imdb, Size: size, Seeders: seeders, Peers: peers, DownloadFactor: downloadFactor, UploadFactor: uploadFactor}
+		if rule, ok := table.rules.Fields["labels"]; ok {
+			labels, err := Values(ctx, row, rule)
+			if err != nil {
+				return nil, err
+			}
+			resource.Labels = strings.Join(labels, "|")
+		}
 		resource.MinimumSeedTime, resource.MinimumRatio = minimumSeedTime, minimumRatio
 		if downloadFactor != nil {
 			free := *downloadFactor == 0

@@ -17,6 +17,7 @@ type Definition struct {
 	Name     string          `json:"name"`
 	Domain   string          `json:"domain"`
 	Public   bool            `json:"public"`
+	Language string          `json:"language"`
 	Encoding string          `json:"encoding"`
 	Render   json.RawMessage `json:"render,omitempty"`
 	Parser   string          `json:"parser"`

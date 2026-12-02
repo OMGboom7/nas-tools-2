@@ -1,19 +1,24 @@
 package httpserver
 
 import (
-	"github.com/0xforee/nas-tools/backend/internal/searchresults"
 	"net/http"
+
+	"github.com/0xforee/nas-tools/backend/internal/searchresults"
 )
 
 // The classic client reads the installation's saved results. The React search
 // continues to use its per-account resource cache and opaque download IDs.
-func savedSearchResults(auth *nativeAuthentication, path string) http.HandlerFunc {
+func savedSearchResults(auth *nativeAuthentication, path string, standalone bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if auth == nil {
 			writeAPIError(w, 503, 503, "搜索结果暂不可用，请重试")
 			return
 		}
-		if _, err := auth.service.VerifyToken(r.Header.Get("Authorization")); err != nil {
+		if standalone {
+			if !allowClassicSearch(w, r, auth) {
+				return
+			}
+		} else if _, err := auth.service.VerifyToken(r.Header.Get("Authorization")); err != nil {
 			writeAPIError(w, 401, 401, "登录状态无效或已过期")
 			return
 		}

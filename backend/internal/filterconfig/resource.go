@@ -22,7 +22,7 @@ func ResourcePatterns(quality, resolution string) (string, string, error) {
 	return q, p, nil
 }
 
-type resourceFilter struct {
+type ResourceFilter struct {
 	Group                                                           int64
 	Metadata                                                        TorrentMetadata
 	Original, Edition, Pixels, ReleaseGroup, Separator              string
@@ -34,7 +34,7 @@ type resourceDecision struct {
 	Team, Reason string
 }
 
-func (q resourceFilter) evaluate(ctx context.Context, groups []GroupInfo) (resourceDecision, error) {
+func (q ResourceFilter) Evaluate(ctx context.Context, groups []GroupInfo) (resourceDecision, error) {
 	result := resourceDecision{}
 	quality, res, err := ResourcePatterns(q.Quality, q.Resolution)
 	if err != nil {
@@ -122,12 +122,12 @@ func (q resourceFilter) evaluate(ctx context.Context, groups []GroupInfo) (resou
 	return result, err
 }
 
-type releaseScope struct {
+type ReleaseScope struct {
 	Seasons, Episodes, WantedSeasons, WantedEpisodes []int
 	Year, WantedYear                                 string
 }
 
-func (s releaseScope) matches() bool {
+func (s ReleaseScope) Matches() bool {
 	contains := func(wanted, actual []int) bool {
 		if len(wanted) == 0 {
 			return true

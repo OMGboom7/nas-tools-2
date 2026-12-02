@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/0xforee/nas-tools/backend/internal/browserruntime"
 	"github.com/0xforee/nas-tools/backend/internal/builtinindexer"
@@ -14,11 +16,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/siteconfig"
 )
 
-func (service *nativeExternalResourceSearch) searchBuiltin(ctx context.Context, selected map[string]bool, keyword string) ([]externalindexer.Resource, error) {
-	return service.searchBuiltinPage(ctx, selected, keyword, nil)
-}
-
-func (service *nativeExternalResourceSearch) searchBuiltinPage(ctx context.Context, selected map[string]bool, keyword string, page *int) (resources []externalindexer.Resource, retErr error) {
+func (service *nativeExternalResourceSearch) searchBuiltinPage(ctx context.Context, selected map[string]bool, keyword string, page *int, classic *classicIndexerQuery) ([]externalindexer.Resource, error) {
 	if page != nil && len(selected) != 1 {
 		return nil, errNativeSearchSelection
 	}
@@ -37,11 +35,11 @@ func (service *nativeExternalResourceSearch) searchBuiltinPage(ctx context.Conte
 	if err != nil {
 		return nil, err
 	}
-	app := objectValue(configuration["app"])
+
 	public := truthy(objectValue(configuration["laboratory"])["show_more_sites"])
 	results := []externalindexer.Resource{}
 	seen := map[string]bool{}
-	now := time.Now()
+	request := builtinSearchRequest{configuration: configuration, public: public, keyword: keyword, page: page, classic: classic, now: time.Now()}
 	for _, definition := range catalog.Indexers {
 		if !selected[definition.ID] || seen[definition.ID] {
 			continue
@@ -51,124 +49,39 @@ func (service *nativeExternalResourceSearch) searchBuiltinPage(ctx context.Conte
 		if err != nil {
 			return nil, err
 		}
-		cookie, key, siteID := originalSite.Cookie, originalSite.APIKey, originalSite.ID
+
 		if configured {
 			definition.Name = originalSite.Name
 		}
-		authenticated := cookie != ""
-		if definition.Parser == "MTeamSpider" {
-			authenticated = key != ""
-		}
-		if page != nil {
-			if !configured || (definition.Parser != "" && definition.Parser != "HaiDanSpider" && definition.Parser != "RenderSpider" && definition.Parser != "TorrentLeech") {
-				return nil, builtinindexer.ErrConfig
-			}
-			started := time.Now()
-			defer func() {
-				if err := service.sites.RecordBuiltinRequest(ctx, originalSite.Name, started, retErr == nil); err != nil {
-					slog.Warn("could not record site resource request statistics")
-				}
-			}()
-		}
-		if (!definition.Public || !public) && (!configured || !authenticated) {
-			return nil, errors.New("selected tracker requires a configured session")
-		}
-		options, ua, err := indexerSiteSettings(originalSite.Note, app)
-		if err != nil {
-			return nil, err
-		}
-		if definition.Parser == "MTeamSpider" || definition.Parser == "TNodeSpider" || definition.Parser == "TorrentLeech" {
-			transport := service.transport
-			if truthy(options["proxy"]) || options["proxy"] == "Y" {
-				transport, err = siteProxyTransport(transport, objectValue(app["proxies"]), "https")
-				if err != nil {
-					return nil, err
-				}
-			}
-			var items []externalindexer.Resource
-			if configured {
-				if err := service.siteLimits.Wait(ctx, service.sites, siteID); err != nil {
-					return nil, err
-				}
-			}
-			if definition.Parser == "TorrentLeech" {
-				number := 0
-				if page != nil {
-					number = *page
-				}
-				items, err = builtinindexer.SearchTorrentLeech(ctx, definition, cookie, ua, keyword, number, transport)
-			} else if definition.Parser == "TNodeSpider" {
-				items, err = builtinindexer.SearchTNode(ctx, definition, cookie, ua, keyword, 0, 100, transport)
-			} else {
-				items, err = builtinindexer.SearchMTeam(ctx, definition, key, ua, keyword, 0, transport)
-			}
-			if err != nil {
-				return nil, err
-			}
-			for i := range items {
-				items[i].Public = definition.Public
-			}
-			results = append(results, items...)
-			if len(results) > 2000 {
-				return nil, errors.New("builtin search capacity exceeded")
-			}
+		if !classic.accepts(definition.Name) {
 			continue
 		}
-		empty, err := catalogEmptySelector(options)
-		if err != nil {
-			return nil, err
-		}
-		var plan builtinindexer.Plan
-		limit := 2000 - len(results)
-		if page == nil {
-			plan, err = builtinindexer.Build(definition, keyword, 0, "")
-		} else {
-			limit, err = catalogPageLimit(configuration)
-			if err != nil {
-				return nil, err
+
+		if classic != nil {
+			if definition.Language == "en" && strings.ContainsFunc(keyword, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+				continue
 			}
-			plan, err = builtinindexer.BuildResourcePage(definition, keyword, *page)
-		}
-		if err != nil {
-			return nil, err
-		}
-		transport := service.transport
-		if truthy(options["proxy"]) || options["proxy"] == "Y" {
-			transport, err = siteProxyTransport(transport, objectValue(app["proxies"]), plan.URL.Scheme)
-			if err != nil {
-				return nil, err
-			}
-		}
-		var body []byte
-		var session *browserruntime.Session
-		if shouldRenderCatalog(plan, options) {
-			browser := siteBrowser{renderer: service.browser, sites: service.sites, config: service.config, limits: service.siteLimits, transport: service.transport}
-			rendered, private, e := browser.renderCatalog(ctx, originalSite, configuration, plan, empty, service.catalogPath, catalog)
-			if e != nil {
-				return nil, e
-			}
-			body, session = rendered.HTML, private
-		} else {
+
 			if configured {
-				if err := service.siteLimits.Wait(ctx, service.sites, siteID); err != nil {
-					return nil, err
-				}
+				classic.sites[definition.ID] = originalSite
 			}
-			body, err = builtinindexer.Fetch(ctx, plan, cookie, ua, transport)
+		}
+		started := time.Now()
+		items, err := service.searchBuiltinSite(ctx, catalog, definition, originalSite, configured, request, 2000-len(results))
+		if page != nil || classic != nil {
+			if statErr := service.sites.RecordBuiltinRequest(ctx, definition.Name, started, err == nil); statErr != nil {
+				slog.Warn("could not record site resource request statistics")
+			}
 		}
 		if err != nil {
-			return nil, err
-		}
-		items, err := builtinindexer.ParseResults(ctx, plan, body, builtinindexer.ResultOptions{Now: now, Limit: limit, EmptySelector: empty})
-		if err != nil {
-			return nil, err
-		}
-		for i := range items {
-			items[i].Public = definition.Public
-			items[i].Browser = session
+			if classic == nil || ctx.Err() != nil {
+				return nil, err
+			}
+			classic.failed = err
+			continue
 		}
 		results = append(results, items...)
-		if len(results) >= 2000 && len(seen) < len(selected) {
+		if len(results) > 2000 || len(results) == 2000 && len(seen) < len(selected) {
 			return nil, errors.New("builtin search capacity exceeded")
 		}
 	}
@@ -176,6 +89,142 @@ func (service *nativeExternalResourceSearch) searchBuiltinPage(ctx context.Conte
 		return nil, errors.New("selected builtin indexer is unavailable")
 	}
 	return results, nil
+}
+
+type builtinSearchRequest struct {
+	configuration map[string]any
+	public        bool
+	keyword       string
+	page          *int
+	classic       *classicIndexerQuery
+	now           time.Time
+}
+
+func (service *nativeExternalResourceSearch) searchBuiltinSite(ctx context.Context, catalog indexercatalog.Catalog, definition indexercatalog.Definition, originalSite siteconfig.Site, configured bool, request builtinSearchRequest, remaining int) ([]externalindexer.Resource, error) {
+	cookie, key := originalSite.Cookie, originalSite.APIKey
+	configuration, keyword, page, classic := request.configuration, request.keyword, request.page, request.classic
+	app := objectValue(configuration["app"])
+	authenticated := cookie != ""
+	if definition.Parser == "MTeamSpider" {
+		authenticated = key != ""
+	}
+	if page != nil {
+		if !configured || (definition.Parser != "" && definition.Parser != "HaiDanSpider" && definition.Parser != "RenderSpider" && definition.Parser != "TorrentLeech") {
+			return nil, builtinindexer.ErrConfig
+		}
+	}
+	if (!definition.Public || !request.public) && (!configured || !authenticated) {
+		return nil, errors.New("selected tracker requires a configured session")
+	}
+	options, ua, err := indexerSiteSettings(originalSite.Note, app)
+	if err != nil {
+		return nil, err
+	}
+	if definition.Parser == "MTeamSpider" || definition.Parser == "TNodeSpider" || definition.Parser == "TorrentLeech" {
+		transport := service.transport
+		if truthy(options["proxy"]) || options["proxy"] == "Y" {
+			transport, err = siteProxyTransport(transport, objectValue(app["proxies"]), "https")
+			if err != nil {
+				return nil, err
+			}
+		}
+		var items []externalindexer.Resource
+		if configured {
+			if err := service.siteLimits.Wait(ctx, service.sites, originalSite.ID); err != nil {
+				return nil, err
+			}
+		}
+		if definition.Parser == "TorrentLeech" {
+			number := 0
+			if page != nil {
+				number = *page
+			}
+			items, err = builtinindexer.SearchTorrentLeech(ctx, definition, cookie, ua, keyword, number, transport)
+		} else if definition.Parser == "TNodeSpider" {
+			siteLimit := 100
+			if classic != nil {
+				siteLimit, err = catalogPageLimit(configuration)
+				if err != nil {
+					return nil, err
+				}
+			}
+			items, err = builtinindexer.SearchTNode(ctx, definition, cookie, ua, keyword, 0, siteLimit, transport)
+		} else {
+			items, err = builtinindexer.SearchMTeam(ctx, definition, key, ua, keyword, 0, transport)
+		}
+		if err != nil {
+			return nil, err
+		}
+		for i := range items {
+			items[i].Public = definition.Public
+		}
+		return items, nil
+	}
+	empty, err := catalogEmptySelector(options)
+	if err != nil {
+		return nil, err
+	}
+	var plan builtinindexer.Plan
+	limit := remaining
+	if page == nil {
+		if classic != nil {
+			pageLimit, err := catalogPageLimit(configuration)
+			if err != nil {
+				return nil, err
+			}
+			limit = min(limit, pageLimit)
+		}
+		kind := ""
+		if classic != nil {
+			kind = classic.kind
+		}
+		plan, err = builtinindexer.Build(definition, keyword, 0, kind)
+	} else {
+		limit, err = catalogPageLimit(configuration)
+		if err != nil {
+			return nil, err
+		}
+		plan, err = builtinindexer.BuildResourcePage(definition, keyword, *page)
+	}
+	if err != nil {
+		return nil, err
+	}
+	transport := service.transport
+	if truthy(options["proxy"]) || options["proxy"] == "Y" {
+		transport, err = siteProxyTransport(transport, objectValue(app["proxies"]), plan.URL.Scheme)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var body []byte
+	var session *browserruntime.Session
+	if shouldRenderCatalog(plan, options) {
+		browser := siteBrowser{renderer: service.browser, sites: service.sites, config: service.config, limits: service.siteLimits, transport: service.transport}
+		rendered, private, e := browser.renderCatalog(ctx, originalSite, configuration, plan, empty, service.catalogPath, catalog)
+		if e != nil {
+			return nil, e
+		}
+		body, session = rendered.HTML, private
+	} else {
+		if configured {
+			if err := service.siteLimits.Wait(ctx, service.sites, originalSite.ID); err != nil {
+				return nil, err
+			}
+		}
+		body, err = builtinindexer.Fetch(ctx, plan, cookie, ua, transport)
+	}
+	if err != nil {
+		return nil, err
+	}
+	items, err := builtinindexer.ParseResults(ctx, plan, body, builtinindexer.ResultOptions{Now: request.now, Limit: limit, EmptySelector: empty})
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Public = definition.Public
+		items[i].Browser = session
+	}
+	return items, nil
 }
 
 func configuredIndexerSite(definition indexercatalog.Definition, sites []siteconfig.Site) (siteconfig.Site, bool, error) {
