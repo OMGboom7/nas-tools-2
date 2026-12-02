@@ -538,6 +538,18 @@ export async function getPersonCredits(token: string, id: string, filter: string
   }
   return result.data;
 }
+export type RecommendationItem = {
+  id: number | string | null; title: string | null; year: string | null; type: string;
+  media_type: string; image: string | null; overview?: string | null; fav: string; weekday?: string;
+};
+
+export async function getRecommendationList(token: string, query: URLSearchParams, signal?: AbortSignal): Promise<RecommendationItem[]> {
+  const response = await fetch("/api/v1/recommend/list", { method: "POST", headers: { Authorization: token }, body: query, signal });
+  const result = await readResponse<{ Items: RecommendationItem[] | null }>(response);
+  if (!result.success || !result.data) throw new ApiError(result.message || "推荐列表暂不可用", result.code);
+  return result.data.Items ?? [];
+}
+
 export type MediaPerson = { id: number; name: string; originalName: string; role: string; job: string; department: string; image: string; link: string };
 export type MediaSeason = { number: number; id: number; name: string; overview: string; airDate: string; episodeCount: number | null; poster: string; cachedPresence: MediaCachePresence };
 export type MediaDisplayDetail = { id: string; kind: MediaDetailKind; sourceId: string; title: string; originalTitle: string; year: string; overview: string; tagline: string; vote: number; runtime: number | null; poster: string; backdrop: string; genres: string[]; link: string; doubanId: string; doubanLink: string; facts: { label: string; value: string }[]; cast: MediaPerson[]; crew: MediaPerson[]; seasons: MediaSeason[]; subscribed: boolean; subscriptionsKnown: boolean; subscriptions: { id: string; season: string }[]; cache: MediaCacheSummary; cachedPresence: MediaCachePresence; warnings: string[] };

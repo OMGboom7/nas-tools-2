@@ -60,26 +60,9 @@ func (service subscriptionService) bangumiSubjectDocument(ctx context.Context, r
 		return nil, errInvalidSubscriptionSelector
 	}
 	endpoint := url.URL{Scheme: "https", Host: "api.bgm.tv", Path: "/v0/subjects/" + strconv.FormatInt(id, 10)}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	contents, err := service.bangumiDocument(ctx, endpoint, 1<<20)
 	if err != nil {
 		return nil, err
-	}
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "0xforee/nas-tools-go/0.1 (+https://github.com/0xforee/nas-tools)")
-	client := *service.client
-	client.Timeout = 15 * time.Second
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	upstream, err := client.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer upstream.Body.Close()
-	if upstream.StatusCode != http.StatusOK {
-		return nil, errors.New("Bangumi subject is unavailable")
-	}
-	contents, err := io.ReadAll(io.LimitReader(upstream.Body, 1<<20+1))
-	if err != nil || len(contents) > 1<<20 {
-		return nil, errors.New("Bangumi response is unavailable or too large")
 	}
 	var subject struct {
 		ID     int64  `json:"id"`
@@ -119,4 +102,29 @@ func (service subscriptionService) resolveSourceTitles(ctx context.Context, inpu
 		}
 	}
 	return input, nil
+}
+
+func (service subscriptionService) bangumiDocument(ctx context.Context, endpoint url.URL, limit int64) ([]byte, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("User-Agent", "0xforee/nas-tools-go/0.1 (+https://github.com/0xforee/nas-tools)")
+	client := *service.client
+	client.Timeout = 15 * time.Second
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	upstream, err := client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer upstream.Body.Close()
+	if upstream.StatusCode != http.StatusOK {
+		return nil, errors.New("Bangumi service is unavailable")
+	}
+	contents, err := io.ReadAll(io.LimitReader(upstream.Body, limit+1))
+	if err != nil || int64(len(contents)) > limit {
+		return nil, errors.New("Bangumi response is unavailable or too large")
+	}
+	return contents, nil
 }

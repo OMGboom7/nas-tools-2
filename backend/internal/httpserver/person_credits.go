@@ -50,15 +50,7 @@ func personCredits(ctx context.Context, store *config.Store, transport http.Roun
 	}
 	var credits struct {
 		ID   *int64
-		Cast []struct {
-			ID                    *int64
-			Title, Name, Overview *string
-			Type                  string      `json:"media_type"`
-			Release               string      `json:"release_date"`
-			Air                   string      `json:"first_air_date"`
-			Poster                string      `json:"poster_path"`
-			Vote                  json.Number `json:"vote_average"`
-		}
+		Cast []tmdbCard
 	}
 	if err := people.read(ctx, "/person/"+strings.TrimSpace(id)+"/"+endpoint, "", nil, 16<<20, &credits); err != nil {
 		return result, err
@@ -81,26 +73,11 @@ func personCredits(ctx context.Context, store *config.Store, transport http.Roun
 		start, end = max(0, result.Total+start), result.Total+end
 	}
 	for _, entry := range credits.Cast[start:min(end, result.Total)] {
-		entryType, label, title, date := "TV", "电视剧", entry.Name, entry.Air
-		if endpoint == "movie_credits" || endpoint == "combined_credits" && entry.Type == "movie" {
-			entryType, label, title = "MOV", "电影", entry.Title
-			if entry.Release != "" {
-				date = entry.Release
-			}
+		card, err := entry.credit(endpoint == "movie_credits" || endpoint == "combined_credits" && entry.Type == "movie", people.imageBase)
+		if err != nil {
+			return result, err
 		}
-		var vote float64
-		if entry.Vote != "" {
-			v, err := entry.Vote.Float64()
-			if err != nil {
-				return result, err
-			}
-			vote, _ = strconv.ParseFloat(strconv.FormatFloat(v, 'f', 1, 64), 64)
-		}
-		result.Items = append(result.Items, personCredit{
-			ID: entry.ID, OriginalID: entry.ID, TMDBID: entry.ID,
-			Type: entryType, MediaType: label, Title: title, Year: date[:min(4, len(date))],
-			Vote: [1]float64{vote}, Image: tmdbImageURL(people.imageBase, entry.Poster), Overview: entry.Overview,
-		})
+		result.Items = append(result.Items, card)
 	}
 	return result, nil
 }
@@ -193,4 +170,37 @@ func (api mediaDetailAPI) servePersonCredits(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "message": "", "data": map[string]any{"data": result.Items}})
+}
+
+type tmdbCard struct {
+	ID                    *int64
+	Title, Name, Overview *string
+	Type                  string      `json:"media_type"`
+	Release               string      `json:"release_date"`
+	Air                   string      `json:"first_air_date"`
+	Poster                string      `json:"poster_path"`
+	Vote                  json.Number `json:"vote_average"`
+}
+
+func (entry tmdbCard) credit(movie bool, imageBase string) (personCredit, error) {
+	entryType, label, title, date := "TV", "电视剧", entry.Name, entry.Air
+	if movie {
+		entryType, label, title = "MOV", "电影", entry.Title
+		if entry.Release != "" {
+			date = entry.Release
+		}
+	}
+	var vote float64
+	if entry.Vote != "" {
+		v, err := entry.Vote.Float64()
+		if err != nil {
+			return personCredit{}, err
+		}
+		vote, _ = strconv.ParseFloat(strconv.FormatFloat(v, 'f', 1, 64), 64)
+	}
+	return personCredit{
+		ID: entry.ID, OriginalID: entry.ID, TMDBID: entry.ID,
+		Type: entryType, MediaType: label, Title: title, Year: date[:min(4, len(date))],
+		Vote: [1]float64{vote}, Image: tmdbImageURL(imageBase, entry.Poster), Overview: entry.Overview,
+	}, nil
 }

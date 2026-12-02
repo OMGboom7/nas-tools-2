@@ -5,6 +5,7 @@ import { PeoplePage } from "./pages/PeoplePage";
 import { PersonCreditsPage } from "./pages/PersonCreditsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
+import { RecommendationPage, recommendationRoute } from "./pages/RecommendationPage";
 import { TitleSearchPage } from "./pages/TitleSearchPage";
 import { DiscoveryPage } from "./pages/DiscoveryPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -27,6 +28,8 @@ const MediaDetailPage = lazy(() => import("./pages/MediaDetailPage").then((modul
 
 function currentRoute() {
   const { pathname, search } = window.location;
+  const list = recommendationRoute(pathname, search);
+  if (list) return list;
   return ["/tmdbcache", "/recommend", "/discovery_person"].includes(pathname) ? pathname + search : pathname;
 }
 
@@ -89,6 +92,9 @@ export function App() {
         <PersonCreditsPage key={JSON.stringify([session.token, path])} token={session.token} query={query} onNavigate={handleNavigate} onSessionExpired={handleSessionExpired} />
       </WorkspaceLayout>;
     }
+    return <WorkspaceLayout user={session.user} currentPath="/discover" section="探索" page="推荐列表" onNavigate={handleNavigate} onLogout={handleLogout}>
+      <RecommendationPage key={JSON.stringify([session.token, path])} token={session.token} query={query} onNavigate={handleNavigate} onSessionExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
   }
   const mediaDetail = parseMediaDetailPath(path);
   if (mediaDetail) return <Suspense fallback={<p role="status">正在加载媒体详情界面…</p>}><MediaDetailPage key={`${session.user.userid}:${mediaDetail.kind}:${mediaDetail.id}`} session={session} kind={mediaDetail.kind} id={mediaDetail.id} onNavigate={handleNavigate} onLogout={handleLogout} onSessionExpired={handleSessionExpired} /></Suspense>;

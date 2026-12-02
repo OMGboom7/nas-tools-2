@@ -11,7 +11,7 @@ from cachetools import TTLCache, cached
 import log
 from app.helper import MetaHelper
 from app.media.meta.metainfo import MetaInfo
-from app.media.tmdbv3api import TMDb, Movie, TV, Find, TMDbException, Discover, Trending, Episode, Genre
+from app.media.tmdbv3api import TMDb, Movie, TV, Find, TMDbException, Discover, Episode, Genre
 from app.media.tmdbv3api.as_obj import AsObj
 from app.utils import PathUtils, StringUtils
 from app.utils.types import MediaType
@@ -62,7 +62,6 @@ class Media:
     tv = None
     episode = None
     find = None
-    trending = None
     discover = None
     genre = None
     meta = None
@@ -102,7 +101,6 @@ class Media:
             self.tv = TV()
             self.episode = Episode()
             self.find = Find()
-            self.trending = Trending()
             self.discover = Discover()
             self.genre = Genre()
         # 元数据缓存
@@ -449,46 +447,6 @@ class Media:
 
         return ret_infos
 
-    def get_tmdb_hot_movies(self, page):
-        """
-        获取热门电影
-        :param page: 第几页
-        :return: TMDB信息列表
-        """
-        if not self.movie:
-            return []
-        return self.__dict_tmdbinfos(self.movie.popular(page), MediaType.MOVIE)
-
-    def get_tmdb_hot_tvs(self, page):
-        """
-        获取热门电视剧
-        :param page: 第几页
-        :return: TMDB信息列表
-        """
-        if not self.tv:
-            return []
-        return self.__dict_tmdbinfos(self.tv.popular(page), MediaType.TV)
-
-    def get_tmdb_new_movies(self, page):
-        """
-        获取最新电影
-        :param page: 第几页
-        :return: TMDB信息列表
-        """
-        if not self.movie:
-            return []
-        return self.__dict_tmdbinfos(self.movie.now_playing(page), MediaType.MOVIE)
-
-    def get_tmdb_new_tvs(self, page):
-        """
-        获取最新电视剧
-        :param page: 第几页
-        :return: TMDB信息列表
-        """
-        if not self.tv:
-            return []
-        return self.__dict_tmdbinfos(self.tv.on_the_air(page), MediaType.TV)
-
     def get_tmdb_upcoming_movies(self, page):
         """
         获取即将上映电影
@@ -498,16 +456,6 @@ class Media:
         if not self.movie:
             return []
         return self.__dict_tmdbinfos(self.movie.upcoming(page), MediaType.MOVIE)
-
-    def get_tmdb_trending_all_week(self, page=1):
-        """
-        获取即将上映电影
-        :param page: 第几页
-        :return: TMDB信息列表
-        """
-        if not self.movie:
-            return []
-        return self.__dict_tmdbinfos(self.trending.all_week(page=page))
 
     def get_tmdb_tv_season_detail(self, tmdbid, season: int):
         """获取一季的剧集、图片和演职员资料。"""

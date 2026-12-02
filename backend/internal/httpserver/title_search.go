@@ -34,6 +34,9 @@ type tmdbTitleChoice struct {
 }
 
 func SearchTitlesCommand(ctx context.Context, configPath, provider string, in io.Reader, out io.Writer) error {
+	if provider == "recommendations" {
+		return recommendationCommand(ctx, configPath, in, out)
+	}
 	if provider == "media-info" {
 		return classicMediaInfoCommand(ctx, configPath, in, out)
 	}

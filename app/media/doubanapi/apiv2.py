@@ -253,29 +253,11 @@ class DoubanApi(object):
     def group_search(self, keyword, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
         return self.__safe_invoke(self._urls["group_search"], q=keyword, start=start, count=count, _ts=ts)
 
-    def movie_showing(self, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
-        return self.__invoke_ttl(self._urls["movie_showing"], start=start, count=count, _ts=ts)
-
-    def movie_soon(self, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
-        return self.__invoke_ttl(self._urls["movie_soon"], start=start, count=count, _ts=ts)
-
-    def movie_hot_gaia(self, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
-        return self.__invoke_ttl(self._urls["movie_hot_gaia"], start=start, count=count, _ts=ts)
-
-    def tv_hot(self, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
-        return self.__invoke_ttl(self._urls["tv_hot"], start=start, count=count, _ts=ts)
-
-    def tv_animation(self, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
-        return self.__invoke_ttl(self._urls["tv_animation"], start=start, count=count, _ts=ts)
-
     def tv_variety_show(self, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
         return self.__invoke_ttl(self._urls["tv_variety_show"], start=start, count=count, _ts=ts)
 
     def tv_rank_list(self, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
         return self.__invoke_ttl(self._urls["tv_rank_list"], start=start, count=count, _ts=ts)
-
-    def show_hot(self, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
-        return self.__safe_invoke(self._urls["show_hot"], start=start, count=count, _ts=ts)
 
     def movie_detail(self, subject_id):
         return douban_subject("movie", subject_id)
@@ -291,21 +273,6 @@ class DoubanApi(object):
 
     def book_detail(self, subject_id):
         return self.__safe_invoke(self._urls["book_detail"] + subject_id)
-
-    def movie_top250(self, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
-        return self.__safe_invoke(self._urls["movie_top250"], start=start, count=count, _ts=ts)
-
-    def movie_recommend(self, tags='', sort='R', start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
-        return self.__invoke_ttl(self._urls["movie_recommend"], tags=tags, sort=sort, start=start, count=count, _ts=ts)
-
-    def tv_recommend(self, tags='', sort='R', start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
-        return self.__invoke_ttl(self._urls["tv_recommend"], tags=tags, sort=sort, start=start, count=count, _ts=ts)
-
-    def tv_chinese_best_weekly(self, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
-        return self.__invoke_ttl(self._urls["tv_chinese_best_weekly"], start=start, count=count, _ts=ts)
-
-    def tv_global_best_weekly(self, start=0, count=20, ts=datetime.strftime(datetime.now(), '%Y%m%d')):
-        return self.__invoke_ttl(self._urls["tv_global_best_weekly"], start=start, count=count, _ts=ts)
 
     def doulist_detail(self, subject_id):
         """

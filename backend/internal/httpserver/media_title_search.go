@@ -19,7 +19,6 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/douban"
 	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 	"github.com/0xforee/nas-tools/backend/internal/scraper"
-	"github.com/0xforee/nas-tools/backend/internal/searchresults"
 	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 	"github.com/0xforee/nas-tools/backend/internal/wordconfig"
 	"gopkg.in/yaml.v3"
@@ -412,17 +411,9 @@ func (api mediaTitleCatalog) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet && len(rows) > 0 {
-		queries := make([]searchresults.MediaQuery, len(rows))
-		for i, row := range rows {
-			queries[i] = searchresults.MediaQuery{Movie: row["type"] == "电影", Title: text(row["title"]), Year: text(row["year"]), ID: text(row["id"])}
-		}
-		states, err := searchresults.MediaStates(r.Context(), api.categories.configPath, queries)
-		if err != nil {
+		if err := api.markCatalogRows(r.Context(), rows); err != nil {
 			writeAPIError(w, 503, 503, "订阅或媒体库状态暂不可用")
 			return
-		}
-		for i, st := range states {
-			rows[i]["fav"], rows[i]["rssid"] = st.Favorite, st.Subscription
 		}
 	}
 	if command {

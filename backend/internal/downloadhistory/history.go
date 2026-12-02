@@ -121,3 +121,15 @@ func records(ctx context.Context, db *sql.DB, op string, q query) ([]map[string]
 	}
 	return result, rows.Err()
 }
+
+// Page reads the same latest-per-title history shown by legacy download clients.
+func Page(ctx context.Context, db *sql.DB, page int) ([]map[string]any, error) {
+	var exists bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='DOWNLOAD_HISTORY')").Scan(&exists); err != nil {
+		return nil, err
+	}
+	if !exists {
+		return []map[string]any{}, nil
+	}
+	return records(ctx, db, "list", query{Page: int64(page), Num: 30})
+}

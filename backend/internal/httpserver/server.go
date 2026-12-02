@@ -723,6 +723,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	titleCatalog := mediaTitleCatalog{mediaDetailAPI: mediaDetails, categories: organizer.recognition.categories}
 	if nativeWords != nil {
 		mux.HandleFunc("POST /api/v1/media/info", titleCatalog.serveClassicInfo)
+		mux.HandleFunc("POST /api/v1/recommend/list", titleCatalog.serveRecommendationList)
 		mux.HandleFunc("POST /api/v1/media/search", titleCatalog.serve)
 		mux.HandleFunc("GET /api/v1/media/search", titleCatalog.serve)
 	}
@@ -1051,6 +1052,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
 	if nativeWords != nil {
 		commandHandlers["media_info"] = titleCatalog.serveClassicInfo
+		commandHandlers["get_recommend"] = titleCatalog.serveRecommendationList
 		commandHandlers["search_media_infos"] = titleCatalog.serve
 	}
 	if nativeAuth != nil || cfg.DisableLegacy {

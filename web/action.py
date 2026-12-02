@@ -35,7 +35,7 @@ from app.helper.db_helper import SearchResultsUnavailable
 from app.helper.meta_helper import manage_recognition_cache
 from app.helper import RssHelper
 from app.indexer import Indexer
-from app.media import Category, Media, Bangumi, DouBan, Scraper
+from app.media import Category, Media, Scraper
 from app.media.meta import MetaInfo
 from app.mediaserver import MediaServer
 from app.message import Message, MessageCenter
@@ -1860,127 +1860,14 @@ class WebAction:
             ruleinfo['exclude'] = "\n".join(ruleinfo.get("exclude"))
         return {"code": 0, "info": ruleinfo}
 
-    def get_recommend(self, data):
-        Type = data.get("type")
-        SubType = data.get("subtype")
-        CurrentPage = data.get("page")
-        if not CurrentPage:
-            CurrentPage = 1
-        else:
-            CurrentPage = int(CurrentPage)
-
-        res_list = []
-        if Type in ['MOV', 'TV', 'ALL']:
-            if SubType == "hm":
-                # TMDB热门电影
-                res_list = Media().get_tmdb_hot_movies(CurrentPage)
-            elif SubType == "ht":
-                # TMDB热门电视剧
-                res_list = Media().get_tmdb_hot_tvs(CurrentPage)
-            elif SubType == "nm":
-                # TMDB最新电影
-                res_list = Media().get_tmdb_new_movies(CurrentPage)
-            elif SubType == "nt":
-                # TMDB最新电视剧
-                res_list = Media().get_tmdb_new_tvs(CurrentPage)
-            elif SubType == "dbom":
-                # 豆瓣正在上映
-                res_list = DouBan().get_douban_online_movie(CurrentPage)
-            elif SubType == "dbhm":
-                # 豆瓣热门电影
-                res_list = DouBan().get_douban_hot_movie(CurrentPage)
-            elif SubType == "dbht":
-                # 豆瓣热门电视剧
-                res_list = DouBan().get_douban_hot_tv(CurrentPage)
-            elif SubType == "dbdh":
-                # 豆瓣热门动画
-                res_list = DouBan().get_douban_hot_anime(CurrentPage)
-            elif SubType == "dbnm":
-                # 豆瓣最新电影
-                res_list = DouBan().get_douban_new_movie(CurrentPage)
-            elif SubType == "dbtop":
-                # 豆瓣TOP250电影
-                res_list = DouBan().get_douban_top250_movie(CurrentPage)
-            elif SubType == "dbzy":
-                # 豆瓣热门综艺
-                res_list = DouBan().get_douban_hot_show(CurrentPage)
-            elif SubType == "dbct":
-                # 华语口碑剧集榜
-                res_list = DouBan().get_douban_chinese_weekly_tv(CurrentPage)
-            elif SubType == "dbgt":
-                # 全球口碑剧集榜
-                res_list = DouBan().get_douban_weekly_tv_global(CurrentPage)
-            elif SubType == "sim":
-                # 相似推荐
-                TmdbId = data.get("tmdbid")
-                res_list = self.__media_similar({
-                    "tmdbid": TmdbId,
-                    "page": CurrentPage,
-                    "type": Type
-                }).get("data")
-            elif SubType == "more":
-                # 更多推荐
-                TmdbId = data.get("tmdbid")
-                res_list = self.__media_recommendations({
-                    "tmdbid": TmdbId,
-                    "page": CurrentPage,
-                    "type": Type
-                }).get("data")
-            elif SubType == "person":
-                # 人物作品
-                PersonId = data.get("personid")
-                res_list = self.__person_medias({
-                    "personid": PersonId,
-                    "type": None if Type == 'ALL' else Type,
-                    "page": CurrentPage
-                }).get("data")
-            elif SubType == "bangumi":
-                # Bangumi每日放送
-                Week = data.get("week")
-                res_list = Bangumi().get_bangumi_calendar(page=CurrentPage, week=Week)
-        elif Type == "SEARCH":
-            # 搜索词条
-            Keyword = data.get("keyword")
-            Source = data.get("source")
-            res_list = WebUtils.search_media_infos(
-                keyword=Keyword, source=Source, page=CurrentPage)
-        elif Type == "DOWNLOADED":
-            # 近期下载
-            res_list = self.get_downloaded({
-                "page": CurrentPage
-            }).get("Items")
-        elif Type == "TRENDING":
-            # TMDB流行趋势
-            res_list = Media().get_tmdb_trending_all_week(page=CurrentPage)
-        elif Type == "DISCOVER":
-            # TMDB发现
-            mtype = MediaType.MOVIE if SubType in MovieTypes else MediaType.TV
-            # 过滤参数 with_genres with_original_language
-            params = data.get("params") or {}
-
-            res_list = Media().get_tmdb_discover(mtype=mtype, page=CurrentPage, params=params)
-        elif Type == "DOUBANTAG":
-            # 豆瓣发现
-            mtype = MediaType.MOVIE if SubType in MovieTypes else MediaType.TV
-            # 参数
-            params = data.get("params") or {}
-            # 排序
-            sort = params.get("sort") or "R"
-            # 选中的分类
-            tags = params.get("tags") or ""
-            # 过滤参数
-            res_list = DouBan().get_douban_disover(mtype=mtype,
-                                                   sort=sort,
-                                                   tags=tags,
-                                                   page=CurrentPage)
-
-        # 补充存在与订阅状态
-        if res_list:
-            queries = [self._media_state_query(res.get("type"), res.get("title"), res.get("year"), res.get("id"))
-                       for res in res_list]
-            for res, state in zip(res_list, DbHelper().media_states(queries)):
-                res.update({"fav": state["fav"], "rssid": state["rssid"]})
-        return {"code": 0, "Items": res_list}
+    @staticmethod
+    def get_recommend(data):
+        try:
+            payload = json.dumps(data or {}, ensure_ascii=False).encode()
+            items = json.loads(run_go_helper("search-titles", "recommendations", payload=payload, timeout=100))
+            return {"code": 0, "Items": items}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return {"code": 1, "msg": "推荐列表暂不可用", "Items": []}
 
     @staticmethod
     def get_downloaded(data):
