@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 原客户端的三个媒体识别缓存接口 `/api/v1/media/cache/update|delete|clear` 和对应的三个 `/do` 操作已由 Go 接管。Go 入口复用 React 缓存管理的管理员权限。旧表单继续按键操作，保留原成功应答、重复删除和修改缺失条目的返回值；React 编辑继续校验打开时的标题与媒体编号。旧 Flask 进程里的三个操作也共用 Go 处理函数。纯 Go 部署打开原书签 `/tmdbcache` 可直接进入 React，沿用 `s`、`page`、`pagenum`。[旧客户端处理](../../backend/internal/recognitioncache/compat.go) · [接口回归](../../backend/internal/httpserver/recognition_cache_test.go)
+
+隔离 Chrome 通过带分页的旧书签读取了原格式 `tmdb.dat` 导入的记录和旧表单保存的标题，随后在页面改名、翻页并刷新。纯 Go 服务重启后由另一发行入口读回同一更正，旧命令删除指定条目，旧表单清空临时缓存，原导入文件内容保留。按旧 REST 路径和方法统计，上一批的 32 个缺口现剩 29 个；真实 NAS 与生产镜像继续独立验收。
+
 2026-12-02 管理员可在 React「站点管理 → 刷流任务」新建任务，设置站点、下载器、运行状态、扫描周期、选种、限速、部分下载、删种及通知。新建默认完全停止，可在创建时选择正常运行。Go 沿用旧站龄条件，提交时重新核对可刷流站点和下载器，使用同一创建编号重试只保存一次。历史页按任务显示最近 300 条种子的名称、状态、大小、限免截止及记录时间。选项和历史响应不含站点 Cookie、RSS 和种子下载地址。[Go 接口](../../backend/internal/httpserver/brush_editor.go) · [React 表单](../../frontend/src/components/BrushTaskEditor.tsx)
 
 本机隔离 Chrome 已在纯 Go 服务上新建任务，保存 Cron、区间筛选、部分下载、做种时长及通知设置，查看已有任务和新任务的历史。重启后通过原接口读回相同规则。模块回归覆盖站龄条件、配置变更、重复创建、无效规则和 300 条历史的范围与顺序。站点、下载器及数据均为虚构，真实 NAS 与候选容器仍待验收。

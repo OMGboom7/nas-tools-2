@@ -27,15 +27,32 @@ func ExpireEnabled(snapshot map[string]any) bool {
 }
 
 func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) error {
-	request, err := ReadRequest(in)
+	var request Request
+	var fields LegacyFields
+	var err error
+	legacy := IsCacheAction(op)
+	if legacy {
+		fields, err = readLegacyFields(in)
+	} else {
+		request, err = ReadRequest(in)
+	}
 	if err != nil {
 		return err
 	}
+
 	release, err := backuprestore.HoldStartup(path)
 	if err != nil {
 		return err
 	}
 	defer release()
+	dbPath := (config.Application{Path: path}).UserDatabasePath()
+	if legacy {
+		reply, err := RunLegacyAction(ctx, dbPath, op, fields)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(reply)
+	}
 	expire := false
 	if op == "get" || op == "list" {
 		snapshot, err := config.NewStore(path).Snapshot()
@@ -44,7 +61,7 @@ func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) 
 		}
 		expire = ExpireEnabled(snapshot)
 	}
-	result, err := Run(ctx, (config.Application{Path: path}).UserDatabasePath(), op, request, expire)
+	result, err := Run(ctx, dbPath, op, request, expire)
 	if err != nil {
 		return err
 	}

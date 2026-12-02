@@ -1848,8 +1848,8 @@ export type RecognitionCacheRow = {
 };
 export type RecognitionCachePage = { total: number; items: RecognitionCacheRow[] };
 
-export async function listRecognitionCache(token: string, search: string, page: number) {
-  const result = await recognitionCacheRequest<RecognitionCachePage>(token, "list", { search, page });
+export async function listRecognitionCache(token: string, search: string, page: number, size = 25) {
+  const result = await recognitionCacheRequest<RecognitionCachePage>(token, "list", { search, page, size });
   if (!result || !Number.isInteger(result.total) || !Array.isArray(result.items)) throw new ApiError("识别缓存列表无效");
   return result;
 }

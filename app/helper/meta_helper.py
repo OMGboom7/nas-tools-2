@@ -9,6 +9,10 @@ def _request(operation, **fields):
     return json.loads(run_go_helper("recognition-cache", operation, payload=payload, timeout=120))
 
 
+def manage_recognition_cache(action, data=None):
+    return _request(action, **(data or {}))
+
+
 class MetaHelper:
     """Compatibility interface for callers that still use Python media objects."""
 

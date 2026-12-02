@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/0xforee/nas-tools/backend/internal/recognitioncache"
 )
 
 func (service pluginService) serveNativeLegacyPluginApps(response http.ResponseWriter, request *http.Request) {
@@ -79,6 +81,21 @@ func (s pluginService) legacyCommandRoutes(reads map[string]http.HandlerFunc, br
 		}
 		if strings.EqualFold(strings.TrimSpace(envelope.Cmd), "restory_backup") {
 			writeAPIError(w, 410, 410, "旧文件名恢复入口已迁移，请在服务页上传 ZIP 并按提示离线恢复")
+			return
+		}
+		if s.auth != nil && recognitioncache.IsCacheAction(envelope.Cmd) {
+			api := configurationAPI{authentication: s.auth, path: s.applicationConfigPath}
+			if !api.requireAdministrator(w, r) {
+				return
+			}
+			var fields recognitioncache.LegacyFields
+			if len(envelope.Data) > 0 {
+				if err := json.Unmarshal(envelope.Data, &fields); err != nil {
+					writeAPIError(w, 400, 400, "缓存请求格式无效")
+					return
+				}
+			}
+			api.cacheAction(w, r, envelope.Cmd, fields, false)
 			return
 		}
 		if brush != nil && brushManagementAction(envelope.Cmd) {

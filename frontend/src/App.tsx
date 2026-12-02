@@ -12,6 +12,7 @@ import { SearchPage } from "./pages/SearchPage";
 import { SitesPage } from "./pages/SitesPage";
 import { ServicesPage } from "./pages/ServicesPage";
 import { SubscriptionsPage } from "./pages/SubscriptionsPage";
+import { RecognitionCachePanel } from "./components/RecognitionCachePanel";
 import { SiteStatisticsPanel } from "./components/SiteStatisticsPanel";
 import { SystemMessageCenter } from "./components/SystemMessageCenter";
 import { WorkspaceLayout } from "./components/WorkspaceLayout";
@@ -19,12 +20,17 @@ import { parseMediaDetailPath } from "./utils/mediaDetail";
 
 const MediaDetailPage = lazy(() => import("./pages/MediaDetailPage").then((module) => ({ default: module.MediaDetailPage })));
 
+function currentRoute() {
+  const { pathname, search } = window.location;
+  return pathname === "/tmdbcache" ? pathname + search : pathname;
+}
+
 export function App() {
   const [session, setSession] = useState<AuthSession | null>(() => loadSession());
-  const [path, setPath] = useState(() => window.location.pathname);
+  const [path, setPath] = useState(currentRoute);
 
   useEffect(() => {
-    const handlePopState = () => setPath(window.location.pathname);
+    const handlePopState = () => setPath(currentRoute());
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
@@ -81,6 +87,13 @@ export function App() {
   if (path === "/subscriptions" && session.user.userpris.includes("订阅管理")) {
     return <SubscriptionsPage session={session} currentPath="/subscriptions" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
+  }
+  if ((path === "/tmdbcache" || path.startsWith("/tmdbcache?")) && String(session.user.userid) === "0") {
+    return <WorkspaceLayout user={session.user} currentPath="/services" section="服务" page="媒体识别缓存"
+      onNavigate={handleNavigate} onLogout={handleLogout}>
+      <RecognitionCachePanel key={JSON.stringify([session.token, path])} token={session.token}
+        bookmark={path.slice("/tmdbcache".length)} onSessionExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
   }
   if (path === "/messages") {
     return <WorkspaceLayout user={session.user} currentPath={path} section="系统" page="系统消息"

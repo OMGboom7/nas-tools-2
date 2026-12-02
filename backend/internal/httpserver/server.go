@@ -28,6 +28,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/mediasync"
 	"github.com/0xforee/nas-tools/backend/internal/notificationconfig"
 	"github.com/0xforee/nas-tools/backend/internal/organization"
+	"github.com/0xforee/nas-tools/backend/internal/recognitioncache"
 	"github.com/0xforee/nas-tools/backend/internal/remotestore"
 	"github.com/0xforee/nas-tools/backend/internal/rssparserconfig"
 	"github.com/0xforee/nas-tools/backend/internal/rsstaskconfig"
@@ -342,6 +343,9 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		for _, op := range []string{"list", "rename", "delete", "clear"} {
 			mux.HandleFunc("POST /api/v1/recognition-cache/"+op, configuration.recognitionCache)
 		}
+		mux.HandleFunc("POST /api/v1/media/cache/update", configuration.cacheForm(recognitioncache.ModifyTitle))
+		mux.HandleFunc("POST /api/v1/media/cache/delete", configuration.cacheForm(recognitioncache.DeleteEntry))
+		mux.HandleFunc("POST /api/v1/media/cache/clear", configuration.cacheForm(recognitioncache.ClearCache))
 		mux.HandleFunc("POST /api/v1/config/info", configuration.info)
 		mux.HandleFunc("POST /api/v1/config/update", configuration.update)
 		mux.HandleFunc("POST /api/v1/config/directory", configuration.updateDirectory)

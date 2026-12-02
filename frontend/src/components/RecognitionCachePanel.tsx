@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ApiError, changeRecognitionCache, clearRecognitionCache, listRecognitionCache,
   type RecognitionCachePage, type RecognitionCacheRow,
@@ -6,26 +6,58 @@ import {
 
 type Action = { kind: "rename" | "delete"; row: RecognitionCacheRow } | { kind: "clear" };
 
-export function RecognitionCachePanel({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
+function positiveInteger(value: string | null, fallback: number, max = Number.MAX_SAFE_INTEGER) {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 && n <= max ? n : fallback;
+}
+
+async function readPage(token: string, term: string, requested: number, size: number) {
+  let result = await listRecognitionCache(token, term, requested, size);
+  const page = Math.min(requested, Math.max(1, Math.ceil(result.total / size)));
+  if (page < requested) result = await listRecognitionCache(token, term, page, size);
+  return { result, page };
+}
+
+type Props = { token: string; onSessionExpired: () => void; bookmark?: string };
+
+export function RecognitionCachePanel({ token, onSessionExpired, bookmark }: Props) {
+  const params = new URLSearchParams(bookmark);
+  const initialTerm = params.get("s") ?? "";
+  const initialPage = positiveInteger(params.get("page"), 1);
+  const size = positiveInteger(params.get("pagenum"), bookmark === undefined ? 25 : 30, 10000);
   const [data, setData] = useState<RecognitionCachePage>();
-  const [input, setInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [busy, setBusy] = useState(false);
+  const [input, setInput] = useState(initialTerm);
+  const [search, setSearch] = useState(initialTerm);
+  const [page, setPage] = useState(initialPage);
+  const [busy, setBusy] = useState(bookmark !== undefined);
   const [notice, setNotice] = useState("");
   const [action, setAction] = useState<Action>();
   const [title, setTitle] = useState("");
 
+  useEffect(() => {
+    if (bookmark === undefined) return;
+    let current = true;
+    readPage(token, initialTerm, initialPage, size).then(({ result, page }) => {
+      if (current) { setData(result); setPage(page); }
+    }).catch((error: unknown) => {
+      if (!current) return;
+      if (error instanceof ApiError && error.code === 401) onSessionExpired();
+      else setNotice(error instanceof Error ? error.message : "识别缓存请求失败");
+    }).finally(() => { if (current) setBusy(false); });
+    return () => { current = false; };
+  }, [token, bookmark, initialTerm, initialPage, size, onSessionExpired]);
+
   async function load(term: string, next: number) {
-    let result = await listRecognitionCache(token, term, next);
-    const last = Math.max(1, Math.ceil(result.total / 25));
-    if (next > last) {
-      next = last;
-      result = await listRecognitionCache(token, term, next);
-    }
+    const { result, page } = await readPage(token, term, next, size);
     setData(result);
-    setPage(next);
+    setPage(page);
     setSearch(term);
+    if (bookmark !== undefined && window.location.pathname === "/tmdbcache") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("s", term);
+      url.searchParams.set("page", String(page));
+      window.history.replaceState(window.history.state, "", url);
+    }
   }
 
   async function run(work: () => Promise<void>) {
@@ -65,7 +97,7 @@ export function RecognitionCachePanel({ token, onSessionExpired }: { token: stri
         <div className="service-toolbar">
           <button disabled={page <= 1} onClick={() => { setAction(undefined); void run(() => load(search, page - 1)); }}>上一页</button>
           <span>第 {page} 页</span>
-          <button disabled={page * 25 >= data.total} onClick={() => { setAction(undefined); void run(() => load(search, page + 1)); }}>下一页</button>
+          <button disabled={page * size >= data.total} onClick={() => { setAction(undefined); void run(() => load(search, page + 1)); }}>下一页</button>
           <button onClick={() => setAction({ kind: "clear" })}>清空全部缓存</button>
         </div>
       </>}

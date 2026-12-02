@@ -30,8 +30,9 @@ from app.downloader import Downloader
 from app.filetransfer import FileTransfer
 from app.filter import Filter, ResourceFilterUnavailable
 from app.helper import DbHelper, ProgressHelper, ThreadHelper, \
-    MetaHelper, DisplayHelper, WordsHelper
+    DisplayHelper, WordsHelper
 from app.helper.db_helper import SearchResultsUnavailable
+from app.helper.meta_helper import manage_recognition_cache
 from app.helper import RssHelper
 from app.indexer import Indexer
 from app.media import Category, Media, Bangumi, DouBan, Scraper
@@ -100,10 +101,10 @@ class WebAction:
             "test_connection": self.__test_connection,
             "user_manager": self.__user_manager,
             "refresh_rss": self.__refresh_rss,
-            "delete_tmdb_cache": self.__delete_tmdb_cache,
+            "delete_tmdb_cache": partial(manage_recognition_cache, "delete_tmdb_cache"),
             "movie_calendar_data": self.__movie_calendar_data,
             "tv_calendar_data": self.__tv_calendar_data,
-            "modify_tmdb_cache": self.__modify_tmdb_cache,
+            "modify_tmdb_cache": partial(manage_recognition_cache, "modify_tmdb_cache"),
             "rss_detail": self.__rss_detail,
             "truncate_blacklist": self.truncate_blacklist,
             "truncate_rsshistory": self.truncate_rsshistory,
@@ -127,7 +128,7 @@ class WebAction:
             "get_recommend": self.get_recommend,
             "get_downloaded": self.get_downloaded,
             "get_site_seeding_info": self.__get_site_seeding_info,
-            "clear_tmdb_cache": self.__clear_tmdb_cache,
+            "clear_tmdb_cache": partial(manage_recognition_cache, "clear_tmdb_cache"),
             "check_site_attr": self.__check_site_attr,
             "refresh_process": self.refresh_process,
             "restory_backup": self.__restory_backup,
@@ -1758,14 +1759,6 @@ class WebAction:
         }
 
     @staticmethod
-    def __delete_tmdb_cache(data):
-        """
-        删除tmdb缓存
-        """
-        MetaHelper().delete_meta_data(data.get("cache_key"))
-        return {"code": 0}
-
-    @staticmethod
     def __movie_calendar_data(data):
         """
         查询电影上映日期
@@ -1915,15 +1908,6 @@ class WebAction:
             rssdetail = list(rssdetail.values())[0]
             rssdetail["type"] = "TV"
         return {"code": 0, "detail": rssdetail}
-
-    @staticmethod
-    def __modify_tmdb_cache(data):
-        """
-        修改TMDB缓存的标题
-        """
-        if not MetaHelper().modify_meta_data(data.get("key"), data.get("title")):
-            return {"code": 1, "msg": "缓存条目已不存在"}
-        return {"code": 0}
 
     @staticmethod
     def truncate_blacklist():
@@ -2376,18 +2360,6 @@ class WebAction:
                     % (rule_filter_string.get(iatimes[0]), iatimes[1]))
 
         return "<br>".join(rule_htmls)
-
-    @staticmethod
-    def __clear_tmdb_cache():
-        """
-        清空TMDB缓存
-        """
-        try:
-            MetaHelper().clear_meta_data()
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            return {"code": 1, "msg": str(e)}
-        return {"code": 0}
 
     @staticmethod
     def __check_site_attr(data):
