@@ -1,4 +1,3 @@
-import datetime
 import os.path
 import time
 import json
@@ -54,6 +53,17 @@ def _transfer_cache(operation, **fields):
     return json.loads(run_go_helper("transfer-cache", operation, payload=body, timeout=30))
 
 
+def _transfer_history(operation, **fields):
+    body = json.dumps(fields, ensure_ascii=True, allow_nan=False).encode()
+    return json.loads(run_go_helper("transfer-history", operation, payload=body, timeout=30))
+
+
+def _transfer_page(operation, model, search, page, size):
+    size = int(size)
+    result = _transfer_history(operation, search=search or "", limit=size, offset=(int(page) - 1) * size)
+    return result["Total"], [model(**row) for row in result["Rows"]]
+
+
 def _download_history(operation, **query):
     body = json.dumps(query, ensure_ascii=False, allow_nan=False).encode()
     return json.loads(run_go_helper("download-history", operation, payload=body, timeout=30))
@@ -101,304 +111,65 @@ class DbHelper:
     def delete_all_search_torrents(self):
         self.replace_search_results([])
 
-    def is_transfer_history_exists(self, source_path, source_filename, dest_path, dest_filename):
-        """
-        查询识别转移记录
-        """
-        if not source_path or not source_filename or not dest_path or not dest_filename:
-            return False
-        ret = self._db.query(TRANSFERHISTORY).filter(TRANSFERHISTORY.SOURCE_PATH == source_path,
-                                                     TRANSFERHISTORY.SOURCE_FILENAME == source_filename,
-                                                     TRANSFERHISTORY.DEST_PATH == dest_path,
-                                                     TRANSFERHISTORY.DEST_FILENAME == dest_filename).count()
-        return True if ret > 0 else False
-
-    def update_transfer_history_date(self, source_path, source_filename, dest_path, dest_filename, date):
-        """
-        更新历史转移记录时间
-        """
-        self._db.query(TRANSFERHISTORY).filter(TRANSFERHISTORY.SOURCE_PATH == source_path,
-                                               TRANSFERHISTORY.SOURCE_FILENAME == source_filename,
-                                               TRANSFERHISTORY.DEST_PATH == dest_path,
-                                               TRANSFERHISTORY.DEST_FILENAME == dest_filename).update(
-            {
-                "DATE": date
-            }
-        )
-
-    @DbPersist(_db)
-    def insert_transfer_history(self, in_from: Enum, rmt_mode: RmtMode, in_path, out_path, dest, media_info):
-        """
-        插入识别转移记录
-        """
-        if not media_info or not media_info.tmdb_info:
-            return
-        if in_path:
-            in_path = os.path.normpath(in_path)
-            source_path = os.path.dirname(in_path)
-            source_filename = os.path.basename(in_path)
-        else:
-            return
-        if out_path:
-            outpath = os.path.normpath(out_path)
-            dest_path = os.path.dirname(outpath)
-            dest_filename = os.path.basename(outpath)
-            season_episode = media_info.get_season_episode_string()
-        else:
-            dest_path = ""
-            dest_filename = ""
-            season_episode = media_info.get_season_string()
-        title = media_info.title
-        timestr = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time()))
-        if self.is_transfer_history_exists(source_path, source_filename, dest_path, dest_filename):
-            # 更新历史转移记录的时间
-            self.update_transfer_history_date(source_path, source_filename, dest_path, dest_filename, timestr)
-            return
-        dest = dest or ""
-        self._db.insert(
-            TRANSFERHISTORY(
-                MODE=str(rmt_mode.value),
-                TYPE=media_info.type.value,
-                CATEGORY=media_info.category,
-                TMDBID=int(media_info.tmdb_id),
-                TITLE=title,
-                YEAR=media_info.year,
-                SEASON_EPISODE=season_episode,
-                SOURCE=str(in_from.value),
-                SOURCE_PATH=source_path,
-                SOURCE_FILENAME=source_filename,
-                DEST=dest,
-                DEST_PATH=dest_path,
-                DEST_FILENAME=dest_filename,
-                DATE=timestr
-            )
-        )
+    def insert_transfer_history(self, in_from: Enum, rmt_mode: RmtMode, in_path, out_path, dest, media_info,
+                                resolve=False):
+        if not media_info or not media_info.tmdb_info or not in_path:
+            raise ValueError("整理历史缺少源路径或媒体信息")
+        season_episode = media_info.get_season_episode_string() if out_path else media_info.get_season_string()
+        return _transfer_history("record", path=os.fspath(in_path), target=os.fspath(out_path) if out_path else "",
+                                 dest=os.fspath(dest) if dest else "", mode=str(rmt_mode.value),
+                                 source=str(in_from.value), type=media_info.type.value, category=media_info.category,
+                                 tmdbid=int(media_info.tmdb_id), title=media_info.title,
+                                 year=str(media_info.year) if media_info.year is not None else None,
+                                 seasonEpisode=season_episode, resolve=resolve)
 
     def get_transfer_history(self, search, page, rownum):
-        """
-        查询识别转移记录
-        """
-        if int(page) == 1:
-            begin_pos = 0
-        else:
-            begin_pos = (int(page) - 1) * int(rownum)
-
-        if search:
-            search = f"%{search}%"
-            count = self._db.query(TRANSFERHISTORY).filter((TRANSFERHISTORY.SOURCE_FILENAME.like(search))
-                                                           | (TRANSFERHISTORY.TITLE.like(search))).count()
-            data = self._db.query(TRANSFERHISTORY).filter((TRANSFERHISTORY.SOURCE_FILENAME.like(search))
-                                                          | (TRANSFERHISTORY.TITLE.like(search))).order_by(
-                TRANSFERHISTORY.DATE.desc()).limit(int(rownum)).offset(begin_pos).all()
-            return count, data
-        else:
-            return self._db.query(TRANSFERHISTORY).count(), self._db.query(TRANSFERHISTORY).order_by(
-                TRANSFERHISTORY.DATE.desc()).limit(int(rownum)).offset(begin_pos).all()
+        return _transfer_page("history-page", TRANSFERHISTORY, search, page, rownum)
 
     def get_transfer_info_by_id(self, logid):
-        """
-        据logid查询PATH
-        """
-        return self._db.query(TRANSFERHISTORY).filter(TRANSFERHISTORY.ID == int(logid)).first()
+        rows = _transfer_history("history-id", id=int(logid))
+        return TRANSFERHISTORY(**rows[0]) if rows else None
 
     def get_transfer_info_by(self, tmdbid, season=None, season_episode=None):
-        """
-        据tmdbid、season、season_episode查询转移记录
-        """
-        # 电视剧所有季集｜电影
-        if tmdbid and not season and not season_episode:
-            return self._db.query(TRANSFERHISTORY).filter(TRANSFERHISTORY.TMDBID == int(tmdbid)).all()
-        # 电视剧某季
-        if tmdbid and season:
-            season = f"%{season}%"
-            return self._db.query(TRANSFERHISTORY).filter(TRANSFERHISTORY.TMDBID == int(tmdbid),
-                                                          TRANSFERHISTORY.SEASON_EPISODE.like(season)).all()
-        # 电视剧某季某集
-        if tmdbid and season_episode:
-            return self._db.query(TRANSFERHISTORY).filter(TRANSFERHISTORY.TMDBID == int(tmdbid),
-                                                          TRANSFERHISTORY.SEASON_EPISODE == season_episode).all()
+        if tmdbid:
+            rows = _transfer_history("media", tmdbid=int(tmdbid), season=season or "",
+                                     seasonEpisode=season_episode or None)
+            return [TRANSFERHISTORY(**row) for row in rows]
 
-    def is_transfer_history_exists_by_source_full_path(self, source_full_path):
-        """
-        据源文件的全路径查询识别转移记录
-        """
-
-        path = os.path.dirname(source_full_path)
-        filename = os.path.basename(source_full_path)
-        ret = self._db.query(TRANSFERHISTORY).filter(TRANSFERHISTORY.SOURCE_PATH == path,
-                                                     TRANSFERHISTORY.SOURCE_FILENAME == filename).count()
-        if ret > 0:
-            return True
-        else:
-            return False
-
-    @DbPersist(_db)
     def delete_transfer_log_by_id(self, logid):
-        """
-        根据logid删除记录
-        """
-        self._db.query(TRANSFERHISTORY).filter(TRANSFERHISTORY.ID == int(logid)).delete()
-
+        return _transfer_history("delete-history", id=int(logid))
 
     @staticmethod
     def truncate_transfer_history_list():
         _transfer_cache("clear-history")
 
     def get_transfer_unknown_paths(self):
-        """
-        查询未识别的记录列表
-        """
-        return self._db.query(TRANSFERUNKNOWN).filter(TRANSFERUNKNOWN.STATE == 'N').all()
+        return [TRANSFERUNKNOWN(**row) for row in _transfer_history("pending")]
 
     def get_transfer_unknown_paths_by_page(self, search, page, rownum):
-        """
-        按页查询未识别的记录列表
-        """
-        if int(page) == 1:
-            begin_pos = 0
-        else:
-            begin_pos = (int(page) - 1) * int(rownum)
-        if search:
-            search = f"%{search}%"
-            count = self._db.query(TRANSFERUNKNOWN).filter((TRANSFERUNKNOWN.STATE == 'N')
-                                                           & (TRANSFERUNKNOWN.PATH.like(search))).count()
-            data = self._db.query(TRANSFERUNKNOWN).filter((TRANSFERUNKNOWN.STATE == 'N')
-                                                          & (TRANSFERUNKNOWN.PATH.like(search))).order_by(
-                TRANSFERUNKNOWN.ID.desc()).limit(int(rownum)).offset(begin_pos).all()
-            return count, data
-        else:
-            return self._db.query(TRANSFERUNKNOWN).filter(TRANSFERUNKNOWN.STATE == 'N').count(), self._db.query(
-                TRANSFERUNKNOWN).filter(TRANSFERUNKNOWN.STATE == 'N').order_by(
-                TRANSFERUNKNOWN.ID.desc()).limit(int(rownum)).offset(begin_pos).all()
+        return _transfer_page("unknown-page", TRANSFERUNKNOWN, search, page, rownum)
 
-    @DbPersist(_db)
     def update_transfer_unknown_state(self, path):
-        """
-        更新未识别记录为识别
-        """
-        if not path:
-            return
-        self._db.query(TRANSFERUNKNOWN).filter(TRANSFERUNKNOWN.PATH == os.path.normpath(path)).update(
-            {
-                "STATE": "Y"
-            }
-        )
+        return _transfer_history("resolve", path=os.fspath(path)) if path else True
 
-    @DbPersist(_db)
     def delete_transfer_unknown(self, tid):
-        """
-        删除未识别记录
-        """
-        if not tid:
-            return []
-        self._db.query(TRANSFERUNKNOWN).filter(TRANSFERUNKNOWN.ID == int(tid)).delete()
+        return _transfer_history("delete-unknown", id=int(tid)) if tid else []
 
     def get_unknown_info_by_id(self, tid):
-        """
-        查询未识别记录
-        """
         if not tid:
             return []
-        return self._db.query(TRANSFERUNKNOWN).filter(TRANSFERUNKNOWN.ID == int(tid)).first()
+        rows = _transfer_history("unknown-id", id=int(tid))
+        return TRANSFERUNKNOWN(**rows[0]) if rows else None
 
-    def get_transfer_unknown_by_path(self, path):
-        """
-        根据路径查询未识别记录
-        """
-        if not path:
-            return []
-        return self._db.query(TRANSFERUNKNOWN).filter(TRANSFERUNKNOWN.PATH == path).all()
-
-    @DbPersist(_db)
     def get_transfer_unknown_count(self):
-        """
-        手动转移历史记录总条数
-        """
-        return self._db.query(TRANSFERUNKNOWN).count()
+        return _transfer_history("unknown-count")
 
     def truncate_transfer_unknown_list(self):
-        """
-        清空所有手动转移历史记录
-        """
-        unknown_paths = self.get_transfer_unknown_paths()
-        
-        if not unknown_paths:
-            return True
-        
-        results = [self.delete_transfer_unknown(item.ID) for item in unknown_paths if item.ID]
-        return all(results)
+        return _transfer_history("clear-pending")
 
-    def is_transfer_unknown_exists(self, path):
-        """
-        查询未识别记录是否存在
-        """
-        if not path:
-            return False
-        ret = self._db.query(TRANSFERUNKNOWN).filter(TRANSFERUNKNOWN.PATH == os.path.normpath(path)).count()
-        if ret > 0:
-            return True
-        else:
-            return False
-
-    def is_need_insert_transfer_unknown(self, path):
-        """
-        检查是否需要插入未识别记录
-        """
-        if not path:
-            return False
-
-        """
-        1) 如果不存在未识别，则插入
-        2) 如果存在未处理的未识别，则插入（并不会真正的插入，insert_transfer_unknown里会挡住，主要是标记进行消息推送）
-        3) 如果未识别已经全部处理完并且存在转移记录，则不插入
-        4) 如果未识别已经全部处理完并且不存在转移记录，则删除并重新插入
-        """
-        unknowns = self.get_transfer_unknown_by_path(path)
-        if unknowns:
-            is_all_proceed = True
-            for unknown in unknowns:
-                if unknown.STATE == 'N':
-                    is_all_proceed = False
-                    break
-
-            if is_all_proceed:
-                is_transfer_history_exists = self.is_transfer_history_exists_by_source_full_path(path)
-                if is_transfer_history_exists:
-                    # 对应 3)
-                    return False
-                else:
-                    # 对应 4)
-                    for unknown in unknowns:
-                        self.delete_transfer_unknown(unknown.ID)
-                    return True
-            else:
-                # 对应 2)
-                return True
-        else:
-            # 对应 1)
-            return True
-
-    @DbPersist(_db)
-    def insert_transfer_unknown(self, path, dest, rmt_mode):
-        """
-        插入未识别记录
-        """
-        if not path:
-            return
-        if self.is_transfer_unknown_exists(path):
-            return
-        else:
-            path = os.path.normpath(path)
-            if dest:
-                dest = os.path.normpath(dest)
-            else:
-                dest = ""
-            self._db.insert(TRANSFERUNKNOWN(
-                PATH=path,
-                DEST=dest,
-                STATE='N',
-                MODE=str(rmt_mode.value)
-            ))
+    def record_transfer_unknown(self, path, dest, rmt_mode):
+        return _transfer_history("record-unknown", path=os.fspath(path), dest=os.fspath(dest) if dest else "",
+                                 mode=str(rmt_mode.value)) if path else False
 
     @staticmethod
     def insert_transfer_blacklist(path):
@@ -981,13 +752,7 @@ class DbHelper:
         """
         查询历史记录统计
         """
-        begin_date = (datetime.datetime.now() - datetime.timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
-        return self._db.query(TRANSFERHISTORY.TYPE,
-                              func.substr(TRANSFERHISTORY.DATE, 1, 10),
-                              func.count('*')
-                              ).filter(TRANSFERHISTORY.DATE > begin_date).group_by(
-            TRANSFERHISTORY.TYPE, func.substr(TRANSFERHISTORY.DATE, 1, 10)
-        ).order_by(TRANSFERHISTORY.DATE).all()
+        return [(row["Kind"], row["Day"], row["Count"]) for row in _transfer_history("statistics", days=days)]
 
     @DbPersist(_db)
     def update_site_user_statistics_site_name(self, new_name, old_name):

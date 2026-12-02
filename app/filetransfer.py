@@ -154,8 +154,6 @@ class FileTransfer:
             else:
                 if not bludir:
                     self.dbhelper.insert_transfer_blacklist(file)
-        if retcode == 0 and bludir:
-            self.dbhelper.insert_transfer_blacklist(src_dir)
         return retcode
 
     def __transfer_origin_file(self, file_item, target_dir, rmt_mode):
@@ -210,7 +208,7 @@ class FileTransfer:
         file_name = os.path.basename(file_item)
         if not over_flag and os.path.exists(new_file):
             log.warn("【Rmt】文件已存在：%s" % new_file)
-            return 0
+            return -1
         retcode = self.__transfer_other_files(file_item, new_file, rmt_mode, over_flag)
         if retcode != 0:
             return retcode
@@ -223,7 +221,6 @@ class FileTransfer:
                                           rmt_mode=rmt_mode)
         if retcode == 0:
             log.info("【Rmt】文件 %s %s完成" % (file_name, rmt_mode.value))
-            self.dbhelper.insert_transfer_blacklist(file_item)
         else:
             log.error("【Rmt】文件 %s %s失败，错误码 %s" % (file_name, rmt_mode.value, str(retcode)))
             return retcode
@@ -375,9 +372,8 @@ class FileTransfer:
                     if udf_flag:
                         return __finish_transfer(success_flag, error_message)
                     # 记录未识别
-                    is_need_insert_unknown = self.dbhelper.is_need_insert_transfer_unknown(reg_path)
+                    is_need_insert_unknown = self.dbhelper.record_transfer_unknown(reg_path, target_dir, rmt_mode)
                     if is_need_insert_unknown:
-                        self.dbhelper.insert_transfer_unknown(reg_path, target_dir, rmt_mode)
                         alert_count += 1
                     failed_count += 1
                     if error_message not in alert_messages and is_need_insert_unknown:
@@ -421,7 +417,7 @@ class FileTransfer:
                 new_file = ret_file_path
                 # 已存在的文件数量
                 exist_filenum = 0
-                handler_flag = False
+                old_file = None
                 # 路径存在
                 if dir_exist_flag:
                     # 蓝光原盘
@@ -446,23 +442,6 @@ class FileTransfer:
                                 # 覆盖
                                 log.info(
                                     f"【Rmt】文件 {old_file} 已存在，原文件大小：{orgin_file_size}，新文件大小：{media.size}，覆盖为 {new_file} ...")
-                                ret = self.__transfer_file(file_item=file_item,
-                                                           new_file=new_file,
-                                                           rmt_mode=rmt_mode,
-                                                           over_flag=True,
-                                                           old_file=old_file)
-                                if ret != 0:
-                                    success_flag = False
-                                    error_message = "文件转移失败，错误码 %s" % ret
-                                    self.progress.update(ptype=ProgressKey.FileTransfer, text=error_message)
-                                    if udf_flag:
-                                        return __finish_transfer(success_flag, error_message)
-                                    failed_count += 1
-                                    alert_count += 1
-                                    if error_message not in alert_messages:
-                                        alert_messages.append(error_message)
-                                    continue
-                                handler_flag = True
                             else:
                                 log.warn("【Rmt】文件 %s 已存在" % ret_file_path)
                                 failed_count += 1
@@ -481,9 +460,8 @@ class FileTransfer:
                         if udf_flag:
                             return __finish_transfer(success_flag, error_message)
                         # 记录未识别
-                        is_need_insert_unknown = self.dbhelper.is_need_insert_transfer_unknown(reg_path)
+                        is_need_insert_unknown = self.dbhelper.record_transfer_unknown(reg_path, target_dir, rmt_mode)
                         if is_need_insert_unknown:
-                            self.dbhelper.insert_transfer_unknown(reg_path, target_dir, rmt_mode)
                             alert_count += 1
                         failed_count += 1
                         if error_message not in alert_messages and is_need_insert_unknown:
@@ -493,59 +471,43 @@ class FileTransfer:
                         # 创建目录
                         log.debug("【Rmt】正在创建目录：%s" % ret_dir_path)
                         os.makedirs(ret_dir_path, exist_ok=True)
-                # 转移蓝光原盘
-                if bluray_disk_dir:
-                    ret = self.__transfer_bluray_dir(file_item, ret_dir_path, rmt_mode)
-                    if ret != 0:
+                if not bluray_disk_dir and old_file is None:
+                    if not ret_file_path:
+                        log.error("【Rmt】拼装文件路径错误，无法从文件名中识别出集数：%s" % file_item)
                         success_flag = False
-                        error_message = "蓝光目录转移失败，错误码：%s" % ret
+                        error_message = "识别失败，无法从文件名中识别出集数"
                         self.progress.update(ptype=ProgressKey.FileTransfer, text=error_message)
                         if udf_flag:
                             return __finish_transfer(success_flag, error_message)
+                        # 记录未识别
+                        is_need_insert_unknown = self.dbhelper.record_transfer_unknown(reg_path, target_dir, rmt_mode)
+                        if is_need_insert_unknown:
+                            alert_count += 1
                         failed_count += 1
-                        alert_count += 1
-                        if error_message not in alert_messages:
+                        if error_message not in alert_messages and is_need_insert_unknown:
                             alert_messages.append(error_message)
                         continue
-                else:
-                    # 开始转移文件
-                    if not handler_flag:
-                        if not ret_file_path:
-                            log.error("【Rmt】拼装文件路径错误，无法从文件名中识别出集数：%s" % file_item)
-                            success_flag = False
-                            error_message = "识别失败，无法从文件名中识别出集数"
-                            self.progress.update(ptype=ProgressKey.FileTransfer, text=error_message)
-                            if udf_flag:
-                                return __finish_transfer(success_flag, error_message)
-                            # 记录未识别
-                            is_need_insert_unknown = self.dbhelper.is_need_insert_transfer_unknown(reg_path)
-                            if is_need_insert_unknown:
-                                self.dbhelper.insert_transfer_unknown(reg_path, target_dir, rmt_mode)
-                                alert_count += 1
-                            failed_count += 1
-                            if error_message not in alert_messages and is_need_insert_unknown:
-                                alert_messages.append(error_message)
-                            continue
-                        new_file = "%s%s" % (ret_file_path, file_ext)
-                        ret = self.__transfer_file(file_item=file_item,
-                                                   new_file=new_file,
-                                                   rmt_mode=rmt_mode,
-                                                   over_flag=False)
-                        if ret != 0:
-                            success_flag = False
-                            error_message = "文件转移失败，错误码 %s" % ret
-                            self.progress.update(ptype=ProgressKey.FileTransfer, text=error_message)
-                            if udf_flag:
-                                return __finish_transfer(success_flag, error_message)
-                            failed_count += 1
-                            alert_count += 1
-                            if error_message not in alert_messages:
-                                alert_messages.append(error_message)
-                            continue
-                # 查询TMDB详情，需要全部数据
+                    new_file = "%s%s" % (ret_file_path, file_ext)
+                # 先读取历史所需的详情，移动源文件后直接登记结果。
                 media.set_tmdb_info(self.media.get_tmdb_info(mtype=media.type,
                                                              tmdbid=media.tmdb_id,
                                                              append_to_response="all"))
+                if bluray_disk_dir:
+                    ret = self.__transfer_bluray_dir(file_item, ret_dir_path, rmt_mode)
+                else:
+                    ret = self.__transfer_file(file_item=file_item, new_file=new_file, rmt_mode=rmt_mode,
+                                               over_flag=old_file is not None, old_file=old_file)
+                if ret != 0:
+                    success_flag = False
+                    error_message = ("蓝光目录转移失败，错误码：%s" if bluray_disk_dir else "文件转移失败，错误码 %s") % ret
+                    self.progress.update(ptype=ProgressKey.FileTransfer, text=error_message)
+                    if udf_flag:
+                        return __finish_transfer(success_flag, error_message)
+                    failed_count += 1
+                    alert_count += 1
+                    if error_message not in alert_messages:
+                        alert_messages.append(error_message)
+                    continue
                 # 输出路径
                 out_path = new_file if not bluray_disk_dir else ret_dir_path
                 # 转移历史记录
@@ -555,11 +517,8 @@ class FileTransfer:
                     in_path=reg_path,
                     out_path=out_path,
                     dest=dist_path,
-                    media_info=media)
-                # 未识别手动识别或历史记录重新识别的批处理模式
-                if isinstance(episode[1], bool) and episode[1]:
-                    # 未识别手动识别，更改未识别记录为已处理
-                    self.update_transfer_unknown_state(file_item)
+                    media_info=media,
+                    resolve=episode[1] is True)
                 # 电影立即发送消息
                 if media.type == MediaType.MOVIE:
                     if self._simplify_library_notification:

@@ -10,12 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xforee/nas-tools/backend/internal/transferhistory"
 	_ "modernc.org/sqlite"
 )
 
 type transferHistoryAPI struct{ database string }
-
-const transferHistoryColumns = "ID,MODE,TYPE,CATEGORY,TMDBID,TITLE,YEAR,SEASON_EPISODE,SOURCE,SOURCE_PATH,SOURCE_FILENAME,DEST,DEST_PATH,DEST_FILENAME,DATE"
 
 var transferModes = map[string]string{
 	"硬链接": "link", "软链接": "softlink", "复制": "copy", "移动": "move",
@@ -77,14 +76,13 @@ func (api transferHistoryAPI) list(response http.ResponseWriter, request *http.R
 		writeAPIError(response, http.StatusBadRequest, 400, "invalid history request")
 		return
 	}
-	where, args := "", []any{}
-	if keyword != "" {
-		where = " WHERE SOURCE_FILENAME LIKE ? OR TITLE LIKE ?"
-		pattern := "%" + keyword + "%"
-		args = append(args, pattern, pattern)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		writeAPIError(response, http.StatusBadGateway, 502, "transfer history is unavailable")
+		return
 	}
-	var total int
-	err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM TRANSFER_HISTORY"+where, args...).Scan(&total)
+	defer tx.Rollback()
+	result, err := transferhistory.HistoryPage(ctx, tx, keyword, int64(pageSize), int64((page-1)*pageSize))
 	if isMissingTransferHistory(err) {
 		writeJSON(response, http.StatusOK, map[string]any{"code": 0, "total": 0, "result": []any{}, "totalPage": 1, "pageNum": pageSize})
 		return
@@ -93,50 +91,18 @@ func (api transferHistoryAPI) list(response http.ResponseWriter, request *http.R
 		writeAPIError(response, http.StatusBadGateway, 502, "transfer history is unavailable")
 		return
 	}
-	queryArgs := append(append([]any{}, args...), pageSize, (page-1)*pageSize)
-	rows, err := db.QueryContext(ctx, "SELECT "+transferHistoryColumns+" FROM TRANSFER_HISTORY"+where+" ORDER BY DATE DESC, ID DESC LIMIT ? OFFSET ?", queryArgs...)
-	if err != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "transfer history is unavailable")
-		return
-	}
-	defer rows.Close()
-	columns := strings.Split(transferHistoryColumns, ",")
-	result := make([]map[string]any, 0)
-	for rows.Next() {
-		values := make([]any, len(columns))
-		dest := make([]any, len(columns))
-		for i := range dest {
-			dest[i] = &values[i]
-		}
-		if err := rows.Scan(dest...); err != nil {
-			writeAPIError(response, http.StatusBadGateway, 502, "transfer history is unavailable")
-			return
-		}
-		item := make(map[string]any, len(columns)+2)
-		for i, name := range columns {
-			if raw, ok := values[i].([]byte); ok {
-				item[name] = string(raw)
-			} else {
-				item[name] = values[i]
-			}
-		}
+	for _, item := range result.Rows {
 		mode, _ := item["MODE"].(string)
 		item["SYNC_MODE"], item["RMT_MODE"] = item["MODE"], transferModes[mode]
 		if mode == "" || transferModes[mode] == "" {
 			item["RMT_MODE"] = nil
 		}
-		result = append(result, item)
 	}
-	if rows.Err() != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "transfer history is unavailable")
-		return
-	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "total": total, "result": result, "totalPage": total/pageSize + 1, "pageNum": pageSize})
+	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "total": result.Total, "result": result.Rows, "totalPage": result.Total/int64(pageSize) + 1, "pageNum": pageSize})
 }
 
 func (api transferHistoryAPI) statistics(response http.ResponseWriter, ctx context.Context, db *sql.DB) {
-	begin := time.Now().AddDate(0, 0, -90).Format("2006-01-02 15:04:05")
-	rows, err := db.QueryContext(ctx, `SELECT TYPE, substr(DATE,1,10), COUNT(*) FROM TRANSFER_HISTORY WHERE DATE > ? GROUP BY TYPE, substr(DATE,1,10) ORDER BY DATE`, begin)
+	rows, err := transferhistory.DailyCounts(ctx, db, 90)
 	labels := []string{}
 	movies, tvs, anime := []int{}, []int{}, []int{}
 	if isMissingTransferHistory(err) {
@@ -147,28 +113,26 @@ func (api transferHistoryAPI) statistics(response http.ResponseWriter, ctx conte
 		writeAPIError(response, http.StatusBadGateway, 502, "transfer statistics are unavailable")
 		return
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var kind, date sql.NullString
-		var count int
-		if err := rows.Scan(&kind, &date, &count); err != nil {
-			writeAPIError(response, http.StatusBadGateway, 502, "transfer statistics are unavailable")
-			return
+	for _, row := range rows {
+		count := row.Count
+		kind := ""
+		if row.Kind != nil {
+			kind = *row.Kind
 		}
 		if count == 0 {
 			continue
 		}
 		found := false
 		for _, label := range labels {
-			if label == date.String {
+			if label == row.Day {
 				found = true
 				break
 			}
 		}
 		if !found {
-			labels = append(labels, date.String)
+			labels = append(labels, row.Day)
 		}
-		switch kind.String {
+		switch kind {
 		case "电影":
 			movies, tvs, anime = append(movies, count), append(tvs, 0), append(anime, 0)
 		case "电视剧":
@@ -176,10 +140,6 @@ func (api transferHistoryAPI) statistics(response http.ResponseWriter, ctx conte
 		default:
 			movies, tvs, anime = append(movies, 0), append(tvs, 0), append(anime, count)
 		}
-	}
-	if rows.Err() != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "transfer statistics are unavailable")
-		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "Labels": labels, "MovieNums": movies, "TvNums": tvs, "AnimeNums": anime})
 }
