@@ -118,11 +118,8 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
     except ResourceFilterUnavailable as err:
         _process.end(ProgressKey.Search)
         return -1, str(err)
-    media_list.sort(key=lambda x: "%s%s%s" % (str(x.res_order).rjust(3, '0'),
-                                               str(x.site_order).rjust(3, '0'),
-                                               str(x.seeders).rjust(10, '0')), reverse=True)
     try:
-        _searcher.replace_search_results(media_list, title=content, ident_flag=ident_flag)
+        _searcher.replace_search_results(media_list, title=content, ident_flag=ident_flag, order="web")
     except SearchResultsUnavailable as err:
         return -1, str(err)
     finally:

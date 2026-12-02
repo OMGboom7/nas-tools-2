@@ -123,7 +123,11 @@ func (r row) arguments(id int64) ([]any, error) {
 			value = displaySize(bytes)
 		default:
 			switch v := value.(type) {
-			case nil, string, bool:
+			case nil, string, bool, int, int64:
+			case float64:
+				if math.IsInf(v, 0) || math.IsNaN(v) {
+					return nil, errInput
+				}
 			case json.Number:
 				if n, err := v.Int64(); err == nil {
 					value = n

@@ -16,6 +16,9 @@ import (
 // Command is a local bridge for processes sharing the existing configuration
 // volume. The private row contents travel through stdin/stdout only.
 func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) error {
+	if op == "publish" {
+		return publishCommand(ctx, path, in, out)
+	}
 	var q struct {
 		ID      *int64
 		Rows    []row
@@ -66,6 +69,26 @@ func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) 
 	default:
 		return errInput
 	}
+	return withResultsDB(ctx, path, mode, func(ctx context.Context, db *sql.DB) error {
+		if mode == "ro" {
+			rows, err := readRows(ctx, db, q.ID)
+			if err != nil {
+				return err
+			}
+			if op == "grouped" {
+				return json.NewEncoder(out).Encode(row{"code": 0, "total": len(rows), "result": groupedTitles(rows)})
+			}
+			return json.NewEncoder(out).Encode(rows)
+		}
+		if err := writeRows(ctx, db, q.Rows, op == "replace"); err != nil {
+			return err
+		}
+		_, err := io.WriteString(out, "true\n")
+		return err
+	})
+}
+
+func withResultsDB(ctx context.Context, path, mode string, fn func(context.Context, *sql.DB) error) error {
 	dbPath := (config.Application{Path: path}).UserDatabasePath()
 	release, err := backuprestore.HoldStartup(path)
 	if err != nil {
@@ -79,21 +102,7 @@ func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) 
 	defer db.Close()
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
-	if mode == "ro" {
-		rows, err := readRows(ctx, db, q.ID)
-		if err != nil {
-			return err
-		}
-		if op == "grouped" {
-			return json.NewEncoder(out).Encode(row{"code": 0, "total": len(rows), "result": groupedTitles(rows)})
-		}
-		return json.NewEncoder(out).Encode(rows)
-	}
-	if err := writeRows(ctx, db, q.Rows, op == "replace"); err != nil {
-		return err
-	}
-	_, err = io.WriteString(out, "true\n")
-	return err
+	return fn(ctx, db)
 }
 
 func openResultsDB(dbPath, mode string) (*sql.DB, error) {

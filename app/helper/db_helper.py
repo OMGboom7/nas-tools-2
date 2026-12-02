@@ -23,28 +23,28 @@ def _search_results(operation, **query):
         raise SearchResultsUnavailable("搜索结果暂不可用，请重试") from err
 
 
-def _search_row(media, title, identified):
+_search_candidate_fields = (
+    "org_string", "enclosure", "description", "title", "year", "vote_average", "begin_season", "end_season",
+    "begin_episode", "end_episode", "tmdb_id", "overview", "resource_pix", "resource_type", "resource_effect",
+    "video_encode", "res_order", "seeders", "peers", "site", "site_order", "page_url", "resource_team",
+    "upload_volume_factor", "download_volume_factor", "labels",
+)
+
+
+def _search_candidate(media):
     try:
         size = int(media.size or 0)
     except (TypeError, ValueError, OverflowError) as err:
         raise SearchResultsUnavailable("搜索结果中的资源大小无效") from err
-    kind = {MediaType.TV: "TV", MediaType.MOVIE: "MOV"}.get(media.type, "ANI")
-    return {
-        "TORRENT_NAME": media.org_string, "ENCLOSURE": media.enclosure, "DESCRIPTION": media.description,
-        "TYPE": kind if identified else "", "TITLE": media.title if identified else title,
-        "YEAR": media.year if identified else "", "SEASON": media.get_season_string() if identified else "",
-        "EPISODE": media.get_episode_string() if identified else "",
-        "ES_STRING": media.get_season_episode_string() if identified else "", "VOTE": media.vote_average or "0",
-        "IMAGE": media.get_backdrop_image(default=False, original=True), "POSTER": media.get_poster_image(),
-        "TMDBID": media.tmdb_id, "OVERVIEW": media.overview,
-        "RES_TYPE": {"respix": media.resource_pix, "restype": media.resource_type,
-                     "reseffect": media.resource_effect, "video_encode": media.video_encode},
-        "RES_ORDER": media.res_order, "SIZE": size, "SEEDERS": media.seeders,
-        "PEERS": media.peers, "SITE": media.site, "SITE_ORDER": media.site_order,
-        "PAGEURL": media.page_url, "OTHERINFO": media.resource_team,
-        "UPLOAD_VOLUME_FACTOR": media.upload_volume_factor, "DOWNLOAD_VOLUME_FACTOR": media.download_volume_factor,
-        "NOTE": media.labels,
-    }
+    candidate = {field: getattr(media, field) for field in _search_candidate_fields}
+    candidate.update(size=size, kind=getattr(media.type, "value", MediaType.UNKNOWN.value),
+                     image=media.get_backdrop_image(default=False, original=True), poster=media.get_poster_image())
+    return candidate
+
+
+def _publish_search(media_items, title, identified, mode):
+    return _search_results("publish", candidates=[_search_candidate(m) for m in media_items],
+                           title=title, identified=identified, mode=mode)
 
 
 def _transfer_cache(operation, **fields):
@@ -87,10 +87,10 @@ class DbHelper:
 
     def insert_search_results(self, media_items: list, title=None, ident_flag=True):
         if media_items:
-            _search_results("append", rows=[_search_row(m, title, ident_flag) for m in media_items])
+            _publish_search(media_items, title, ident_flag, "append")
 
-    def replace_search_results(self, media_items: list, title=None, ident_flag=True):
-        _search_results("replace", rows=[_search_row(m, title, ident_flag) for m in media_items])
+    def replace_search_results(self, media_items: list, title=None, ident_flag=True, order="replace"):
+        return _publish_search(media_items, title, ident_flag, order)
 
     def get_search_result_by_id(self, dl_id):
         text = str(dl_id)
