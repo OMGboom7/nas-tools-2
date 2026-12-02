@@ -39,7 +39,6 @@ class FileTransfer:
     _movie_category_flag = False
     _tv_category_flag = False
     _anime_category_flag = False
-    _filesize_cover = False
 
     _simplify_library_notification = False
 
@@ -63,7 +62,6 @@ class FileTransfer:
         self._movie_category_flag = self.category.movie_category_flag
         self._tv_category_flag = self.category.tv_category_flag
         self._anime_category_flag = self.category.anime_category_flag if media.get("anime_path") else self._tv_category_flag
-        self._filesize_cover = media.get("filesize_cover")
         self._default_rmt_mode = ModuleConf.RMT_MODES.get(Config().get_config('pt').get('rmt_mode', 'copy'),
                                                           RmtMode.COPY)
 
@@ -451,96 +449,55 @@ class FileTransfer:
                 if dist_path and not os.path.exists(dist_path) and rmt_mode not in ModuleConf.REMOTE_RMT_MODES:
                     return __finish_transfer(False, "目录不存在：%s" % dist_path)
 
-                # 判断文件是否已存在，返回：目录存在标志、目录名、文件存在标志、文件名
-                dir_exist_flag, ret_dir_path, file_exist_flag, ret_file_path = self.__is_media_exists(dist_path, media)
-                # 新文件后缀
-                file_ext = os.path.splitext(file_item)[-1]
-                new_file = ret_file_path
-                # 已存在的文件数量
-                exist_filenum = 0
-                old_file = None
-                # 路径存在
-                if dir_exist_flag:
-                    # 蓝光原盘
-                    if bluray_disk_dir:
-                        log.warn("【Rmt】蓝光原盘目录已存在：%s" % ret_dir_path)
+                plan = self._media_target("placement", media, dist_path, source=os.fspath(file_item),
+                                         bluRay=bool(bluray_disk_dir),
+                                         manual=bool(udf_flag), softlink=rmt_mode == RmtMode.SOFTLINK)
+                ret_dir_path = plan["directory"]
+                ret_file_path = plan["stem"] or None
+                file_ext = plan["extension"]
+                out_path = plan["target"]
+                old_file = plan["previous"]
+                action = plan["action"]
+                if action in ("existing-disc", "existing-file"):
+                    if action == "existing-disc":
+                        message = "蓝光原盘目录已存在：%s" % ret_dir_path
                         if udf_flag:
-                            return __finish_transfer(False, "蓝光原盘目录已存在：%s" % ret_dir_path)
-                        failed_count += 1
-                        continue
-                    # 文件存在
-                    if file_exist_flag:
-                        exist_filenum = exist_filenum + 1
-                        if rmt_mode != RmtMode.SOFTLINK:
-                            orgin_file_size = os.path.getsize(ret_file_path)
-                            if media.size > orgin_file_size and self._filesize_cover or udf_flag:
-                                # 原文件
-                                old_file = ret_file_path
-                                # 拆分后缀
-                                ret_file_path, ret_file_ext = os.path.splitext(ret_file_path)
-                                # 新文件
-                                new_file = "%s%s" % (ret_file_path, file_ext)
-                                # 覆盖
-                                log.info(
-                                    f"【Rmt】文件 {old_file} 已存在，原文件大小：{orgin_file_size}，新文件大小：{media.size}，覆盖为 {new_file} ...")
-                            else:
-                                log.warn("【Rmt】文件 %s 已存在" % ret_file_path)
-                                failed_count += 1
-                                continue
-                        else:
-                            log.warn("【Rmt】文件 %s 已存在" % ret_file_path)
-                            failed_count += 1
-                            continue
-                # 路径不存在
-                else:
-                    if not ret_dir_path:
-                        log.error("【Rmt】拼装目录路径错误，无法从文件名中识别出季集信息：%s" % file_item)
-                        success_flag = False
-                        error_message = "识别失败，无法从文件名中识别出季集信息"
-                        self.progress.update(ptype=ProgressKey.FileTransfer, text=error_message)
-                        if udf_flag:
-                            return __finish_transfer(success_flag, error_message)
-                        # 记录未识别
-                        is_need_insert_unknown = self.dbhelper.record_transfer_unknown(reg_path, target_dir, rmt_mode)
-                        if is_need_insert_unknown:
-                            alert_count += 1
-                        failed_count += 1
-                        if error_message not in alert_messages and is_need_insert_unknown:
+                            return __finish_transfer(False, message)
+                    else:
+                        message = "文件已存在：%s" % old_file
+                    log.warn("【Rmt】%s" % message)
+                    failed_count += 1
+                    continue
+                if action in ("missing-season", "missing-episode"):
+                    error_message = ("识别失败，无法从文件名中识别出季集信息" if action == "missing-season"
+                                     else "识别失败，无法从文件名中识别出集数")
+                    log.error("【Rmt】%s：%s" % (error_message, file_item))
+                    success_flag = False
+                    self.progress.update(ptype=ProgressKey.FileTransfer, text=error_message)
+                    if udf_flag:
+                        return __finish_transfer(success_flag, error_message)
+                    is_need_insert_unknown = self.dbhelper.record_transfer_unknown(reg_path, target_dir, rmt_mode)
+                    if is_need_insert_unknown:
+                        alert_count += 1
+                        if error_message not in alert_messages:
                             alert_messages.append(error_message)
-                        continue
-                    elif rmt_mode not in ModuleConf.REMOTE_RMT_MODES:
-                        # 创建目录
-                        log.debug("【Rmt】正在创建目录：%s" % ret_dir_path)
-                        os.makedirs(ret_dir_path, exist_ok=True)
-                if not bluray_disk_dir and old_file is None:
-                    if not ret_file_path:
-                        log.error("【Rmt】拼装文件路径错误，无法从文件名中识别出集数：%s" % file_item)
-                        success_flag = False
-                        error_message = "识别失败，无法从文件名中识别出集数"
-                        self.progress.update(ptype=ProgressKey.FileTransfer, text=error_message)
-                        if udf_flag:
-                            return __finish_transfer(success_flag, error_message)
-                        # 记录未识别
-                        is_need_insert_unknown = self.dbhelper.record_transfer_unknown(reg_path, target_dir, rmt_mode)
-                        if is_need_insert_unknown:
-                            alert_count += 1
-                        failed_count += 1
-                        if error_message not in alert_messages and is_need_insert_unknown:
-                            alert_messages.append(error_message)
-                        continue
-                    new_file = "%s%s" % (ret_file_path, file_ext)
+                    failed_count += 1
+                    continue
+                if action not in ("create", "replace"):
+                    raise ValueError("无效的整理决定")
+                if rmt_mode not in ModuleConf.REMOTE_RMT_MODES:
+                    os.makedirs(ret_dir_path, exist_ok=True)
                 # 先读取历史所需的详情，移动源文件后直接登记结果。
                 media.set_tmdb_info(self.media.get_tmdb_info(mtype=media.type,
                                                              tmdbid=media.tmdb_id,
                                                              append_to_response="all"))
-                out_path = ret_dir_path if bluray_disk_dir else new_file
                 record = self._organized_media_record(media, in_from, rmt_mode, reg_path, out_path, dist_path,
-                                                      exist_filenum, episode[1] is True)
+                                                      int(action == "replace"), episode[1] is True)
                 if bluray_disk_dir:
                     ret = self.__transfer_bluray_dir(file_item, ret_dir_path, rmt_mode)
                 else:
-                    ret = self.__transfer_file(file_item=file_item, new_file=new_file, rmt_mode=rmt_mode,
-                                               over_flag=old_file is not None, old_file=old_file)
+                    ret = self.__transfer_file(file_item=file_item, new_file=out_path, rmt_mode=rmt_mode,
+                                               over_flag=action == "replace", old_file=old_file)
                 if ret != 0:
                     success_flag = False
                     error_message = ("蓝光目录转移失败，错误码：%s" if bluray_disk_dir else "文件转移失败，错误码 %s") % ret
@@ -663,7 +620,7 @@ class FileTransfer:
         request = {"action": action, **params}
         return json.loads(run_go_helper("organization-target", payload=json.dumps(request).encode(), timeout=60))
 
-    def _media_target(self, action, media, dest=None, kind=None):
+    def _media_target(self, action, media, dest=None, kind=None, **options):
         kind = kind or media.type.name.lower()
         categorized = self._movie_category_flag if kind == "movie" else (
             self._anime_category_flag if kind == "anime" else self._tv_category_flag)
@@ -684,11 +641,7 @@ class FileTransfer:
         return self._target_query(action, kind=kind, root=os.fspath(dest) if dest else "",
                                   category=media.category or "", categorized=bool(categorized), fields=fields,
                                   beginEpisode=media.begin_episode or 0, hasSeason=bool(media.get_season_list()),
-                                  hasEpisode=bool(media.get_episode_list()))
-
-    def __is_media_exists(self, media_dest, media):
-        target = self._media_target("lookup", media, media_dest)
-        return target["directoryExists"], target["directory"] or None, target["fileExists"], target["file"] or None
+                                  hasEpisode=bool(media.get_episode_list()), **options)
 
     def get_dest_path_by_info(self, dest, meta_info):
         if dest and meta_info:

@@ -23,6 +23,7 @@ type classicTargetQuery struct {
 	BeginEpisode                         int
 	Action, Kind, Source, Root, Category string
 	Categorized, HasSeason, HasEpisode   bool
+	BluRay, Softlink, Manual             bool
 	Size                                 int64
 	Fields                               map[string]any
 }
@@ -309,6 +310,10 @@ func ClassicTargetCommand(ctx context.Context, path string, in io.Reader, out io
 	}
 	media := objectValue(snapshot["media"])
 	enc := json.NewEncoder(out)
+	placement := q.Action == "placement"
+	if placement {
+		q.Action = "lookup"
+	}
 	switch q.Action {
 	case "root":
 		p, err := classicLibraryRoot(media, q)
@@ -379,6 +384,13 @@ func ClassicTargetCommand(ctx context.Context, path string, in io.Reader, out io
 	target, err := classicTargetLayout(q, names, favorite)
 	if err != nil {
 		return err
+	}
+	if placement {
+		plan, err := classicPlacement(target, q, truthy(media["filesize_cover"]))
+		if err != nil {
+			return err
+		}
+		return enc.Encode(plan)
 	}
 	return enc.Encode(target)
 }
