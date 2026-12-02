@@ -94,24 +94,14 @@ class FileTransfer:
             log.error("【Rmt】附件转移失败：%s" % result["message"])
         return result["code"]
 
-    def __transfer_bluray_dir(self, file_path, new_path, rmt_mode):
-        """
-        转移蓝光文件夹
-        :param file_path: 原路径
-        :param new_path: 新路径
-        :param rmt_mode: RmtMode转移方式
-        """
-        log.info("【Rmt】正在%s目录：%s 到 %s" % (rmt_mode.value, file_path, new_path))
-        # 复制
-        retcode = self.__transfer_dir_files(src_dir=file_path,
-                                            target_dir=new_path,
-                                            rmt_mode=rmt_mode,
-                                            bludir=True)
-        if retcode == 0:
-            log.info("【Rmt】文件 %s %s完成" % (file_path, rmt_mode.value))
-        else:
-            log.error("【Rmt】文件%s %s失败，错误码 %s" % (file_path, rmt_mode.value, str(retcode)))
-        return retcode
+    @staticmethod
+    def _transfer_tree(kind, source, target, mode):
+        request = {"kind": kind, "source": os.fspath(source), "target": os.fspath(target),
+                   "mode": mode.name.lower()}
+        result = json.loads(run_go_helper("transfer-media-tree", payload=json.dumps(request).encode(), timeout=None))
+        if result["code"]:
+            log.error("【Rmt】目录转移失败：%s" % result["message"])
+        return result["code"]
 
     def is_target_dir_path(self, path):
         """
@@ -122,75 +112,6 @@ class FileTransfer:
         if not path:
             return False
         return self._target_query("contains", source=os.fspath(path))
-
-    def __transfer_dir_files(self, src_dir, target_dir, rmt_mode, bludir=False):
-        """
-        按目录结构转移所有文件
-        :param src_dir: 原路径
-        :param target_dir: 新路径
-        :param rmt_mode: RmtMode转移方式
-        :param bludir: 是否蓝光目录
-        """
-        file_list = PathUtils.get_dir_files(src_dir)
-        retcode = 0
-        for file in file_list:
-            new_file = file.replace(src_dir, target_dir)
-            if os.path.exists(new_file):
-                log.warn("【Rmt】%s 文件已存在" % new_file)
-                continue
-            new_dir = os.path.dirname(new_file)
-            if not os.path.exists(new_dir) and rmt_mode not in ModuleConf.REMOTE_RMT_MODES:
-                os.makedirs(new_dir, exist_ok=True)
-            retcode = self.__transfer_command(file_item=file,
-                                              target_file=new_file,
-                                              rmt_mode=rmt_mode)
-            if retcode != 0:
-                break
-            else:
-                if not bludir:
-                    self.dbhelper.insert_transfer_blacklist(file)
-        return retcode
-
-    def __transfer_origin_file(self, file_item, target_dir, rmt_mode):
-        """
-        按原文件名link文件到目的目录
-        :param file_item: 原文件路径
-        :param target_dir: 目的目录
-        :param rmt_mode: RmtMode转移方式
-        """
-        if not file_item or not target_dir:
-            return -1
-        if not os.path.exists(file_item):
-            log.warn("【Rmt】%s 不存在" % file_item)
-            return -1
-        # 计算目的目录
-        parent_name = os.path.basename(os.path.dirname(file_item))
-        target_dir = os.path.join(target_dir, parent_name)
-        if not os.path.exists(target_dir) and rmt_mode not in ModuleConf.REMOTE_RMT_MODES:
-            log.debug("【Rmt】正在创建目录：%s" % target_dir)
-            os.makedirs(target_dir, exist_ok=True)
-        # 目录
-        if os.path.isdir(file_item):
-            log.info("【Rmt】正在%s目录：%s 到 %s" % (rmt_mode.value, file_item, target_dir))
-            retcode = self.__transfer_dir_files(src_dir=file_item,
-                                                target_dir=target_dir,
-                                                rmt_mode=rmt_mode)
-        # 文件
-        else:
-            target_file = os.path.join(target_dir, os.path.basename(file_item))
-            if os.path.exists(target_file):
-                log.warn("【Rmt】%s 文件已存在" % target_file)
-                return 0
-            retcode = self.__transfer_command(file_item=file_item,
-                                              target_file=target_file,
-                                              rmt_mode=rmt_mode)
-            if retcode == 0:
-                self.dbhelper.insert_transfer_blacklist(file_item)
-        if retcode == 0:
-            log.info("【Rmt】%s %s到unknown完成" % (file_item, rmt_mode.value))
-        else:
-            log.error("【Rmt】%s %s到unknown失败，错误码 %s" % (file_item, rmt_mode.value, retcode))
-        return retcode
 
     def __transfer_file(self, file_item, plan, rmt_mode):
         new_file = plan["target"]
@@ -425,13 +346,13 @@ class FileTransfer:
                     # 原样转移过去
                     if unknown_dir:
                         log.warn("【Rmt】%s 按原文件名转移到未识别目录：%s" % (file_name, unknown_dir))
-                        self.__transfer_origin_file(file_item=file_item, target_dir=unknown_dir, rmt_mode=rmt_mode)
+                        self._transfer_tree("unknown", file_item, unknown_dir, rmt_mode)
                     else:
                         unknown_path = self._target_query("root", kind="unknown", source=os.fspath(in_path))
                         if not unknown_path:
                             continue
                         log.warn("【Rmt】%s 按原文件名转移到未识别目录：%s" % (file_name, unknown_path))
-                        self.__transfer_origin_file(file_item=file_item, target_dir=unknown_path, rmt_mode=rmt_mode)
+                        self._transfer_tree("unknown", file_item, unknown_path, rmt_mode)
                     continue
                 # 当前文件大小
                 media.size = 0
@@ -491,7 +412,7 @@ class FileTransfer:
                     continue
                 if action not in ("create", "replace"):
                     raise ValueError("无效的整理决定")
-                if rmt_mode not in ModuleConf.REMOTE_RMT_MODES:
+                if not bluray_disk_dir and rmt_mode not in ModuleConf.REMOTE_RMT_MODES:
                     os.makedirs(ret_dir_path, exist_ok=True)
                 # 先读取历史所需的详情，移动源文件后直接登记结果。
                 media.set_tmdb_info(self.media.get_tmdb_info(mtype=media.type,
@@ -500,7 +421,7 @@ class FileTransfer:
                 record = self._organized_media_record(media, in_from, rmt_mode, reg_path, out_path, dist_path,
                                                       int(action == "replace"), episode[1] is True)
                 if bluray_disk_dir:
-                    ret = self.__transfer_bluray_dir(file_item, ret_dir_path, rmt_mode)
+                    ret = self._transfer_tree("disc", file_item, ret_dir_path, rmt_mode)
                 else:
                     ret = self.__transfer_file(file_item, plan, rmt_mode)
                 if ret != 0:

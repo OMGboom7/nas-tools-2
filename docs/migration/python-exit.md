@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 蓝光原盘和未识别媒体的转移已由 Go 执行。识别出的本地原盘在目标卷准备完整目录后一次性发布，移动模式随后清理已核对的源文件。未识别文件和目录沿用原父目录名称，只为新写入的文件登记旧版去重记录。旧入口的目录遍历、路径替换和逐文件写记录循环已删除。
+
+两份发行程序均通过旧整理入口验证了蓝光移动、未识别原盘、未识别单文件及整理事件。本地原盘遇到不可读文件时完整保留源文件，目标没有出现半张原盘，修复权限后重试成功。真实 Rclone 本地存储和模拟 MinIO 客户端均验证了复制、移动及跳过已占用路径。远端文件逐个上传并读回校验，未识别文件上传成功而数据库登记失败时，重试会比对文件内容再补记。远端原盘在上传期间会逐步可见，真实 NAS、MinIO 服务及容器仍待验收。已识别普通文件的远端覆盖和目录识别主流程仍由 Python 编排，旧 REST 完整接管数维持 157/165。[目录转移](../../backend/internal/organization/classic_tree.go) · [远端记录恢复](../../backend/internal/organization/classic_tree_progress.go) · [回归测试](../../backend/internal/organization/classic_tree_test.go)
+
 2026-12-03 旧整理入口在本地复制、移动、硬链接和软链接模式下，通过 Go 的 `install-organized-file` 一起写入已识别的影片、字幕和音轨。Go 在同一组跨进程目录锁内核对覆盖计划中的源文件和旧版本，先在目标卷准备新影片，再发布到最终路径。更换扩展名时，新影片就位后才清理旧版本。移动源在发布前保留；附件中途失败会按相反顺序撤回已写附件并恢复原音轨。
 
 两份发行程序各通过八种旧整理入口场景。五轮跨进程覆盖同一版本均只有一方成功。临时源影片无法读取时旧版本完整，恢复权限并重新规划后写入成功。此处的回滚覆盖程序收到的操作错误，进程被强制终止后的附件回滚和临时文件清理仍待实现。Rclone、MinIO、蓝光目录及目录识别主流程仍待脱离旧编排，旧 REST 接口完整接管数维持 157/165。[单文件转移](../../backend/internal/organization/classic_install.go) · [附件恢复](../../backend/internal/organization/classic_install_companions.go) · [回归测试](../../backend/internal/organization/classic_install_test.go)

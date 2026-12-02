@@ -162,7 +162,7 @@ func apply(ctx context.Context, tx *sql.Tx, op string, q query) (any, error) {
 		if q.Path == "" {
 			return nil, errInput
 		}
-		return true, removeRows(ctx, tx, []string{"TRANSFER_BLACKLIST", "SYNC_HISTORY", "GO_DIRECT_SYNC_RECEIPTS"}, q.Path)
+		return true, removeRows(ctx, tx, []string{"TRANSFER_BLACKLIST", "SYNC_HISTORY", "GO_DIRECT_SYNC_RECEIPTS", "GO_CLASSIC_TREE_PENDING"}, q.Path)
 	case "clear-history":
 		// The old history screen clears path markers only when it removes history.
 		exists, err := tableExists(ctx, tx, "TRANSFER_HISTORY")
@@ -175,7 +175,7 @@ func apply(ctx context.Context, tx *sql.Tx, op string, q query) (any, error) {
 		}
 		return true, removeRows(ctx, tx, []string{"TRANSFER_HISTORY", "TRANSFER_BLACKLIST"}, "")
 	case "clear":
-		return true, removeRows(ctx, tx, []string{"TRANSFER_BLACKLIST", "SYNC_HISTORY", "GO_DIRECT_SYNC_RECEIPTS"}, "")
+		return true, removeRows(ctx, tx, []string{"TRANSFER_BLACKLIST", "SYNC_HISTORY", "GO_DIRECT_SYNC_RECEIPTS", "GO_CLASSIC_TREE_PENDING"}, "")
 	default:
 		return nil, errInput
 	}

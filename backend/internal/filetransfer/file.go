@@ -16,6 +16,18 @@ import (
 	"syscall"
 )
 
+type cancellableFile struct {
+	ctx context.Context
+	f   *os.File
+}
+
+func (r cancellableFile) Read(b []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.f.Read(b)
+}
+
 type request struct {
 	Mode   string `json:"mode"`
 	Source string `json:"source"`
