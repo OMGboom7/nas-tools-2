@@ -230,7 +230,9 @@ class Sync(object):
                     if '.!qB' in event_path:
                         log.info(f"【Sync】{event_path} 还未下载完毕，不进行同步")
                     else:
-                        self.__link(event_path, mon_path, target_path, sync_mode)
+                        subprocess.run([go_helper_path(), "direct-sync-event"],
+                                       input=json.dumps({"id": int(sync_id), "path": event_path}).encode(),
+                                       check=True)
                 # 识别转移
                 else:
                     # 不是媒体文件不处理
@@ -370,7 +372,7 @@ class Sync(object):
         全量转移Sync目录下的文件，WEB界面点击目录同步时获发
         """
         ids = None if not sid else [str(i) for i in (sid if isinstance(sid, list) else [sid])]
-        with subprocess.Popen([go_helper_path(), "scan-sync-directories"], stdin=subprocess.PIPE,
+        with subprocess.Popen([go_helper_path(), "run-sync-directories"], stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, text=True, encoding="utf-8") as scan:
             try:
                 scan.stdin.write(json.dumps({"ids": ids}) + "\n")
@@ -378,18 +380,15 @@ class Sync(object):
                 for line in scan.stdout:
                     group = json.loads(line)
                     if "failed" in group:
-                        log.error(f"【Sync】同步目录 {group['failed']} 扫描失败")
+                        log.error(f"【Sync】同步目录 {group['failed']} 处理失败：{group.get('path', '')} {group.get('message', '')}")
                         continue
                     mode = ModuleConf.RMT_MODES.get(group["mode"])
                     for path in group["paths"]:
-                        if group["rename"]:
-                            ret, msg = self.filetransfer.transfer_media(in_from=SyncType.MON, in_path=path,
-                                                                        target_dir=group["dest"],
-                                                                        unknown_dir=group["unknown"], rmt_mode=mode)
-                            if not ret:
-                                log.error(f"【Sync】{path} 处理失败：{msg}")
-                        else:
-                            self.__link(path, group["source"], group["dest"], mode)
+                        ret, msg = self.filetransfer.transfer_media(in_from=SyncType.MON, in_path=path,
+                                                                    target_dir=group["dest"],
+                                                                    unknown_dir=group["unknown"], rmt_mode=mode)
+                        if not ret:
+                            log.error(f"【Sync】{path} 处理失败：{msg}")
                     scan.stdin.write("next\n")
                     scan.stdin.flush()
                 if scan.wait() != 0:
@@ -397,27 +396,6 @@ class Sync(object):
             finally:
                 if scan.poll() is None:
                     scan.kill()
-
-    def __link(self, event_path, mon_path, target_path, sync_mode):
-        """
-        只转移不识别
-        """
-        if self.dbhelper.is_sync_in_history(event_path, target_path):
-            return
-        log.info("【Sync】开始同步 %s" % event_path)
-        try:
-            ret, msg = self.filetransfer.link_sync_file(src_path=mon_path,
-                                                        in_file=event_path,
-                                                        target_dir=target_path,
-                                                        sync_transfer_mode=sync_mode)
-            if ret != 0:
-                log.warn("【Sync】%s 同步失败，错误码：%s" % (event_path, ret))
-            elif not msg:
-                self.dbhelper.insert_sync_history(event_path, mon_path, target_path)
-                log.info("【Sync】%s 同步完成" % event_path)
-        except Exception as err:
-            ExceptionUtils.exception_traceback(err)
-            log.error("【Sync】%s 同步失败：%s" % (event_path, str(err)))
 
     def delete_sync_path(self, sid):
         """

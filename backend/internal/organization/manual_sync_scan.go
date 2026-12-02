@@ -54,6 +54,15 @@ func manualSyncRecords(ctx context.Context, db *sql.DB, ids []int64) ([]SyncReco
 	return selected, nil
 }
 
+func ignoredSyncPath(path string, direct bool) bool {
+	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
+		if part != "." && strings.HasPrefix(part, ".") || part == "@Recycle" || part == "#recycle" || strings.HasPrefix(part, "@eaDir") {
+			return true
+		}
+	}
+	return direct && strings.Contains(strings.ToLower(path), ".!qb")
+}
+
 // Scan the complete configuration before handing any of its paths to the
 // transfer engine. Moves must not change the directory being enumerated.
 func manualSyncPaths(ctx context.Context, record SyncRecord) ([]string, error) {
@@ -65,14 +74,6 @@ func manualSyncPaths(ctx context.Context, record SyncRecord) ([]string, error) {
 	if source == "" {
 		return paths, nil
 	}
-	ignored := func(path string) bool {
-		for _, part := range strings.Split(filepath.ToSlash(path), "/") {
-			if part != "." && strings.HasPrefix(part, ".") || part == "@Recycle" || part == "#recycle" || strings.HasPrefix(part, "@eaDir") {
-				return true
-			}
-		}
-		return record.Rename == 0 && strings.Contains(strings.ToLower(path), ".!qb")
-	}
 	info, err := os.Stat(source)
 	if errors.Is(err, os.ErrNotExist) {
 		return paths, nil
@@ -80,7 +81,7 @@ func manualSyncPaths(ctx context.Context, record SyncRecord) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if ignored(source) {
+	if ignoredSyncPath(source, record.Rename == 0) {
 		return paths, nil
 	}
 	if !info.IsDir() {
@@ -127,7 +128,7 @@ func manualSyncPaths(ctx context.Context, record SyncRecord) ([]string, error) {
 			if !utf8.ValidString(path) {
 				return ErrPath
 			}
-			if ignored(path) || entry.Type()&os.ModeSymlink != 0 {
+			if ignoredSyncPath(path, record.Rename == 0) || entry.Type()&os.ModeSymlink != 0 {
 				continue
 			}
 			if entry.IsDir() && record.Rename == 0 {
@@ -152,6 +153,16 @@ func manualSyncPaths(ctx context.Context, record SyncRecord) ([]string, error) {
 // ManualSyncScanCommand emits one complete inventory per configuration. The
 // shared startup guard prevents an offline restore while this run is open.
 func ManualSyncScanCommand(ctx context.Context, path string, in io.Reader, out io.Writer) error {
+	return manualSyncCommand(ctx, path, in, out, false)
+}
+
+// ManualSyncRunCommand executes direct transfers in Go. The transition caller
+// handles only the configurations that use recognition and renaming.
+func ManualSyncRunCommand(ctx context.Context, path string, in io.Reader, out io.Writer) error {
+	return manualSyncCommand(ctx, path, in, out, true)
+}
+
+func manualSyncCommand(ctx context.Context, path string, in io.Reader, out io.Writer, execute bool) error {
 	reader := bufio.NewScanner(in)
 	reader.Buffer(make([]byte, 4096), 1<<20)
 	var request struct {
@@ -187,6 +198,14 @@ func ManualSyncScanCommand(ctx context.Context, path string, in io.Reader, out i
 	if err != nil {
 		return err
 	}
+	var direct *directSync
+	if execute {
+		direct, err = openDirectSync(ctx, path)
+		if err != nil {
+			return err
+		}
+		defer direct.db.Close()
+	}
 	encoder := json.NewEncoder(out)
 	var scanErr error
 	for _, r := range records {
@@ -198,6 +217,26 @@ func ManualSyncScanCommand(ctx context.Context, path string, in io.Reader, out i
 			scanErr = err
 			if err := encoder.Encode(map[string]any{"failed": r.ID}); err != nil {
 				return err
+			}
+			continue
+		}
+		if execute && r.Rename == 0 {
+			for _, source := range paths {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if err := direct.file(ctx, r, source); err != nil {
+					scanErr = err
+					if err := encoder.Encode(map[string]any{"failed": r.ID, "path": source, "message": err.Error()}); err != nil {
+						return err
+					}
+				}
+			}
+			if err := direct.remainingReceipt(ctx, r); err != nil {
+				scanErr = err
+				if err := encoder.Encode(map[string]any{"failed": r.ID, "message": err.Error()}); err != nil {
+					return err
+				}
 			}
 			continue
 		}

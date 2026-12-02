@@ -408,16 +408,16 @@ func TestDirectSyncRejectsLinksAndRequiresAdminAndExclusiveRuntime(t *testing.T)
 }
 
 func TestDirectSyncIgnoreBudgetAndCancellationAreNotOrdinaryFiltering(t *testing.T) {
-	rules, err := compileDirectSyncRules(map[string]any{"ignored_files": "(a+)+$"})
+	rules, err := organization.CompileSyncRules(map[string]any{"ignored_files": "(a+)+$"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := rules.ignored(ctx, "/target/a.txt"); err == nil {
+	if _, err := rules.Ignored(ctx, "/target/a.txt"); err == nil {
 		t.Fatal("cancel treated as filtering")
 	}
-	if _, err := rules.ignored(t.Context(), "/target/"+strings.Repeat("a", 16000)+"!"); err == nil {
+	if _, err := rules.Ignored(t.Context(), "/target/"+strings.Repeat("a", 16000)+"!"); err == nil {
 		t.Fatal("matching budget treated as filtering")
 	}
 }

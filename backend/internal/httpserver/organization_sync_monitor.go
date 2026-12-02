@@ -90,7 +90,7 @@ func (api organizationAPI) collectMonitor(ctx context.Context, ids []string) ([]
 		if validateDirectSyncGraph(*record, records, media) != nil {
 			return fail(422, "unsafe sync source/destination graph")
 		}
-		if _, err := compileDirectSyncRules(media); err != nil {
+		if _, err := organization.CompileSyncRules(media); err != nil {
 			return fail(422, "invalid sync ignore rules")
 		}
 		source, err := filepath.EvalSymlinks(record.Source)

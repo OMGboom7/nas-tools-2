@@ -10,9 +10,7 @@ import (
 	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/organization"
-	"github.com/0xforee/nas-tools/backend/internal/regexcompat"
 	"github.com/0xforee/nas-tools/backend/internal/remotestore"
-	"github.com/dlclark/regexp2"
 )
 
 type directSyncInput struct {
@@ -20,54 +18,7 @@ type directSyncInput struct {
 	Path        string `json:"path"`
 	Fingerprint string `json:"fingerprint,omitempty"`
 }
-type directSyncRules struct{ paths, files *regexp2.Regexp }
 
-func compileDirectSyncRules(media map[string]any) (directSyncRules, error) {
-	r := directSyncRules{}
-	for _, rule := range []struct {
-		key string
-		out **regexp2.Regexp
-	}{{"ignored_paths", &r.paths}, {"ignored_files", &r.files}} {
-		value := media[rule.key]
-		if value == nil {
-			continue
-		}
-		pattern, ok := value.(string)
-		if !ok || len(pattern) > 4096 {
-			return r, organization.ErrState
-		}
-		if pattern == "" {
-			continue
-		}
-		compiled, err := regexcompat.Compile(strings.ReplaceAll(strings.TrimSuffix(pattern, ";"), ";", "|"), regexp2.None)
-		if err != nil {
-			return r, err
-		}
-		*rule.out = compiled
-	}
-	return r, nil
-}
-func (rules directSyncRules) ignored(ctx context.Context, target string) (bool, error) {
-	for _, item := range []struct {
-		pattern *regexp2.Regexp
-		value   string
-	}{{rules.paths, filepath.Dir(target)}, {rules.files, filepath.Base(target)}} {
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-		if item.pattern == nil {
-			continue
-		}
-		match, err := item.pattern.MatchString(item.value)
-		if err != nil {
-			return false, err
-		}
-		if match {
-			return true, nil
-		}
-	}
-	return false, ctx.Err()
-}
 func insideSyncPath(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
@@ -275,7 +226,7 @@ func (api organizationAPI) directSyncPlan(ctx context.Context, id int64, scope, 
 	if validateDirectSyncGraph(record, records, media) != nil {
 		return fail(422, "sync sources overlap, point into media libraries, or form a loop through destinations/unknown directories")
 	}
-	rules, err := compileDirectSyncRules(media)
+	rules, err := organization.CompileSyncRules(media)
 	if err != nil {
 		return fail(422, "invalid sync ignore rule; nothing was executed")
 	}
@@ -367,7 +318,7 @@ func (api organizationAPI) directSyncPlan(ctx context.Context, id int64, scope, 
 		} else if strings.Contains(strings.ToLower(file.Path), ".!qb") {
 			item.Status, item.Reason = "filtered", "download temporary path; not executed"
 		} else {
-			ignored, err := rules.ignored(ctx, filepath.Join(record.Dest, file.Path))
+			ignored, err := rules.Ignored(ctx, filepath.Join(record.Dest, file.Path))
 			if err != nil {
 				if ctx.Err() != nil {
 					return fail(504, "sync preview cancelled")

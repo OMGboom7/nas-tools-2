@@ -943,17 +943,6 @@ class DbHelper:
                     "STATE": state
                 })
 
-    @staticmethod
-    def is_sync_in_history(path, dest):
-        return bool(path) and _transfer_cache("sync-contains", path=os.path.normpath(path),
-                                              dest=os.path.normpath(dest))
-
-    @staticmethod
-    def insert_sync_history(path, src, dest):
-        if path and dest:
-            _transfer_cache("sync-record", path=os.path.normpath(path),
-                            source=os.path.normpath(src), dest=os.path.normpath(dest))
-
     def get_users(self, uid=None, name=None):
         """
         查询用户列表

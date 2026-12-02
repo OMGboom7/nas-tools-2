@@ -67,7 +67,21 @@ func verifyMarker(ctx context.Context, tx *sql.Tx, query string, args ...any) er
 	return nil
 }
 
-func tableExists(ctx context.Context, tx *sql.Tx, name string) (bool, error) {
+type syncReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func SyncContains(ctx context.Context, reader syncReader, path, dest string) (bool, error) {
+	exists, err := tableExists(ctx, reader, "SYNC_HISTORY")
+	if err != nil || !exists {
+		return false, err
+	}
+	var found bool
+	err = reader.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SYNC_HISTORY WHERE PATH=? AND DEST=?)", path, dest).Scan(&found)
+	return found, err
+}
+
+func tableExists(ctx context.Context, tx syncReader, name string) (bool, error) {
 	var exists bool
 	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name=? AND type='table')", name).Scan(&exists)
 	return exists, err
@@ -140,20 +154,14 @@ func apply(ctx context.Context, tx *sql.Tx, op string, q query) (any, error) {
 	case "record":
 		return true, RecordPath(ctx, tx, q.Path)
 	case "sync-contains":
-		exists, err := tableExists(ctx, tx, "SYNC_HISTORY")
-		if err != nil || !exists {
-			return false, err
-		}
-		var found bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM SYNC_HISTORY WHERE PATH=? AND DEST=?)`, q.Path, q.Dest).Scan(&found)
-		return found, err
+		return SyncContains(ctx, tx, q.Path, q.Dest)
 	case "sync-record":
 		return true, RecordSync(ctx, tx, q.Path, q.Source, q.Dest)
 	case "remove":
 		if q.Path == "" {
 			return nil, errInput
 		}
-		return true, removeRows(ctx, tx, []string{"TRANSFER_BLACKLIST", "SYNC_HISTORY"}, q.Path)
+		return true, removeRows(ctx, tx, []string{"TRANSFER_BLACKLIST", "SYNC_HISTORY", "GO_DIRECT_SYNC_RECEIPTS"}, q.Path)
 	case "clear-history":
 		// The old history screen clears path markers only when it removes history.
 		exists, err := tableExists(ctx, tx, "TRANSFER_HISTORY")
@@ -166,7 +174,7 @@ func apply(ctx context.Context, tx *sql.Tx, op string, q query) (any, error) {
 		}
 		return true, removeRows(ctx, tx, []string{"TRANSFER_HISTORY", "TRANSFER_BLACKLIST"}, "")
 	case "clear":
-		return true, removeRows(ctx, tx, []string{"TRANSFER_BLACKLIST", "SYNC_HISTORY"}, "")
+		return true, removeRows(ctx, tx, []string{"TRANSFER_BLACKLIST", "SYNC_HISTORY", "GO_DIRECT_SYNC_RECEIPTS"}, "")
 	default:
 		return nil, errInput
 	}

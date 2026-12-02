@@ -86,6 +86,20 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "direct-sync-event" {
+		if err := organization.DirectSyncEventCommand(context.Background(), config.ApplicationPath(), os.Stdin); err != nil {
+			slog.Error("directory sync event failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "run-sync-directories" {
+		if err := organization.ManualSyncRunCommand(context.Background(), config.ApplicationPath(), os.Stdin, os.Stdout); err != nil {
+			slog.Error("directory synchronization failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "scan-sync-directories" {
 		if err := organization.ManualSyncScanCommand(context.Background(), config.ApplicationPath(), os.Stdin, os.Stdout); err != nil {
 			slog.Error("directory sync inventory failed")

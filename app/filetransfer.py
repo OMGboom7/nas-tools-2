@@ -1187,28 +1187,6 @@ class FileTransfer:
                 return unknown_path
         return self._unknown_path[0]
 
-    def link_sync_file(self, src_path, in_file, target_dir, sync_transfer_mode):
-        """
-        对文件做纯链接处理，不做识别重命名，则监控模块调用
-        :param : 来源渠道
-        :param src_path: 源目录
-        :param in_file: 源文件
-        :param target_dir: 目的目录
-        :param sync_transfer_mode: 明确的转移方式
-        """
-        new_file = in_file.replace(src_path, target_dir)
-        new_file_list, msg = self.check_ignore(file_list=[new_file])
-        if not new_file_list:
-            return 0, msg
-        else:
-            new_file = new_file_list[0]
-        new_dir = os.path.dirname(new_file)
-        if not os.path.exists(new_dir) and sync_transfer_mode not in ModuleConf.REMOTE_RMT_MODES:
-            os.makedirs(new_dir, exist_ok=True)
-        return self.__transfer_command(file_item=in_file,
-                                       target_file=new_file,
-                                       rmt_mode=sync_transfer_mode), ""
-
     def get_format_dict(self, media):
         """
         根据媒体信息，返回Format字典

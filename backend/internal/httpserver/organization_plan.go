@@ -399,9 +399,9 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 	}
 	media := objectValue(snapshot["media"])
 	sourceInfo, e1 := os.Stat(sourcePath)
-	var syncRules directSyncRules
+	var syncRules organization.SyncRules
 	if input.Sync != nil || input.Download != nil {
-		syncRules, err = compileDirectSyncRules(media)
+		syncRules, err = organization.CompileSyncRules(media)
 		if err != nil {
 			return fail(422, "invalid sync ignore rule")
 		}
@@ -477,10 +477,10 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 			return fail(422, "select the whole Blu-ray directory as a new manual task; an individual unknown-record scope cannot silently cover the rest of a disc")
 		}
 		if input.Sync != nil || input.Download != nil {
-			ignored, err := syncRules.ignored(ctx, filepath.Join(source.Path, file.Path))
+			ignored, err := syncRules.Ignored(ctx, filepath.Join(source.Path, file.Path))
 			if err == nil && !ignored && file.Disc != nil {
 				for _, node := range file.Disc.Nodes {
-					ignored, err = syncRules.ignored(ctx, filepath.Join(source.Path, file.Path, node.Path))
+					ignored, err = syncRules.Ignored(ctx, filepath.Join(source.Path, file.Path, node.Path))
 					if err != nil || ignored {
 						break
 					}
