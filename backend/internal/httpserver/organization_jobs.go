@@ -208,6 +208,9 @@ func (api organizationAPI) validateJobConfiguration(ctx context.Context, job org
 				if remote {
 					return filepath.Clean(root.Path) == path
 				}
+				if s := job.Definition.Sync; s != nil && s.SingleFile && root.ID == job.Definition.SourceID && root.Path == filepath.Clean(s.Record.Source) {
+					root.Path = s.SourceDirectory()
+				}
 				canonical, err := filepath.EvalSymlinks(root.Path)
 				return err == nil && canonical == path
 			}

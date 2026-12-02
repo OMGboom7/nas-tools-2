@@ -323,6 +323,12 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 	if source.ID == "" || target.ID == "" {
 		return fail(400, "select configured source and target roots")
 	}
+	if s := input.Sync; s != nil && s.SingleFile {
+		if !s.Manual || s.Record.Rename != 1 || source.Path != filepath.Clean(s.Record.Source) || input.Path != filepath.Base(source.Path) || input.Path != s.Scope {
+			return fail(422, "single-file sync selection changed")
+		}
+		source.Path = s.SourceDirectory()
+	}
 	sourcePath, e1 := filepath.EvalSymlinks(source.Path)
 	var targetPath string
 	var e2 error
@@ -346,7 +352,11 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 	if e1 != nil || e2 != nil {
 		return fail(422, "organization roots must be existing directories")
 	}
-	if remote == nil && (inside(sourcePath, targetPath) || inside(targetPath, sourcePath)) {
+	overlapSource := sourcePath
+	if input.Sync != nil && input.Sync.SingleFile {
+		overlapSource = filepath.Join(sourcePath, input.Path)
+	}
+	if remote == nil && (inside(overlapSource, targetPath) || inside(targetPath, overlapSource)) {
 		return fail(422, "source and target roots must not overlap")
 	}
 	if remote == nil {
@@ -380,6 +390,11 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 			return fail(422, "organization scan exceeded limits; select a smaller folder")
 		}
 		return fail(422, "source path is invalid, unsafe or changed")
+	}
+	if s := input.Sync; s != nil && s.SingleFile {
+		if len(scan.Files) == 0 || scan.Files[0].Disc != nil || scan.Files[0].Identity != s.ScopeIdentity {
+			return fail(422, "configured source file changed")
+		}
 	}
 	result.Skipped = scan.Skipped
 	mediaCount := 0

@@ -241,3 +241,135 @@ func TestManualRecognizedSyncUnknown(t *testing.T) {
 	}
 	assertOrganizationMoveBytes(t, filepath.Join(unknown, filepath.Base(source), "Unknown.2026.mkv"), "original-media")
 }
+
+func TestManualRecognizedSyncConfiguredFile(t *testing.T) {
+	for _, mode := range []string{"copy", "move"} {
+		t.Run(mode, func(t *testing.T) {
+			f, _, _, _ := organizationFixture(t)
+			parent := t.TempDir()
+			library := filepath.Join(parent, "library")
+			if err := os.Mkdir(library, 0700); err != nil {
+				t.Fatal(err)
+			}
+			const stem = "Movie.2026.1080p"
+			const selected = stem + ".mkv"
+			const subtitle = stem + ".zh.srt"
+			source := filepath.Join(parent, selected)
+			old := time.Now().Add(-time.Hour)
+			for _, name := range []string{selected, subtitle, "Show.S01E01.mkv", "Show.S01E01.zh.srt", "keep.txt"} {
+				organizationFile(t, parent, name)
+				if err := os.Chtimes(filepath.Join(parent, name), old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := f.db.Exec("INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,DEST,RENAME,MODE,ENABLED) VALUES(7,?,?,1,?,1)", source, library, mode); err != nil {
+				t.Fatal(err)
+			}
+			api := monitorRebuild(t, f)
+			roots, err := api.roots(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, root := range roots.Sources {
+				if root.Path == parent {
+					t.Fatal("configured file exposed its parent")
+				}
+			}
+			run := func() {
+				t.Helper()
+				response := nativeJSONRequest(f.handler, "POST", "/do", f.token, `{"cmd":"sch","data":{"item":"sync"}}`)
+				if response.Code != 200 {
+					t.Fatal(response.Code, response.Body.String())
+				}
+				waitManualService(f)
+			}
+			run()
+			api = monitorRebuild(t, f)
+			run()
+			jobs, err := api.jobs.List(t.Context())
+			if err != nil || len(jobs) != 1 {
+				t.Fatal("jobs", len(jobs), err)
+			}
+			job := jobs[0]
+			if job.State != "completed" || job.Sync == nil || !job.Sync.SingleFile || job.Sync.Record.Source != source || job.Sync.Scope != selected || len(job.Items) != 2 {
+				t.Fatal(job.State, job.Sync, job.Items)
+			}
+			for _, it := range job.Items {
+				if it.Source != selected && it.Source != subtitle {
+					t.Fatal("unexpected source", it.Source)
+				}
+				assertOrganizationMoveBytes(t, filepath.Join(library, it.Target), "original-media")
+				if mode == "move" {
+					if _, err := os.Lstat(filepath.Join(parent, it.Source)); !os.IsNotExist(err) {
+						t.Fatal("move source", err)
+					}
+				} else {
+					assertOrganizationMoveBytes(t, filepath.Join(parent, it.Source), "original-media")
+				}
+			}
+			for _, name := range []string{"Show.S01E01.mkv", "Show.S01E01.zh.srt", "keep.txt"} {
+				assertOrganizationMoveBytes(t, filepath.Join(parent, name), "original-media")
+			}
+			var count int
+			if err := f.db.QueryRow("SELECT COUNT(*) FROM TRANSFER_BLACKLIST WHERE PATH=?", source).Scan(&count); err != nil || count != 1 {
+				t.Fatal("marker", count, err)
+			}
+			if err := f.db.QueryRow("SELECT COUNT(*) FROM TRANSFER_HISTORY WHERE SOURCE_FILENAME=? AND SOURCE='目录同步'", selected).Scan(&count); err != nil || count != 1 {
+				t.Fatal("history", count, err)
+			}
+		})
+	}
+}
+
+func TestManualRecognizedSyncFileMoveRecovery(t *testing.T) {
+	f, _, target, _ := organizationFixture(t)
+	parent := t.TempDir()
+	const name = "Movie.2026.1080p.mkv"
+	source := filepath.Join(parent, name)
+	neighbor := filepath.Join(parent, "Show.S01E01.mkv")
+	organizationFile(t, parent, name)
+	organizationFile(t, parent, filepath.Base(neighbor))
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(source, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec("INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,DEST,RENAME,MODE,ENABLED) VALUES(7,?,?,1,'move',1)", source, target); err != nil {
+		t.Fatal(err)
+	}
+	sourceRestoreDenyHistory(t, f)
+	monitorRebuild(t, f)
+	resp := nativeJSONRequest(f.handler, "POST", "/do", f.token, `{"cmd":"sch","data":{"item":"sync"}}`)
+	if resp.Code != 200 {
+		t.Fatal(resp.Code, resp.Body.String())
+	}
+	waitManualService(f)
+	api := monitorRebuild(t, f)
+	jobs, err := api.jobs.List(t.Context())
+	if err != nil || len(jobs) != 1 || jobs[0].State != "needs_review" {
+		t.Fatal("interrupted move", jobs, err)
+	}
+	job := jobs[0]
+	review := sourceRestoreHTTPReview(t, f, job.ID)
+	if !review.CanRestore {
+		t.Fatal(review)
+	}
+	if _, err := f.db.Exec("UPDATE CONFIG_SYNC_PATHS SET SOURCE=? WHERE ID=7", neighbor); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := "/api/v1/organization/jobs/" + job.ID + "/restore-source"
+	if w := nativeJSONRequest(f.handler, "POST", endpoint, f.token, sourceRestoreHTTPBody(t, review)); w.Code != 409 {
+		t.Fatal("changed file selection", w.Code, w.Body.String())
+	}
+	if _, err := os.Lstat(source); !os.IsNotExist(err) {
+		t.Fatal("source restored after selection changed", err)
+	}
+	if _, err := f.db.Exec("UPDATE CONFIG_SYNC_PATHS SET SOURCE=? WHERE ID=7", source); err != nil {
+		t.Fatal(err)
+	}
+	if w := nativeJSONRequest(f.handler, "POST", endpoint, f.token, sourceRestoreHTTPBody(t, review)); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	for _, file := range []string{source, neighbor, filepath.Join(target, job.Items[0].Target)} {
+		assertOrganizationMoveBytes(t, file, "original-media")
+	}
+}

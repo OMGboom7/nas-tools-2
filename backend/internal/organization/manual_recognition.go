@@ -117,7 +117,7 @@ func (s *Store) RecordManualUnknown(ctx context.Context, d Definition, file stri
 	if err = verifySyncRecord(ctx, tx, d); err != nil {
 		return err
 	}
-	if err = transferhistory.RecordUnknownTx(ctx, tx, filepath.Join(d.Sync.Record.Source, file), d.Sync.Record.Dest, ModeLabel(d.Mode)); err != nil {
+	if err = transferhistory.RecordUnknownTx(ctx, tx, filepath.Join(d.Sync.SourceDirectory(), file), d.Sync.Record.Dest, ModeLabel(d.Mode)); err != nil {
 		return err
 	}
 	return tx.Commit()

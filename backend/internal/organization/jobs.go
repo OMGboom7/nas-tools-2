@@ -874,7 +874,7 @@ func (s *Store) Complete(ctx context.Context, job Job, item JobItem) error {
 		}
 		marker := source
 		if job.Definition.Sync != nil {
-			marker = filepath.Join(job.Definition.Sync.Record.Source, item.Source)
+			marker = filepath.Join(job.Definition.Sync.SourceDirectory(), item.Source)
 		}
 		if err = transfercache.RecordPath(ctx, tx, marker); err != nil {
 			return err

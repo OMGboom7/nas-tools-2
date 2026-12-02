@@ -22,6 +22,7 @@ type SyncRecord struct {
 	NullFields    []string `json:"nullFields,omitempty"`
 }
 type SyncOrigin struct {
+	SingleFile        bool       `json:"singleFile,omitempty"`
 	Manual            bool       `json:"manual,omitempty"`
 	MonitorGeneration string     `json:"monitorGeneration,omitempty"`
 	MonitorEvent      string     `json:"monitorEvent,omitempty"`
@@ -30,6 +31,16 @@ type SyncOrigin struct {
 	ScopeIdentity     string     `json:"scopeIdentity"`
 	GraphDigest       string     `json:"graphDigest"`
 	Actor             string     `json:"actor"`
+}
+
+// SourceDirectory returns the lexical anchor used by the executor. For a
+// configured file, entries are relative to its parent, but the saved record
+// and source ID continue to name only the selected file.
+func (s SyncOrigin) SourceDirectory() string {
+	if s.SingleFile {
+		return filepath.Dir(s.Record.Source)
+	}
+	return s.Record.Source
 }
 
 const syncColumns = `ID,SOURCE,DEST,UNKNOWN,MODE,COMPATIBILITY,RENAME,ENABLED,NOTE,LOCATING`
@@ -116,7 +127,7 @@ func listSync(ctx context.Context, reader syncReader) ([]SyncRecord, error) {
 // aliases; never resolve arbitrary paths stored in old history.
 func syncRecorded(ctx context.Context, reader unknownReader, d Definition, relative string) (bool, error) {
 	r := d.Sync.Record
-	lexical, physical := filepath.Join(r.Source, relative), filepath.Join(d.SourceRoot, relative)
+	lexical, physical := filepath.Join(d.Sync.SourceDirectory(), relative), filepath.Join(d.SourceRoot, relative)
 	table := "SYNC_HISTORY"
 	if r.Rename != 0 {
 		table = "TRANSFER_BLACKLIST"

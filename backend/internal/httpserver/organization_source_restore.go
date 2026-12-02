@@ -19,12 +19,23 @@ func (api organizationAPI) validateSourceRestoreConfiguration(ctx context.Contex
 	if text(objectValue(snapshot["app"])["login_user"]) != actor {
 		return organization.ErrState
 	}
+	s := job.Definition.Sync
+	if s != nil && s.SingleFile {
+		record, err := api.jobs.GetSync(ctx, s.Record.ID)
+		if err != nil || record.Source != s.Record.Source {
+			return organization.ErrState
+		}
+		api.manualRecord = record.ID
+	}
 	roots, err := api.roots(ctx)
 	if err != nil {
 		return err
 	}
 	for _, root := range roots.Sources {
 		if root.ID == job.Definition.SourceID {
+			if s != nil && s.SingleFile && root.Path == filepath.Clean(s.Record.Source) {
+				root.Path = s.SourceDirectory()
+			}
 			path, err := filepath.EvalSymlinks(root.Path)
 			if err == nil && path == job.Definition.SourceRoot {
 				return nil

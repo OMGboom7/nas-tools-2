@@ -41,7 +41,10 @@ func (api organizationAPI) checkManualRecognition(ctx context.Context, r organiz
 		return organization.ErrSyncNeedsRecognition
 	}
 	if info, err := os.Stat(r.Source); err == nil && !info.IsDir() {
-		return organization.ErrSyncNeedsRecognition
+		leaf, err := os.Lstat(r.Source)
+		if err != nil || !leaf.Mode().IsRegular() {
+			return organization.ErrPath
+		}
 	}
 	records, err := api.jobs.ListSync(ctx)
 	if err != nil {
@@ -83,16 +86,25 @@ func (api organizationAPI) runManualRecognition(ctx context.Context, path string
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(r.Source, scope)
-		if err != nil || !filepath.IsLocal(rel) {
-			return organization.ErrPath
-		}
 		stat, err := os.Lstat(scope)
 		if err != nil {
 			return err
 		}
-		origin := organization.SyncOrigin{Manual: true, Record: r, Scope: rel, ScopeIdentity: organization.Identity(stat), GraphDigest: graph, Actor: "manual-directory-sync"}
-		err = organization.VisitManualReleases(ctx, path, scope, mode == "move" && rel != ".", func(file string) (bool, error) {
+		origin := organization.SyncOrigin{Manual: true, Record: r, ScopeIdentity: organization.Identity(stat), GraphDigest: graph, Actor: "manual-directory-sync"}
+		// Directory scans emit their children. Only a file selection emits
+		// the configured source itself.
+		origin.SingleFile = filepath.Clean(scope) == filepath.Clean(r.Source)
+		if origin.SingleFile && !stat.Mode().IsRegular() {
+			return organization.ErrPath
+		}
+		origin.Scope, err = filepath.Rel(origin.SourceDirectory(), scope)
+		if err != nil || !filepath.IsLocal(origin.Scope) {
+			return organization.ErrPath
+		}
+		err = organization.VisitManualReleases(ctx, path, scope, mode == "move" && !origin.SingleFile, func(file string) (bool, error) {
+			if origin.SingleFile && filepath.Clean(file) != filepath.Clean(r.Source) {
+				return false, organization.ErrPath
+			}
 			if manualSample.MatchString(file) {
 				return false, nil
 			}
@@ -117,7 +129,7 @@ func (api organizationAPI) runManualRecognition(ctx context.Context, path string
 
 func (api organizationAPI) manualRelease(ctx context.Context, path string, roots organizationRoots, origin organization.SyncOrigin, mode, file string, media map[string]any) (bool, error) {
 	r := origin.Record
-	rel, err := filepath.Rel(r.Source, file)
+	rel, err := filepath.Rel(origin.SourceDirectory(), file)
 	if err != nil || !filepath.IsLocal(rel) {
 		return false, organization.ErrPath
 	}
@@ -150,7 +162,7 @@ func (api organizationAPI) manualRelease(ctx context.Context, path string, roots
 			}
 			if r.Dest == "" {
 				kind := map[string]string{"MOV": "movie", "TV": "tv", "ANIME": "anime"}[target.Type]
-				best, err := classicLibraryRoot(media, classicTargetQuery{Kind: kind, Source: filepath.Join(r.Source, origin.Scope), Size: item.Size})
+				best, err := classicLibraryRoot(media, classicTargetQuery{Kind: kind, Source: filepath.Join(origin.SourceDirectory(), origin.Scope), Size: item.Size})
 				if err != nil {
 					return false, err
 				}
@@ -196,7 +208,7 @@ func (api organizationAPI) manualUnknown(ctx context.Context, path string, d org
 	target := r.Unknown
 	if target == "" {
 		var err error
-		target, err = classicLibraryRoot(media, classicTargetQuery{Kind: "unknown", Source: filepath.Join(r.Source, d.Sync.Scope)})
+		target, err = classicLibraryRoot(media, classicTargetQuery{Kind: "unknown", Source: filepath.Join(d.Sync.SourceDirectory(), d.Sync.Scope)})
 		if err != nil {
 			return err
 		}
@@ -230,7 +242,7 @@ func (api organizationAPI) manualUnknown(ctx context.Context, path string, d org
 	if organization.Digest(cfg) != d.ConfigDigest {
 		return fmt.Errorf("核对未识别文件配置: %w", organization.ErrState)
 	}
-	physical, err := filepath.EvalSymlinks(r.Source)
+	physical, err := filepath.EvalSymlinks(d.Sync.SourceDirectory())
 	if err != nil || physical != d.SourceRoot {
 		return organization.ErrPath
 	}
@@ -249,5 +261,5 @@ func (api organizationAPI) manualUnknown(ctx context.Context, path string, d org
 	if err = api.jobs.RecordManualUnknown(ctx, d, item.Source); err != nil {
 		return err
 	}
-	return organization.TransferManualUnknown(ctx, path, filepath.Join(r.Source, item.Source), target, d.Mode)
+	return organization.TransferManualUnknown(ctx, path, filepath.Join(d.Sync.SourceDirectory(), item.Source), target, d.Mode)
 }
