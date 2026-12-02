@@ -51,6 +51,9 @@ func ClassicDownloadCommand(ctx context.Context, path, op string, in io.Reader, 
 	if info, err := os.Stat(dbPath); err != nil || !info.Mode().IsRegular() {
 		return errManualConfiguration
 	}
+	if op == "site-subtitles" {
+		return classicSiteSubtitleCommand(ctx, path, dbPath, in, out)
+	}
 	if op == "rss-status" {
 		return classicRSSStatus(ctx, dbPath, in, out)
 	}

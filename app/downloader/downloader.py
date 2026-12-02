@@ -18,7 +18,7 @@ from app.media import Media
 from app.mediaserver import MediaServer
 from app.message import Message
 from app.plugins import EventManager
-from app.sites import Sites, SiteSubtitle
+from app.sites import Sites
 from app.utils import Torrent, StringUtils, ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType, DownloaderType, SearchType, RmtMode, EventType, SystemConfigKey
@@ -47,7 +47,6 @@ class Downloader:
     media = None
     filetransfer = None
     sites = None
-    sitesubtitle = None
     dbhelper = None
     systemconfig = None
     eventmanager = None
@@ -69,7 +68,6 @@ class Downloader:
         self.sites = Sites()
         self.systemconfig = SystemConfig()
         self.eventmanager = EventManager()
-        self.sitesubtitle = SiteSubtitle()
         # 清空已存在下载器实例
         self.clients = {}
         # 下载器配置，生成实例
@@ -552,14 +550,8 @@ class Downloader:
                         and site_info.get("subtitle"):
                     try:
                         ThreadHelper().start_thread(
-                            self.sitesubtitle.download,
-                            (
-                                media_info,
-                                site_info.get("id"),
-                                site_info.get("cookie"),
-                                site_info.get("ua"),
-                                subtitle_dir
-                            )
+                            self.__download_site_subtitles,
+                            (page_url, site_info["id"], subtitle_dir, dl_files_folder),
                         )
                     except Exception as err:
                         log.warn(f"【Downloader】下载器已接收任务，启动字幕任务失败：{err}")
@@ -582,6 +574,15 @@ class Downloader:
             __download_fail(str(e))
             log.error(f"【Downloader】下载器 {downloader_name} 添加任务出错：%s" % str(e))
             return None, None, None, str(e)
+
+    @staticmethod
+    def __download_site_subtitles(page, site_id, destination, folder):
+        request = {"page": page, "site": int(site_id), "folder": folder or "",
+                   "directory": os.path.dirname(destination) if folder else destination}
+        try:
+            run_go_helper("classic-download", "site-subtitles", payload=json.dumps(request).encode(), timeout=125)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            log.warn("【Downloader】站点字幕获取未完成，可查看下载目录中的字幕")
 
     def __submit_recorded_download(self, media_info, content, in_from, sender, user_name, downloader_conf,
                                    download_setting_name, download_dir, save_dir, is_paused, upload_limit, download_limit,

@@ -12,6 +12,7 @@ const MaxDownload = 32 << 20
 const MaxSubtitle = 16 << 20
 
 type File struct {
+	Name      string `json:"-"` // Original basename for tracker attachments.
 	Extension string
 	Data      []byte
 }
@@ -75,7 +76,7 @@ func Archive(raw []byte) ([]File, error) {
 		if e != nil || closeErr != nil || len(data) > MaxSubtitle || uint64(len(data)) != f.UncompressedSize64 || !SubtitleBytes(data) {
 			return nil, ErrResponse
 		}
-		out = append(out, File{Extension: ext, Data: data})
+		out = append(out, File{Name: path.Base(name), Extension: ext, Data: data})
 	}
 	return out, nil
 }

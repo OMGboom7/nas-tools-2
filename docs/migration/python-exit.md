@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 下载成功后的站点字幕附件已迁到 Go，原 `app/sites/site_subtitle.py` 已删除。旧下载器把站点编号、详情页和已选的本地目录交给 Go。Go 从当前配置读取站点凭据、检查字幕开关与访问限额，再下载普通字幕或 ZIP 内的 SRT、ASS 和 SSA 文件。保留原字幕命名规则和已经存在的文件。详情页使用已配置站点的会话，外部字幕主机只接受公网地址，跨站请求会移除 Cookie 和来源页。[站点字幕](../../backend/internal/httpserver/classic_site_subtitles.go)
+
+两个发行入口均通过旧下载函数、模拟下载回执和本机 HTTP 站点验证了普通字幕、嵌套 ZIP、目录映射和重试保留本地修改。相关竞态测试、Go 静态检查和 Linux amd64 构建通过。按编号和按链接下载的旧接口仍由 Python 编排，独立 Go 完整接管数维持 160/165。仓库保留 225 个 Python 文件，真实站点、NAS 和容器验收仍待完成。[回归用例](../../backend/internal/httpserver/classic_site_subtitles_test.go)
+
 2026-12-03 独立 Go 服务已接管旧客户端的关键词搜索接口和网页命令 `search`。普通搜索识别媒体后按站点、过滤规则和季集筛选，快速搜索直接查询启用的索引器。中英文片名依次尝试，英文站点跳过中文查询。按 TMDB 编号搜索时保留输入文件名里的季集范围。Go 将整批结果按优先级和做种人数保存，旧客户端可从原结果接口读回递增的下载编号。独立模式下，搜索和读取共享结果均要求当前账户具有资源搜索权限。[搜索入口](../../backend/internal/httpserver/classic_search_run.go) · [筛选与结果字段](../../backend/internal/httpserver/classic_search_candidates.go)
 
 回归使用模拟内置站点和 Prowlarr 核对了电视剧身份、备用片名、站点优先级、标签和剧集筛选。独立 Go 程序在空可执行文件搜索路径下完成搜索并重启，确认站点请求失败保留原结果，成功的空搜索清空列表，随后网页命令产生的结果编号继续递增。旧 REST 接口现有 160/165 在独立 Go 服务中完成接管。剩余两个下载入口和三个部分接管的入口（手动服务及两种目录同步）。混合部署的旧网页搜索与进度流仍沿用原进程。真实站点、NAS 和候选镜像仍待验收，仓库保留 226 个 Python 文件。[入口回归](../../backend/internal/httpserver/classic_search_run_test.go)

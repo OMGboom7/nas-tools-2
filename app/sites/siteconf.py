@@ -21,11 +21,6 @@ class SiteConf:
         '//shark-icon-button[@href="attendance.php"]'
     ]
 
-    # 站点详情页字幕下载链接识别XPATH
-    _SITE_SUBTITLE_XPATH = [
-        '//td[@class="rowhead"][text()="字幕"]/following-sibling::td//a/@href',
-    ]
-
     # 站点登录界面元素XPATH
     _SITE_LOGIN_XPATH = {
         "username": [
@@ -73,9 +68,6 @@ class SiteConf:
 
     def get_checkin_conf(self):
         return self._SITE_CHECKIN_XPATH
-
-    def get_subtitle_conf(self):
-        return self._SITE_SUBTITLE_XPATH
 
     def get_login_conf(self):
         return self._SITE_LOGIN_XPATH
