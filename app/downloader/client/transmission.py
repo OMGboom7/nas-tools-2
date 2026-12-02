@@ -1,4 +1,3 @@
-import os.path
 
 import transmission_rpc
 
@@ -254,41 +253,14 @@ class Transmission(_IDownloadClient):
             log.error(f"【{self.client_name}】{self.name} 设置种子出错：{str(err)}")
 
     def get_transfer_task(self, tag=None, match_path=None):
-        """
-        获取下载文件转移任务种子
-        """
-        # 处理下载完成的任务
-        torrents = self.get_completed_torrents() or []
-        trans_tasks = []
-        for torrent in torrents:
-            # 3.0版本以下的Transmission没有labels
+        tasks = []
+        for torrent in self.get_completed_torrents() or []:
             if not hasattr(torrent, "labels"):
                 log.error(f"【{self.client_name}】{self.name} 版本可能过低，无labels属性，请安装3.0以上版本！")
                 break
-            torrent_tags = torrent.labels or ""
-            # 含"已整理"tag的不处理
-            if "已整理" in torrent_tags:
-                continue
-            # 开启标签隔离，未包含指定标签的不处理
-            if tag and tag not in torrent_tags:
-                log.debug(f"【{self.client_name}】{self.name} 开启标签隔离， {torrent.name} 未包含指定标签：{tag}")
-                continue
-            path = torrent.download_dir
-            # 无法获取下载路径的不处理
-            if not path:
-                log.debug(f"【{self.client_name}】{self.name} 未获取到 {torrent.name} 下载保存路径")
-                continue
-            true_path, replace_flag = self.get_replace_path(path, self.download_dir)
-            # 开启目录隔离，未进行目录替换的不处理
-            if match_path and not replace_flag:
-                log.debug(f"【{self.client_name}】{self.name} 开启目录隔离，但 {torrent.name} 未匹配下载目录范围")
-                continue
-            trans_tasks.append({
-                'path': os.path.join(true_path, torrent.name).replace("\\", "/"),
-                'id': torrent.hashString,
-                'tags': torrent.labels
-            })
-        return trans_tasks
+            tasks.append({"directory": torrent.download_dir, "name": torrent.name, "id": torrent.hashString,
+                          "labels": torrent.labels})
+        return self._completed_paths("transmission", tasks, tag, match_path)
 
     def add_torrent(self, content,
                     is_paused=False,

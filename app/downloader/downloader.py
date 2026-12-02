@@ -11,7 +11,6 @@ from apscheduler.schedulers.background import BackgroundScheduler
 import log
 from app.conf import ModuleConf
 from app.conf import SystemConfig
-from app.downloader.client._base import _IDownloadClient
 from app.filetransfer import FileTransfer
 from app.helper.db_helper import download_history_media
 from app.helper import DbHelper, ThreadHelper, SubmoduleHelper
@@ -20,7 +19,7 @@ from app.mediaserver import MediaServer
 from app.message import Message
 from app.plugins import EventManager
 from app.sites import Sites, SiteSubtitle
-from app.utils import Torrent, StringUtils, SystemUtils, ExceptionUtils, NumberUtils
+from app.utils import Torrent, StringUtils, ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType, DownloaderType, SearchType, RmtMode, EventType, SystemConfigKey
 from config import Config, go_helper_path, run_go_helper, PT_TAG, PT_TRANSFER_INTERVAL
@@ -320,7 +319,6 @@ class Downloader:
         page_url = media_info.page_url
         # 默认值
         site_info, dl_files_folder, dl_files, retmsg = {}, "", [], ""
-        container_path = download_dir
         if torrent_file:
             # 有种子文件时解析种子信息
             url = os.path.basename(torrent_file)
@@ -440,31 +438,14 @@ class Downloader:
             ratio_limit = download_attr.get("ratio_limit")
             # 做种时间
             seeding_time_limit = download_attr.get("seeding_time_limit")
-            # 下载目录设置
-            if not download_dir:
-                log.info(f"【Downloader】下载器 before, down_dir: {download_dir}, media: {media_info}, down_conf: {downloader_conf}")
-                download_info = self.__get_download_dir_info(media_info, downloader_conf.get("download_dir"), skip_size_check)
-                download_dir = download_info.get('path')
-                container_path = download_info.get('container_path')
-                # 从下载目录中获取分类标签
-                log.info(f"【Downloader】下载器 after, down_dir: {download_dir}")
-                if not category:
-                    category = download_info.get('category')
-            # 计算数据文件保存的路径
-            save_dir = subtitle_dir = None
-            visit_dir, _ = _IDownloadClient.get_replace_path(download_dir, downloader_conf.get("download_dir"))
-            if visit_dir:
-                if dl_files_folder:
-                    # 种子文件带目录
-                    save_dir = os.path.join(visit_dir, dl_files_folder)
-                    subtitle_dir = save_dir
-                elif dl_files:
-                    # 种子文件为单独文件
-                    save_dir = os.path.join(visit_dir, dl_files[0])
-                    subtitle_dir = visit_dir
-                else:
-                    save_dir = None
-                    subtitle_dir = visit_dir
+            paths = self.__plan_download_paths(media_info, downloader_conf.get("download_dir"), download_dir,
+                                               skip_size_check, dl_files_folder, dl_files)
+            download_dir = paths["directory"] or None
+            container_path = paths["container"] or None
+            if not category:
+                category = paths["label"] or None
+            save_dir = paths["history"] or None
+            subtitle_dir = paths["subtitles"] or None
             # 添加下载
             print_url = "磁力链接" if isinstance(content, str) else (os.path.basename(torrent_file) if torrent_file else "站点种子")
             if is_paused:
@@ -945,38 +926,11 @@ class Downloader:
         return true_path
 
     @staticmethod
-    def __get_download_dir_info(media, downloaddir, skip_size_check=False):
-        """
-        根据媒体信息读取一个下载目录的信息
-        """
-        if media:
-            for attr in downloaddir or []:
-                if not attr:
-                    continue
-                if attr.get("type") and attr.get("type") != media.type.value:
-                    continue
-                if attr.get("category") and attr.get("category") != media.category:
-                    continue
-                if not attr.get("save_path") and not attr.get("label"):
-                    continue
-                # 刷流的部分下载功能需要跳过目录检查，因为种子文件大小是动态确定的
-                if not skip_size_check:
-                    if (attr.get("container_path") or attr.get("save_path")) \
-                            and os.path.exists(attr.get("container_path") or attr.get("save_path")) \
-                            and media.size \
-                            and SystemUtils.get_free_space(
-                        attr.get("container_path") or attr.get("save_path")
-                    ) < NumberUtils.get_size_gb(
-                        StringUtils.num_filesize(media.size)
-                    ):
-                        log.info(f'{attr.get("save_path")} not have enough space')
-                        continue
-                return {
-                    "path": attr.get("save_path"),
-                    "category": attr.get("label"),
-                    "container_path": attr.get("container_path")
-                }
-        return {"path": None, "category": None}
+    def __plan_download_paths(media, directories, directory, skip_size_check, folder, files):
+        query = {"rules": directories, "directory": directory, "skipSizeCheck": skip_size_check,
+                 "type": getattr(media.type, "value", None), "category": media.category, "size": str(media.size or ""),
+                 "folder": folder, "firstFile": files[0] if files else ""}
+        return json.loads(run_go_helper("download-paths", "plan", payload=json.dumps(query).encode()))
 
     @staticmethod
     def __get_client_type(type_name):

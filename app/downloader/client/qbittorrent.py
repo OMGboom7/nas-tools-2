@@ -257,43 +257,10 @@ class Qbittorrent(_IDownloadClient):
             log.error(f"【{self.client_name}】{self.name} 设置强制做种出错：{str(err)}")
 
     def get_transfer_task(self, tag=None, match_path=False):
-        """
-        获取下载文件转移任务种子
-        """
-        # 处理下载完成的任务
         torrents = self.get_completed_torrents() or []
-        trans_tasks = []
-        for torrent in torrents:
-            torrent_tags = torrent.get("tags") or ""
-            # 含"已整理"tag的不处理
-            if "已整理" in torrent_tags:
-                continue
-            # 开启标签隔离，未包含指定标签的不处理
-            if tag and tag not in torrent_tags:
-                log.debug(f"【{self.client_name}】{self.name} 开启标签隔离， {torrent.get('name')} 未包含指定标签：{tag}")
-                continue
-            path = torrent.get("save_path")
-            # 无法获取下载路径的不处理
-            if not path:
-                log.debug(f"【{self.client_name}】{self.name} 未获取到 {torrent.get('name')} 下载保存路径")
-                continue
-            true_path, replace_flag = self.get_replace_path(path, self.download_dir)
-            # 开启目录隔离，未进行目录替换的不处理
-            if match_path and not replace_flag:
-                log.debug(f"【{self.client_name}】{self.name} 开启目录隔离， {torrent.get('name')} 未匹配下载目录范围")
-                continue
-            content_path = torrent.get("content_path")
-            if content_path:
-                trans_name = content_path.replace(path, "").replace("\\", "/")
-                if trans_name.startswith('/'):
-                    trans_name = trans_name[1:]
-            else:
-                trans_name = torrent.get('name')
-            trans_tasks.append({
-                'path': os.path.join(true_path, trans_name).replace("\\", "/"),
-                'id': torrent.get('hash')
-            })
-        return trans_tasks
+        tasks = [{"directory": item.get("save_path"), "name": item.get("name"), "content": item.get("content_path"),
+                  "id": item.get("hash"), "tags": item.get("tags")} for item in torrents]
+        return self._completed_paths("qbittorrent", tasks, tag, match_path)
 
     def __get_last_add_torrentid_by_tag(self, tag, status=None):
         """

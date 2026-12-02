@@ -1,4 +1,3 @@
-import os
 import re
 
 import log
@@ -85,22 +84,10 @@ class Aria2(_IDownloadClient):
     def get_transfer_task(self, tag=None, match_path=False):
         if not self._client:
             return []
-        torrents = self.get_completed_torrents()
-        trans_tasks = []
-        for torrent in torrents:
-            name = torrent.get('bittorrent', {}).get('info', {}).get("name")
-            if not name:
-                continue
-            path = torrent.get("dir")
-            if not path:
-                continue
-            true_path, replace_flag = self.get_replace_path(path, self.download_dir)
-            # 开启目录隔离，未进行目录替换的不处理
-            if match_path and not replace_flag:
-                log.debug(f"【{self.client_name}】{self.name} 开启目录隔离，但 {torrent.name} 未匹配下载目录范围")
-                continue
-            trans_tasks.append({'path': os.path.join(true_path, name).replace("\\", "/"), 'id': torrent.get("gid")})
-        return trans_tasks
+        torrents = self.get_completed_torrents() or []
+        tasks = [{"directory": item.get("dir"), "name": (item.get("bittorrent") or {}).get("info", {}).get("name"),
+                  "id": item.get("gid")} for item in torrents]
+        return self._completed_paths("aria2", tasks, tag, match_path)
 
     def add_torrent(self, content, download_dir=None, **kwargs):
         if not self._client:

@@ -1,7 +1,7 @@
-import os.path
+import json
 from abc import ABCMeta, abstractmethod
 
-from app.utils import PathUtils
+from config import run_go_helper
 
 
 class _IDownloadClient(metaclass=ABCMeta):
@@ -125,30 +125,20 @@ class _IDownloadClient(metaclass=ABCMeta):
         pass
 
     @staticmethod
-    def get_replace_path(path, downloaddir) -> (str, bool):
-        """
-        对目录路径进行转换
-        :param path: 需要转换的路径
-        :param downloaddir: 下载目录清单
-        :return: 转换后的路径, 是否进行转换
-        """
+    def get_replace_path(path, downloaddir):
         if not path or not downloaddir:
             return "", False
-        path = os.path.normpath(path)
-        for attr in downloaddir:
-            save_path = attr.get("save_path")
-            if not save_path:
-                continue
-            save_path = os.path.normpath(save_path)
-            container_path = attr.get("container_path")
-            # 没有访问目录，视为与下载保存目录相同
-            if not container_path:
-                container_path = save_path
-            else:
-                container_path = os.path.normpath(container_path)
-            if PathUtils.is_path_in_path(save_path, path):
-                return path.replace(save_path, container_path), True
-        return path, False
+        query = {"path": path, "rules": downloaddir}
+        location = json.loads(run_go_helper("download-paths", "map", payload=json.dumps(query).encode()))
+        return location["path"], location["matched"]
+
+    def _completed_paths(self, client, tasks, tag, match_path):
+        result = []
+        for start in range(0, len(tasks), 512):
+            query = {"rules": self.download_dir, "client": client, "tag": tag, "matchPath": bool(match_path),
+                     "tasks": tasks[start:start + 512]}
+            result.extend(json.loads(run_go_helper("download-paths", "completed", payload=json.dumps(query).encode())))
+        return result
 
     @abstractmethod
     def change_torrent(self, **kwargs):
