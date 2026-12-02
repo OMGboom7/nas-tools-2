@@ -18,7 +18,7 @@ import (
 func directSyncFixture(t *testing.T, mode string) (*subscriptionRunFixture, string, string, directSyncInput) {
 	t.Helper()
 	f, source, target, _, _ := organizationCopyFixture(t)
-	if _, err := f.db.Exec(`CREATE TABLE CONFIG_SYNC_PATHS(ID INTEGER PRIMARY KEY,SOURCE TEXT,DEST TEXT,UNKNOWN TEXT,MODE TEXT,COMPATIBILITY INTEGER,RENAME INTEGER,ENABLED INTEGER,NOTE TEXT,LOCATING INTEGER);INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,?,'',?,1,0,1,NULL,1)`, source, target, organization.ModeLabel(mode)); err != nil {
+	if _, err := f.db.Exec(`INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,?,'',?,1,0,1,NULL,1)`, source, target, organization.ModeLabel(mode)); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"misc/readme.txt", "misc/archive.bin"} {
@@ -127,7 +127,7 @@ func TestDirectSyncPreservesAllFilePathsAndWritesOnlySyncHistoryInLiteralModes(t
 
 func TestDirectSyncHistorySuppressesReexecutionWithoutAssumingTargetExists(t *testing.T) {
 	f, source, target, input := directSyncFixture(t, "copy")
-	if _, err := f.db.Exec(`CREATE TABLE SYNC_HISTORY(ID INTEGER PRIMARY KEY,PATH TEXT,SRC TEXT,DEST TEXT);INSERT INTO SYNC_HISTORY VALUES(1,?,?,?)`, filepath.Join(source, "misc/readme.txt"), source, target); err != nil {
+	if _, err := f.db.Exec(`INSERT INTO SYNC_HISTORY VALUES(1,?,?,?)`, filepath.Join(source, "misc/readme.txt"), source, target); err != nil {
 		t.Fatal(err)
 	}
 	status, plan, body := directSyncPreview(t, f, input)
@@ -246,7 +246,7 @@ func TestDirectSyncNewHistoryAndNewFilesRequireFreshReview(t *testing.T) {
 				t.Fatal(status, body)
 			}
 			if change == "history" {
-				if _, err := f.db.Exec(`CREATE TABLE SYNC_HISTORY(ID INTEGER PRIMARY KEY,PATH TEXT,SRC TEXT,DEST TEXT);INSERT INTO SYNC_HISTORY VALUES(1,?,?,?)`, filepath.Join(source, "misc/readme.txt"), source, target); err != nil {
+				if _, err := f.db.Exec(`INSERT INTO SYNC_HISTORY VALUES(1,?,?,?)`, filepath.Join(source, "misc/readme.txt"), source, target); err != nil {
 					t.Fatal(err)
 				}
 			} else {

@@ -263,7 +263,7 @@ func TestOrganizationBluRayNativeNFOAndSubtitlePayloadKeepDirectoryIdentity(t *t
 func TestOrganizationBluRaySyncMonitorAndDownloaderKeepWholeScope(t *testing.T) {
 	t.Run("recognized-monitor", func(t *testing.T) {
 		f, source, target, _ := organizationDiscFixture(t, "copy")
-		if _, err := f.db.Exec(`CREATE TABLE CONFIG_SYNC_PATHS(ID INTEGER PRIMARY KEY,SOURCE TEXT,DEST TEXT,UNKNOWN TEXT,MODE TEXT,COMPATIBILITY INTEGER,RENAME INTEGER,ENABLED INTEGER,NOTE TEXT,LOCATING INTEGER);INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,?,'','复制',1,1,1,NULL,1)`, source, target); err != nil {
+		if _, err := f.db.Exec(`INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,?,'','复制',1,1,1,NULL,1)`, source, target); err != nil {
 			t.Fatal(err)
 		}
 		api := monitorRebuild(t, f)

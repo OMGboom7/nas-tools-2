@@ -101,7 +101,7 @@ func TestSyncConfigEnableReviewsAndAtomicallyDisablesOverlappingSources(t *testi
 
 func TestSyncConfigDeleteAndUndoRestoreExactIDsWithoutFilesOrHistoryDeletion(t *testing.T) {
 	f, source, target, _ := directSyncFixture(t, "copy")
-	if _, err := f.db.Exec(`CREATE TABLE SYNC_HISTORY(ID INTEGER PRIMARY KEY,PATH TEXT,SRC TEXT,DEST TEXT);INSERT INTO SYNC_HISTORY VALUES(1,?,?,?)`, filepath.Join(source, "old.txt"), source, target); err != nil {
+	if _, err := f.db.Exec(`INSERT INTO SYNC_HISTORY VALUES(1,?,?,?)`, filepath.Join(source, "old.txt"), source, target); err != nil {
 		t.Fatal(err)
 	}
 	input := syncConfigInput{Action: "delete", ID: "7"}

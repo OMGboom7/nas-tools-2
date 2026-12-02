@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -188,13 +189,7 @@ func manualSyncCommand(ctx context.Context, path string, in io.Reader, out io.Wr
 		return err
 	}
 	defer release()
-	u := url.URL{Scheme: "file", Path: (config.Application{Path: path}).UserDatabasePath(), RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}
-	db, err := sql.Open("sqlite", u.String())
-	if err != nil {
-		return err
-	}
-	records, err := manualSyncRecords(ctx, db, ids)
-	db.Close()
+	records, err := loadManualRecords(ctx, path, ids)
 	if err != nil {
 		return err
 	}
@@ -207,6 +202,74 @@ func manualSyncCommand(ctx context.Context, path string, in io.Reader, out io.Wr
 		defer direct.db.Close()
 	}
 	encoder := json.NewEncoder(out)
+	inventory := func(r SyncRecord, paths []string) error {
+		if err := encoder.Encode(map[string]any{"source": r.Source, "dest": r.Dest, "unknown": r.Unknown, "mode": r.Mode, "rename": r.Rename != 0, "paths": paths}); err != nil {
+			return err
+		}
+		// A later source can be this record's destination. Wait for the caller.
+		if !reader.Scan() || reader.Text() != "next" {
+			return ErrState
+		}
+		return nil
+	}
+	return runManualRecords(ctx, records, direct, inventory, encoder.Encode)
+}
+
+func loadManualRecords(ctx context.Context, path string, ids []int64) ([]SyncRecord, error) {
+	u := url.URL{Scheme: "file", Path: (config.Application{Path: path}).UserDatabasePath(), RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	return manualSyncRecords(ctx, db, ids)
+}
+
+// ErrSyncNeedsRecognition is returned before a run mutates files or history.
+var ErrSyncNeedsRecognition = errors.New("directory synchronization requires recognition")
+
+// StartDirectSyncRun admits one complete selection under the startup guard.
+// On success done is called exactly once, after all guards and the database
+// have been released. The request can finish while the service owns the run.
+func StartDirectSyncRun(ctx, runCtx context.Context, path string, ids []int64, done func(error)) error {
+	release, err := backuprestore.HoldStartup(path)
+	if err != nil {
+		return err
+	}
+	records, err := loadManualRecords(ctx, path, ids)
+	if err != nil {
+		release()
+		return err
+	}
+	for _, record := range records {
+		if record.Rename != 0 {
+			release()
+			return ErrSyncNeedsRecognition
+		}
+	}
+	if len(records) == 0 {
+		release()
+		done(nil)
+		return nil
+	}
+	direct, err := openDirectSync(ctx, path)
+	if err != nil {
+		release()
+		return err
+	}
+	go func() {
+		err := runManualRecords(runCtx, records, direct, nil, func(v any) error {
+			slog.Error("directory synchronization failed", "detail", v)
+			return nil
+		})
+		direct.db.Close()
+		release()
+		done(err)
+	}()
+	return nil
+}
+
+func runManualRecords(ctx context.Context, records []SyncRecord, direct *directSync, inventory func(SyncRecord, []string) error, report func(any) error) error {
 	var scanErr error
 	for _, r := range records {
 		paths, err := manualSyncPaths(ctx, r)
@@ -215,39 +278,37 @@ func manualSyncCommand(ctx context.Context, path string, in io.Reader, out io.Wr
 				return ctx.Err()
 			}
 			scanErr = err
-			if err := encoder.Encode(map[string]any{"failed": r.ID}); err != nil {
+			if err := report(map[string]any{"failed": r.ID}); err != nil {
 				return err
 			}
 			continue
 		}
-		if execute && r.Rename == 0 {
+		if direct != nil && r.Rename == 0 {
 			for _, source := range paths {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
 				if err := direct.file(ctx, r, source); err != nil {
 					scanErr = err
-					if err := encoder.Encode(map[string]any{"failed": r.ID, "path": source, "message": err.Error()}); err != nil {
+					if err := report(map[string]any{"failed": r.ID, "path": source, "message": err.Error()}); err != nil {
 						return err
 					}
 				}
 			}
 			if err := direct.remainingReceipt(ctx, r); err != nil {
 				scanErr = err
-				if err := encoder.Encode(map[string]any{"failed": r.ID, "message": err.Error()}); err != nil {
+				if err := report(map[string]any{"failed": r.ID, "message": err.Error()}); err != nil {
 					return err
 				}
 			}
 			continue
 		}
 		if len(paths) != 0 {
-			if err := encoder.Encode(map[string]any{"source": r.Source, "dest": r.Dest, "unknown": r.Unknown, "mode": r.Mode, "rename": r.Rename != 0, "paths": paths}); err != nil {
-				return err
+			if inventory == nil {
+				return ErrSyncNeedsRecognition
 			}
-			// The next source can be this configuration's destination. Do not
-			// observe it until the caller finishes the current transfers.
-			if !reader.Scan() || reader.Text() != "next" {
-				return ErrState
+			if err := inventory(r, paths); err != nil {
+				return err
 			}
 		}
 	}

@@ -62,7 +62,7 @@ func TestTransferCacheRoutesAndPermissions(t *testing.T) {
 
 func TestTransferCacheSuppressesRecognizedSyncUntilCleared(t *testing.T) {
 	f, src, _, _, _ := organizationCopyFixture(t)
-	if _, err := f.db.Exec(`CREATE TABLE CONFIG_SYNC_PATHS(ID INTEGER PRIMARY KEY,SOURCE TEXT,DEST TEXT,UNKNOWN TEXT,MODE TEXT,COMPATIBILITY INTEGER,RENAME INTEGER,ENABLED INTEGER,NOTE TEXT,LOCATING INTEGER);INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,'','','复制',1,1,1,NULL,1);
+	if _, err := f.db.Exec(`INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,'','','复制',1,1,1,NULL,1);
 	CREATE TABLE TRANSFER_BLACKLIST(ID INTEGER PRIMARY KEY, PATH TEXT)`, src); err != nil {
 		t.Fatal(err)
 	}

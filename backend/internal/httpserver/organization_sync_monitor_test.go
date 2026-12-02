@@ -362,7 +362,7 @@ func TestSyncMonitorStopsAtCheckpointWithoutSuccessHistory(t *testing.T) {
 		t.Fatal("expected checkpoint rejection")
 	}
 	var count int
-	if err := f.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name='SYNC_HISTORY'`).Scan(&count); err != nil || count != 0 {
+	if err := f.db.QueryRow(`SELECT COUNT(*) FROM SYNC_HISTORY`).Scan(&count); err != nil || count != 0 {
 		t.Fatal("false success history", count, err)
 	}
 	entries, err := os.ReadDir(target)
@@ -383,7 +383,7 @@ func TestSyncMonitorRecognizedMovieTVAndSidecarsRouteToSeparateLibraries(t *test
 	if err := config.NewStore(f.path).Update(map[string]any{"media.tv_path": tv, "media.min_filesize": 0}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.db.Exec(`CREATE TABLE CONFIG_SYNC_PATHS(ID INTEGER PRIMARY KEY,SOURCE TEXT,DEST TEXT,UNKNOWN TEXT,MODE TEXT,COMPATIBILITY INTEGER,RENAME INTEGER,ENABLED INTEGER,NOTE TEXT,LOCATING INTEGER);INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,'','','复制',1,1,1,NULL,1)`, source); err != nil {
+	if _, err := f.db.Exec(`INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,'','','复制',1,1,1,NULL,1)`, source); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"Show.S01E01.1080p.mkv", "Show.S01E01.1080p.en.srt"} {
@@ -433,7 +433,7 @@ func TestSyncMonitorRecognizedMovieTVAndSidecarsRouteToSeparateLibraries(t *test
 }
 func TestSyncMonitorRecognizedDirectoryScopesDoNotExpandIntoChildren(t *testing.T) {
 	f, source, target, _, _ := organizationCopyFixture(t)
-	if _, err := f.db.Exec(`CREATE TABLE CONFIG_SYNC_PATHS(ID INTEGER PRIMARY KEY,SOURCE TEXT,DEST TEXT,UNKNOWN TEXT,MODE TEXT,COMPATIBILITY INTEGER,RENAME INTEGER,ENABLED INTEGER,NOTE TEXT,LOCATING INTEGER);INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,?,'','复制',1,1,1,NULL,1)`, source, target); err != nil {
+	if _, err := f.db.Exec(`INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,?,'','复制',1,1,1,NULL,1)`, source, target); err != nil {
 		t.Fatal(err)
 	}
 	organizationFile(t, source, "child/Unknown.mkv")
@@ -485,7 +485,7 @@ func TestSyncMonitorAnimeRecognitionExecutesAllModes(t *testing.T) {
 	for _, mode := range []string{"copy", "link", "softlink", "move"} {
 		t.Run(mode, func(t *testing.T) {
 			f, source, _, anime, _ := animeOrganizationFixture(t, true, true)
-			if _, err := f.db.Exec(`CREATE TABLE CONFIG_SYNC_PATHS(ID INTEGER PRIMARY KEY,SOURCE TEXT,DEST TEXT,UNKNOWN TEXT,MODE TEXT,COMPATIBILITY INTEGER,RENAME INTEGER,ENABLED INTEGER,NOTE TEXT,LOCATING INTEGER);INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,'','',?,1,1,1,NULL,1)`, source, organization.ModeLabel(mode)); err != nil {
+			if _, err := f.db.Exec(`INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,'','',?,1,1,1,NULL,1)`, source, organization.ModeLabel(mode)); err != nil {
 				t.Fatal(err)
 			}
 			api := monitorRebuild(t, f)
@@ -514,7 +514,7 @@ func TestSyncMonitorAnimeRecognitionExecutesAllModes(t *testing.T) {
 }
 func TestSyncMonitorRecognizedIgnoreRulesAlsoExcludeCompanions(t *testing.T) {
 	f, source, target, _, _ := organizationCopyFixture(t)
-	if _, err := f.db.Exec(`CREATE TABLE CONFIG_SYNC_PATHS(ID INTEGER PRIMARY KEY,SOURCE TEXT,DEST TEXT,UNKNOWN TEXT,MODE TEXT,COMPATIBILITY INTEGER,RENAME INTEGER,ENABLED INTEGER,NOTE TEXT,LOCATING INTEGER);INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,?,'','复制',1,1,1,NULL,1)`, source, target); err != nil {
+	if _, err := f.db.Exec(`INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,?,'','复制',1,1,1,NULL,1)`, source, target); err != nil {
 		t.Fatal(err)
 	}
 	if err := config.NewStore(f.path).Update(map[string]any{"media.ignored_files": `\.srt$`}); err != nil {
@@ -528,7 +528,7 @@ func TestSyncMonitorRecognizedIgnoreRulesAlsoExcludeCompanions(t *testing.T) {
 }
 func TestSyncMonitorCompanionConflictRejectsEntireGroup(t *testing.T) {
 	f, source, target, _, _ := organizationCopyFixture(t)
-	if _, err := f.db.Exec(`CREATE TABLE CONFIG_SYNC_PATHS(ID INTEGER PRIMARY KEY,SOURCE TEXT,DEST TEXT,UNKNOWN TEXT,MODE TEXT,COMPATIBILITY INTEGER,RENAME INTEGER,ENABLED INTEGER,NOTE TEXT,LOCATING INTEGER);INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,?,'','复制',1,1,1,NULL,1)`, source, target); err != nil {
+	if _, err := f.db.Exec(`INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,?,'','复制',1,1,1,NULL,1)`, source, target); err != nil {
 		t.Fatal(err)
 	}
 	api := monitorRebuild(t, f)
@@ -626,7 +626,7 @@ func TestSyncMonitorAllRoutesRequireAdminAndPureGo(t *testing.T) {
 }
 func TestSyncMonitorSourceChangedDuringRecognitionCannotUseUnobservedEntries(t *testing.T) {
 	f, source, target, _, _ := organizationCopyFixture(t)
-	if _, err := f.db.Exec(`CREATE TABLE CONFIG_SYNC_PATHS(ID INTEGER PRIMARY KEY,SOURCE TEXT,DEST TEXT,UNKNOWN TEXT,MODE TEXT,COMPATIBILITY INTEGER,RENAME INTEGER,ENABLED INTEGER,NOTE TEXT,LOCATING INTEGER);INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,?,'','复制',1,1,1,NULL,1)`, source, target); err != nil {
+	if _, err := f.db.Exec(`INSERT INTO CONFIG_SYNC_PATHS VALUES(7,?,?,'','复制',1,1,1,NULL,1)`, source, target); err != nil {
 		t.Fatal(err)
 	}
 	base := f.transport

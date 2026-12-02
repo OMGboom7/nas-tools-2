@@ -143,7 +143,8 @@ func (s *directSync) file(ctx context.Context, r SyncRecord, path string) error 
 	if mode == "" {
 		mode = "copy"
 	}
-	if !SupportedMode(mode) {
+	mode, ok := SyncMode(mode)
+	if !ok {
 		return ErrMode
 	}
 	rel, err := directRelative(r.Source, path)

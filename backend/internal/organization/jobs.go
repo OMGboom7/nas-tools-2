@@ -39,8 +39,21 @@ const MoveTargetCleanupPending = "Move target recovery cleanup pending"
 // NAS. Cancellation still propagates; this does not authorize automatic replay.
 const ExecutionTimeout = 2 * time.Hour
 
-func ModeLabel(mode string) string {
-	return map[string]string{"copy": "复制", "link": "硬链接", "softlink": "软链接", "move": "移动", "rclonecopy": "Rclone复制", "rclone": "Rclone移动", "miniocopy": "Minio复制", "minio": "Minio移动"}[mode]
+var modeLabels = map[string]string{"copy": "复制", "link": "硬链接", "softlink": "软链接", "move": "移动", "rclonecopy": "Rclone复制", "rclone": "Rclone移动", "miniocopy": "Minio复制", "minio": "Minio移动"}
+
+func ModeLabel(mode string) string { return modeLabels[mode] }
+
+// SyncMode accepts both representations found in saved directory configurations.
+func SyncMode(value string) (string, bool) {
+	if _, ok := modeLabels[value]; ok {
+		return value, true
+	}
+	for mode, label := range modeLabels {
+		if label == value {
+			return mode, true
+		}
+	}
+	return "", false
 }
 
 type Entry struct {

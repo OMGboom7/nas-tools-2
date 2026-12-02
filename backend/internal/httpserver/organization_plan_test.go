@@ -198,7 +198,7 @@ func TestOrganizationAdministratorAndConfiguredRootSelection(t *testing.T) {
 	if r := nativeJSONRequest(f.handler, "GET", "/api/v1/organization/roots", viewer, ""); r.Code != 403 {
 		t.Fatal(r.Code, r.Body.String())
 	}
-	if _, err := f.db.Exec(`UPDATE DOWNLOADER SET ENABLED=0; CREATE TABLE CONFIG_SYNC_PATHS(ID INTEGER PRIMARY KEY,SOURCE TEXT,DEST TEXT,ENABLED INTEGER); INSERT INTO CONFIG_SYNC_PATHS VALUES(1,?,?,1),(2,'/disabled','/disabled-target',0)`, source, target); err != nil {
+	if _, err := f.db.Exec(`UPDATE DOWNLOADER SET ENABLED=0; INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,DEST,ENABLED) VALUES(1,?,?,1),(2,'/disabled','/disabled-target',0)`, source, target); err != nil {
 		t.Fatal(err)
 	}
 	r := nativeJSONRequest(f.handler, "GET", "/api/v1/organization/roots", f.token, "")
@@ -238,7 +238,7 @@ func TestOrganizationUnsupportedTemplatesAndBluRayStayBlocked(t *testing.T) {
 func TestOrganizationSyncTargetDoesNotRequireDefaultLibraryRoot(t *testing.T) {
 	f, source, target, input := organizationFixture(t)
 	organizationFile(t, source, "Movie.2026.1080p.mkv")
-	if _, err := f.db.Exec(`CREATE TABLE CONFIG_SYNC_PATHS(ID INTEGER PRIMARY KEY,SOURCE TEXT,DEST TEXT,ENABLED INTEGER); INSERT INTO CONFIG_SYNC_PATHS VALUES(1,?,?,1)`, source, target); err != nil {
+	if _, err := f.db.Exec(`INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,DEST,ENABLED) VALUES(1,?,?,1)`, source, target); err != nil {
 		t.Fatal(err)
 	}
 	if err := config.NewStore(f.path).Update(map[string]any{"media.movie_path": "", "media.tv_path": ""}); err != nil {

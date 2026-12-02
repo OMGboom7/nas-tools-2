@@ -50,11 +50,12 @@ func PrepareNativeUserDatabase(path string) error {
 	} else if err != nil {
 		return err
 	}
-	// The classic result list must be queryable before the first search or subscription.
+	// These classic entry points can be used before the first configuration
+	// edit, sync, search or subscription on a fresh standalone installation.
 	var tables []initialTable
 	for _, table := range userTables {
 		switch table.name {
-		case "SEARCH_RESULT_INFO", "RSS_MOVIES", "RSS_TVS":
+		case "SEARCH_RESULT_INFO", "RSS_MOVIES", "RSS_TVS", "CONFIG_SYNC_PATHS", "SYNC_HISTORY":
 			tables = append(tables, table)
 		}
 	}

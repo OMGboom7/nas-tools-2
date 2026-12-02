@@ -741,6 +741,16 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	mux.HandleFunc("POST /api/v1/media/recommendations", mediaDetails.serveRelated)
 	mux.HandleFunc("POST /api/v1/discovery", discovery.serveHTTP)
 	sites := siteService{client: &http.Client{Transport: transport}, downloaders: nativeDownloaders, store: nativeSites, filters: nativeFilters, configStore: nativeConfig, catalogPath: cfg.SiteCatalogPath, siteLimits: siteLimits, browser: nativeBrowser}
+	if nativeConfig != nil {
+		var recognizedSync http.Handler
+		if cfg.LegacyBackendURL != "" {
+			recognizedSync = legacyFallback
+		}
+		runDirectorySync := sites.manualDirectorySync(cfg.ApplicationConfigPath, mediaSync.manualJobs, recognizedSync)
+		mux.HandleFunc("GET /api/v1/sync/directory/run", runDirectorySync)
+		mux.HandleFunc("GET /api/v1/sync/run", runDirectorySync)
+	}
+
 	nativeSiteLogin := &siteLoginAPI{store: nativeSiteLogins, sites: nativeSites, config: nativeConfig, auth: nativeAuth, browser: nativeBrowser, transport: transport, catalogPath: cfg.SiteCatalogPath, limits: siteLimits, guards: &organizationJobs, pureGo: cfg.DisableLegacy}
 	rssRunner.siteLogin = nativeSiteLogin
 	nativeSiteSignin := &siteSigninAPI{store: nativeSiteSignins, login: nativeSiteLogin, system: nativeSystemConfig, channels: nativeNotifications, cache: &sitesignin.FileCache{Directory: filepath.Dir(cfg.ApplicationConfigPath)}}

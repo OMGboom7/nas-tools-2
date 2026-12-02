@@ -1,0 +1,70 @@
+package httpserver
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/0xforee/nas-tools/backend/internal/organization"
+)
+
+// Both classic entry points require the external API key, including in mixed
+// deployments. Requests carry only a saved ID; directory paths come from SQLite.
+func (service siteService) manualDirectorySync(path string, jobs *manualSyncJobs, legacy http.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if !service.requireSiteAPIKey(w, r) {
+			return
+		}
+		// ServeMux also matches HEAD against GET. A metadata request must never
+		// start a background transfer.
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			writeAPIError(w, 405, 405, "请使用 GET 启动目录同步")
+			return
+		}
+		var ids []int64
+		if r.URL.Path == "/api/v1/sync/directory/run" {
+			id, err := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("sid")), 10, 64)
+			if err != nil || id <= 0 {
+				writeAPIError(w, 400, 400, "同步目录编号无效")
+				return
+			}
+			ids = []int64{id}
+		}
+		jobs.mu.RLock()
+		if jobs.parent.Err() != nil {
+			jobs.mu.RUnlock()
+			writeAPIError(w, 503, 503, "同步服务正在关闭")
+			return
+		}
+		err := organization.StartDirectSyncRun(r.Context(), jobs.parent, path, ids, func(err error) {
+			defer jobs.mu.RUnlock()
+			if err != nil {
+				slog.Error("manual directory synchronization did not finish", "error", err)
+			}
+		})
+		if err != nil {
+			jobs.mu.RUnlock()
+			if errors.Is(err, organization.ErrSyncNeedsRecognition) {
+				if legacy == nil {
+					writeAPIError(w, 501, 501, "所选目录需要识别和重命名，当前独立服务尚未接管这类手动同步")
+					return
+				}
+				legacy.ServeHTTP(w, r)
+				return
+			}
+			writeAPIError(w, 503, 503, "无法启动目录同步，请检查目录配置和数据库")
+			return
+		}
+		message := "执行成功"
+		data := map[string]any{}
+		if ids == nil {
+			message = "服务已启动"
+			data["item"] = "sync"
+		}
+		writeJSON(w, 200, map[string]any{"code": 0, "success": true, "message": message, "data": data})
+	}
+}

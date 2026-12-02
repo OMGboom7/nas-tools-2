@@ -362,7 +362,7 @@ func TestOrganizationSourceRestoreDirectSyncRetainsOriginalAndDoesNotWriteSyncHi
 	if status != 201 {
 		t.Fatal(status, body)
 	}
-	if _, err := f.db.Exec(`CREATE TABLE SYNC_HISTORY(ID INTEGER PRIMARY KEY,PATH TEXT,SRC TEXT,DEST TEXT);CREATE TRIGGER deny_sync_restore BEFORE INSERT ON SYNC_HISTORY BEGIN SELECT RAISE(ABORT,'fixture');END`); err != nil {
+	if _, err := f.db.Exec(`CREATE TRIGGER deny_sync_restore BEFORE INSERT ON SYNC_HISTORY BEGIN SELECT RAISE(ABORT,'fixture');END`); err != nil {
 		t.Fatal(err)
 	}
 	status, _, body = organizationMoveRequest(t, f, j.ID, "execute")

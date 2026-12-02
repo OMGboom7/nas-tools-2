@@ -35,16 +35,7 @@ type syncConfigInput struct {
 	ConfirmInvalidateJobs bool            `json:"confirmInvalidateJobs,omitempty"`
 }
 
-func syncConfigMode(value string) (string, bool) {
-	if mapped := transferModes[value]; mapped != "" {
-		value = mapped
-	}
-	switch value {
-	case "copy", "link", "softlink", "move", "rclonecopy", "rclone", "miniocopy", "minio":
-		return value, true
-	}
-	return "", false
-}
+func syncConfigMode(value string) (string, bool) { return organization.SyncMode(value) }
 func applySyncPatch(r organization.SyncRecord, p syncConfigPatch) (organization.SyncRecord, error) {
 	changed := map[string]bool{}
 	for _, field := range []struct {
