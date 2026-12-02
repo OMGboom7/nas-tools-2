@@ -3,7 +3,6 @@ import base64
 import json
 import os
 import subprocess
-import time
 from threading import Lock
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -13,7 +12,6 @@ import log
 from app.downloader import Downloader
 from app.helper import DbHelper, RssHelper
 from app.media.meta import MetaInfo
-from app.message import Message
 from app.sites import Sites
 from app.utils import StringUtils, ExceptionUtils
 from app.utils.commons import singleton
@@ -33,7 +31,6 @@ class _BrushSubmission:
         self.partial = partial
         self.fraction_rule = task.get("fraction_rule")
         self.fraction_source = task.get("fraction_rule_source")
-        self.selected_size = 0
         self.pending = False
 
     def finish(self):
@@ -56,14 +53,12 @@ class _BrushSubmission:
             request["torrent"] = base64.b64encode(content).decode("ascii")
         reply = json.loads(run_go_helper("brush-fraction" if self.partial else "brush-whole", payload=json.dumps(request).encode(), timeout=90))
         self.token = reply["Token"]
-        self.selected_size = reply["Size"]
         self.pending = reply["Pending"]
         return reply["Task"]
 
 
 @singleton
 class BrushTask(object):
-    message = None
     sites = None
     dbhelper = None
     rsshelper = None
@@ -82,7 +77,6 @@ class BrushTask(object):
     def init_config(self):
         self.dbhelper = DbHelper()
         self.rsshelper = RssHelper()
-        self.message = Message()
         self.sites = Sites()
         self.downloader = Downloader()
         # 移除现有任务
@@ -367,7 +361,6 @@ class BrushTask(object):
             return False
         taskname = taskinfo.get("name")
         transfer = taskinfo.get("transfer")
-        sendmessage = taskinfo.get("sendmessage")
         downloader_id = taskinfo.get("downloader")
         download_limit = rss_rule.get("downspeed")
         upload_limit = rss_rule.get("upspeed")
@@ -390,7 +383,7 @@ class BrushTask(object):
 
         submission = _BrushSubmission(taskinfo, title, enclosure, size, torrent_attr.get("free_deadline"),
                                       fraction_rule_exits)
-        _, download_id, dir, retmsg = self.downloader.download(
+        _, download_id, _, retmsg = self.downloader.download(
             media_info=meta_info,
             brush_submission=submission,
             tag=tag,
@@ -409,29 +402,12 @@ class BrushTask(object):
                      f"错误原因：{retmsg or '下载器添加任务失败'}，"
                      f"种子链接：{enclosure}")
             return False
-        else:
-            # 下载种子文件成功，开始部分下载功能
-            log.info("【Brush】成功添加下载：id: %s, title: %s" % (download_id, title))
-            real_size = submission.selected_size if fraction_rule_exits else size
-
-            try:
-                submission.finish()
-            except (OSError, ValueError, subprocess.SubprocessError):
-                log.warn("【Brush】下载器已接收，刷流历史和次数将在下轮扫描恢复")
-                raise
-
-            if sendmessage:
-                # 下载器参数
-                downloader_cfg = self.downloader.get_downloader_conf(downloader_id)
-                # 下载器名称
-                downlaod_name = downloader_cfg.get("name")
-                msg_title = f"【刷流任务 {taskname} 新增下载】"
-                msg_text = f"下载器名：{downlaod_name}\n" \
-                           f"种子名称：{title}\n" \
-                           f"种子大小：{StringUtils.str_filesize(real_size)}\n" \
-                           f"添加时间：{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time()))}"
-                self.message.send_brushtask_added_message(title=msg_title, text=msg_text)
-
+        log.info("【Brush】成功添加下载：id: %s, title: %s" % (download_id, title))
+        try:
+            submission.finish()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            log.warn("【Brush】下载器已接收，刷流历史和次数将在下轮扫描恢复")
+            raise
         return True
 
     def __is_fraction_rule_set(self, fraction_rule):

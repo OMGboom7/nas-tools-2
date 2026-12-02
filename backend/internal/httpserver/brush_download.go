@@ -27,6 +27,11 @@ BEGIN UPDATE GO_BRUSH_SUBMISSION SET task_id=NULL WHERE task_id=OLD.ID; END;
 CREATE TRIGGER IF NOT EXISTS go_brush_submission_task_retargeted AFTER UPDATE OF SITE,DOWNLOADER ON SITE_BRUSH_TASK
 WHEN OLD.SITE IS NOT NEW.SITE OR OLD.DOWNLOADER IS NOT NEW.DOWNLOADER
 BEGIN UPDATE GO_BRUSH_SUBMISSION SET task_id=NULL WHERE task_id=OLD.ID; END;
+CREATE TABLE IF NOT EXISTS GO_BRUSH_ADD_NOTICE(
+ token TEXT PRIMARY KEY,task_name TEXT NOT NULL,client_name TEXT NOT NULL,link TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS go_brush_add_notice_finished AFTER DELETE ON GO_BRUSH_SUBMISSION
+BEGIN DELETE FROM GO_BRUSH_ADD_NOTICE WHERE token=OLD.token; END;
 CREATE TABLE IF NOT EXISTS GO_BRUSH_WHOLE(
  token TEXT PRIMARY KEY, config_digest TEXT NOT NULL, v1 TEXT NOT NULL, v2 TEXT NOT NULL, media TEXT, save_path TEXT
 );
@@ -34,6 +39,7 @@ CREATE TRIGGER IF NOT EXISTS go_brush_whole_finished AFTER DELETE ON GO_BRUSH_SU
 BEGIN DELETE FROM GO_BRUSH_WHOLE WHERE token=OLD.token; END;`
 
 type brushDownloadRequest struct {
+	noticeLink                                                                   string
 	tags                                                                         []string
 	limits                                                                       *brushLimits
 	TaskID, SiteID                                                               int64
@@ -64,6 +70,7 @@ func BrushDownloadCommand(ctx context.Context, path, op string, in io.Reader, ou
 	var result any
 	switch op {
 	case "reserve":
+		q.noticeLink = brushPageLink(path)
 		result, err = reserveBrushDownload(ctx, db, q, nil)
 	case "accept", "selected":
 		if q.Token == "" || strings.TrimSpace(q.RemoteID) == "" || q.RemoteID == "0" || q.Size < 0 {
@@ -136,6 +143,14 @@ func reserveBrushDownload(ctx context.Context, db *sql.DB, q brushDownloadReques
 	if err != nil || n == 0 {
 		return "", err
 	}
+	// A receipt created by an older release has no notification intent. Never
+	// manufacture one while recovering that receipt or replaying old history.
+	_, err = tx.ExecContext(ctx, `INSERT INTO GO_BRUSH_ADD_NOTICE(token,task_name,client_name,link)
+	SELECT ?,COALESCE(t.NAME,''),COALESCE(d.NAME,''),? FROM SITE_BRUSH_TASK t
+	JOIN DOWNLOADER d ON d.ID=t.DOWNLOADER WHERE t.ID=? AND t.SENDMESSAGE='Y'`, token, q.noticeLink, q.TaskID)
+	if err != nil {
+		return "", err
+	}
 	if q.limits != nil {
 		raw, e := json.Marshal(q.tags)
 		if e != nil {
@@ -178,12 +193,19 @@ func finishBrushDownload(ctx context.Context, db *sql.DB, token string) (bool, e
 		return false, err
 	}
 	if existing == 0 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO SITE_BRUSH_TORRENTS(TASK_ID,TORRENT_NAME,TORRENT_SIZE,ENCLOSURE,DOWNLOADER,DOWNLOAD_ID,FREE_DEADLINE,LST_MOD_DATE) VALUES(?,?,?,?,?,?,?,?)`, q.TaskID, q.Title, q.Size, q.Enclosure, q.Downloader, q.RemoteID, q.Deadline, now)
+		res, err := tx.ExecContext(ctx, `INSERT INTO SITE_BRUSH_TORRENTS(TASK_ID,TORRENT_NAME,TORRENT_SIZE,ENCLOSURE,DOWNLOADER,DOWNLOAD_ID,FREE_DEADLINE,LST_MOD_DATE) VALUES(?,?,?,?,?,?,?,?)`, q.TaskID, q.Title, q.Size, q.Enclosure, q.Downloader, q.RemoteID, q.Deadline, now)
 		if err != nil {
 			return false, err
 		}
 		err = fuzzyOne(tx.ExecContext(ctx, `UPDATE SITE_BRUSH_TASK SET DOWNLOAD_COUNT=COALESCE(DOWNLOAD_COUNT,0)+1,LST_MOD_DATE=? WHERE ID=?`, now, q.TaskID))
 		if err != nil {
+			return false, err
+		}
+		rowID, err := res.LastInsertId()
+		if err != nil {
+			return false, err
+		}
+		if err = emitBrushAdded(ctx, tx, token, rowID, q, now); err != nil {
 			return false, err
 		}
 	} else {

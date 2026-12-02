@@ -24,7 +24,7 @@ func TestBrushWholeAcknowledgementAndRecovery(t *testing.T) {
 				}
 			}
 			exec(`INSERT INTO CONFIG_SITE(ID,INCLUDE,RSSURL) VALUES(33,'S','feed');
-   INSERT INTO SITE_BRUSH_TASK(ID,SITE,DOWNLOADER,STATE,RSS_RULE,DOWNLOAD_COUNT) VALUES(7,33,1,'Y','{}',0);`)
+   INSERT INTO SITE_BRUSH_TASK(ID,SITE,DOWNLOADER,STATE,RSS_RULE,DOWNLOAD_COUNT,SENDMESSAGE,NAME) VALUES(7,33,1,'Y','{}',0,'Y','whole');`)
 			f.intentQuery = `SELECT COUNT(*) FROM GO_BRUSH_WHOLE w JOIN GO_BRUSH_SUBMISSION s USING(token) WHERE w.v1=? AND s.remote_id IS NULL AND s.partial=0`
 			item, err := f.store.Get(t.Context(), 1)
 			if err != nil {
@@ -77,6 +77,8 @@ func TestBrushWholeAcknowledgementAndRecovery(t *testing.T) {
 			count("SELECT DOWNLOAD_COUNT FROM SITE_BRUSH_TASK WHERE ID=7", 1)
 			count("SELECT COUNT(*) FROM DOWNLOAD_HISTORY WHERE ENCLOSURE='source' AND SAVE_PATH IS NULL", 1)
 			count("SELECT COUNT(*) FROM GO_BRUSH_WHOLE", 0)
+			count("SELECT COUNT(*) FROM GO_MESSAGE_CENTER WHERE TITLE='【刷流任务 whole 新增下载】' AND CONTENT LIKE '%128.0B%'", 1)
+			count("SELECT COUNT(*) FROM GO_BUSINESS_EVENTS WHERE KIND='brushtask_added'", 1)
 			if got, err := s.submitBrushWhole(t.Context(), f.db, item, q); err != nil || got.Task != "" || f.adds != 1 {
 				t.Fatal(got, err, f.adds)
 			}

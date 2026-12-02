@@ -106,7 +106,7 @@ func Emit(ctx context.Context, tx *sql.Tx, kind, key, reference, title, body str
 }
 func emitBusiness(ctx context.Context, tx *sql.Tx, kind, key, reference, title, body string, data json.RawMessage) error {
 	switch kind {
-	case "brushtask_remove", "transfer_finished", "download_start", "download_fail", "rss_added", "rss_finished", "source_file_deleted", "library_file_deleted", "mediaserver_message", "plugin_message", "site_signin", "site_message", "ptrefresh_date_message":
+	case "brushtask_added", "brushtask_remove", "transfer_finished", "download_start", "download_fail", "rss_added", "rss_finished", "source_file_deleted", "library_file_deleted", "mediaserver_message", "plugin_message", "site_signin", "site_message", "ptrefresh_date_message":
 	default:
 		return ErrState
 	}
@@ -143,7 +143,7 @@ func emitBusiness(ctx context.Context, tx *sql.Tx, kind, key, reference, title, 
 	// Interactive replies use their own recipient-scoped path. These events
 	// correspond to the shared system notices shown by the original client.
 	switch kind {
-	case "brushtask_remove", "site_message", "ptrefresh_date_message", "site_signin", "rss_added", "rss_finished", "transfer_finished", "download_start", "download_fail", "mediaserver_message", "plugin_message":
+	case "brushtask_added", "brushtask_remove", "site_message", "ptrefresh_date_message", "site_signin", "rss_added", "rss_finished", "transfer_finished", "download_start", "download_fail", "mediaserver_message", "plugin_message":
 		if err := notificationconfig.AppendSystemMessage(ctx, tx, title, body, time.Now()); err != nil {
 			return err
 		}
@@ -241,7 +241,7 @@ func (s *Store) PendingLegacyStatistics(ctx context.Context) ([]Delivery, error)
 }
 
 func (s *Store) PendingBrushNotices(ctx context.Context) ([]Delivery, error) {
-	return s.pending(ctx, " AND EVENT_ID IN (SELECT ID FROM GO_BUSINESS_EVENTS WHERE KIND='brushtask_remove' AND REFERENCE GLOB 'brush:*')")
+	return s.pending(ctx, " AND EVENT_ID IN (SELECT ID FROM GO_BUSINESS_EVENTS WHERE KIND IN ('brushtask_added','brushtask_remove') AND REFERENCE GLOB 'brush:*')")
 }
 
 func (s *Store) PendingClassicNotices(ctx context.Context) ([]Delivery, error) {

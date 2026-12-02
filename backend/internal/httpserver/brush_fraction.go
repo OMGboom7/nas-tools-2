@@ -118,6 +118,7 @@ func BrushSubmitCommand(ctx context.Context, path, op string, in io.Reader, out 
 	if q.Brush.limits == nil {
 		return json.NewEncoder(out).Encode(brushSubmitResult{})
 	}
+	q.Brush.noticeLink = brushPageLink(path)
 	var result brushSubmitResult
 	if q.Brush.Partial {
 		result, err = s.submitBrushFraction(ctx, db, item, q)

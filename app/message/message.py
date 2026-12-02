@@ -553,24 +553,6 @@ class Message(object):
                     url="torrent_remove"
                 )
 
-    def send_brushtask_added_message(self, title, text):
-        """
-        发送刷流下种的消息
-        """
-        if not title or not text:
-            return
-        # 插入消息中心
-        self.messagecenter.insert_system_message(title=title, content=text)
-        # 发送消息
-        for client in self._active_clients:
-            if "brushtask_added" in client.get("switchs"):
-                self.__sendmsg(
-                    client=client,
-                    title=title,
-                    text=text,
-                    url="brushtask"
-                )
-
     def send_mediaserver_message(self, event_info: dict, channel, image_url):
         """
         发送媒体服务器的消息

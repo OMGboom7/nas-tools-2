@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -185,4 +186,84 @@ func TestBrushDownloadRecoveryAndConcurrency(t *testing.T) {
 		t.Fatal("attached receipt to reused task ID")
 	}
 	assertCounts(2, 0)
+}
+
+func TestBrushAddedNoticeUsesConfirmedSelectionAndTaskSwitch(t *testing.T) {
+	dir := t.TempDir()
+	if err := database.PrepareApplicationDatabases(dir); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx := t.Context()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(brushReceiptSchema)
+	exec(`INSERT INTO CONFIG_SITE(ID,INCLUDE,RSSURL) VALUES(2,'S','feed');
+	INSERT INTO SITE_BRUSH_TASK(ID,NAME,SITE,STATE,DOWNLOADER,SENDMESSAGE) VALUES(7,'fixture','2','Y','8','Y');
+	INSERT INTO DOWNLOADER(ID,NAME) VALUES(8,'mock client');
+	INSERT INTO MESSAGE_CLIENT(ID,NAME,TYPE,CONFIG,SWITCHS,ENABLED) VALUES
+	(1,'add','webhook','{}','["brushtask_added"]',1),(2,'remove','webhook','{}','["brushtask_remove"]',1)`)
+	q := brushDownloadRequest{TaskID: 7, SiteID: 2, FeedURL: "feed", Title: "Fixture", Downloader: "8", Size: 8192, Partial: true, noticeLink: "http://local.invalid?next=brushtask"}
+	for _, mode := range []string{"normal", "disable-before-confirm", "enable-after-reserve", "old-receipt", "existing-history"} {
+		q.Enclosure = mode
+		send := "Y"
+		if mode == "enable-after-reserve" {
+			send = "N"
+		}
+		exec("UPDATE SITE_BRUSH_TASK SET SENDMESSAGE=? WHERE ID=7", send)
+		token, err := reserveBrushDownload(ctx, db, q, nil)
+		if err != nil || token == "" {
+			t.Fatal(mode, err)
+		}
+		if err = acceptBrushDownload(ctx, db, token, "remote-"+mode); err != nil {
+			t.Fatal(err)
+		}
+		if done, err := finishBrushDownload(ctx, db, token); err != nil || done {
+			t.Fatal("unconfirmed selection", done, err)
+		}
+		exec("UPDATE GO_BRUSH_SUBMISSION SET size=1024,ready=1 WHERE token=?", token)
+		switch mode {
+		case "normal":
+			exec("UPDATE DOWNLOADER SET NAME='changed' WHERE ID=8")
+			exec("CREATE TRIGGER reject_notice BEFORE DELETE ON GO_BRUSH_SUBMISSION BEGIN SELECT RAISE(ABORT,'fixture'); END")
+			if _, err = finishBrushDownload(ctx, db, token); err == nil {
+				t.Fatal("expected rollback")
+			}
+			var n int
+			if err = db.QueryRow("SELECT COUNT(*) FROM SITE_BRUSH_TORRENTS").Scan(&n); err != nil || n != 0 {
+				t.Fatal(n, err)
+			}
+			exec("DROP TRIGGER reject_notice")
+		case "disable-before-confirm":
+			exec("UPDATE SITE_BRUSH_TASK SET SENDMESSAGE='N'")
+		case "enable-after-reserve":
+			exec("UPDATE SITE_BRUSH_TASK SET SENDMESSAGE='Y'")
+		case "old-receipt":
+			exec("DELETE FROM GO_BRUSH_ADD_NOTICE WHERE token=?", token)
+		case "existing-history":
+			exec("INSERT INTO SITE_BRUSH_TORRENTS(TASK_ID,DOWNLOADER,ENCLOSURE,DOWNLOAD_ID) VALUES(7,8,?,?)", mode, "remote-"+mode)
+		}
+		if n, err := recoverBrushDownloads(ctx, db, 7); err != nil || n != 1 {
+			t.Fatal(mode, n, err)
+		}
+		if done, err := finishBrushDownload(ctx, db, token); err != nil || done {
+			t.Fatal(mode, done, err)
+		}
+	}
+	var messages, deliveries, intents int
+	var body, data string
+	err = db.QueryRow(`SELECT (SELECT COUNT(*) FROM GO_MESSAGE_CENTER), (SELECT COUNT(*) FROM GO_NOTIFICATION_DELIVERIES),
+	(SELECT COUNT(*) FROM GO_BRUSH_ADD_NOTICE),e.BODY,x.DATA FROM GO_BUSINESS_EVENTS e JOIN GO_BUSINESS_EVENT_DATA x ON x.EVENT_ID=e.ID
+	JOIN GO_NOTIFICATION_DELIVERIES d ON d.EVENT_ID=e.ID WHERE e.KIND='brushtask_added' AND d.CHANNEL_ID=1`).Scan(&messages, &deliveries, &intents, &body, &data)
+	if err != nil || messages != 1 || deliveries != 1 || intents != 0 || !strings.Contains(body, "下载器名：mock client\n种子名称：Fixture\n种子大小：1.0K\n添加时间：") || !strings.Contains(data, q.noticeLink) {
+		t.Fatal(err, messages, deliveries, intents, body, data)
+	}
 }

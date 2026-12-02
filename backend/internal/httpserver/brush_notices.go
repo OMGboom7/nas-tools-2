@@ -93,11 +93,31 @@ func confirmBrushNotice(ctx context.Context, tx *sql.Tx, q brushAccountingReques
 		return err
 	}
 	if enabled {
-		data := map[string]any{"classic_notice": map[string]string{"link": m.Link}}
-		if err = bus.EmitData(ctx, tx, "brushtask_remove", key, ref, title, body, data); err != nil {
+		if err = emitBrushMessage(ctx, tx, "brushtask_remove", key, ref, title, body, m.Link); err != nil {
 			return err
 		}
 	}
 	_, err = tx.ExecContext(ctx, "DELETE FROM GO_BRUSH_NOTICE_INTENT WHERE row_id=? AND action=?", row.ID, action)
 	return err
+}
+
+// Use the size from the final receipt. For partial downloads it becomes
+// known only after the selected files and remote start have been confirmed.
+func emitBrushAdded(ctx context.Context, tx *sql.Tx, token string, rowID int64, q brushDownloadRequest, at string) error {
+	var task, client, link string
+	err := tx.QueryRowContext(ctx, `SELECT n.task_name,n.client_name,n.link FROM GO_BRUSH_ADD_NOTICE n
+	JOIN SITE_BRUSH_TASK t ON t.ID=? WHERE n.token=? AND t.SENDMESSAGE='Y'`, q.TaskID, token).Scan(&task, &client, &link)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	title := "【刷流任务 " + task + " 新增下载】"
+	body := fmt.Sprintf("下载器名：%s\n种子名称：%s\n种子大小：%s\n添加时间：%s", client, q.Title, legacyPathFileSize(q.Size), at)
+	return emitBrushMessage(ctx, tx, "brushtask_added", token, fmt.Sprintf("brush:%d:%d", q.TaskID, rowID), title, body, link)
+}
+
+func emitBrushMessage(ctx context.Context, tx *sql.Tx, kind, key, ref, title, body, link string) error {
+	return bus.EmitData(ctx, tx, kind, key, ref, title, body, map[string]any{"classic_notice": map[string]string{"link": link}})
 }
