@@ -1,4 +1,3 @@
-import os
 import re
 from urllib.parse import quote
 
@@ -24,7 +23,6 @@ class Emby(_IMediaClient):
     _host = None
     _play_host = None
     _user = None
-    _folders = []
 
     def __init__(self, config=None):
         if config:
@@ -51,7 +49,6 @@ class Emby(_IMediaClient):
                     self._play_host = self._play_host + "/"
             self._apikey = self._client_config.get('api_key')
             if self._host and self._apikey:
-                self._folders = self.__get_emby_folders()
                 self._user = self.get_user(Config().current_user)
                 self._serverid = self.get_server_id()
 
@@ -67,25 +64,6 @@ class Emby(_IMediaClient):
         测试连通性
         """
         return True if self.get_medias_count() else False
-
-    def __get_emby_folders(self):
-        """
-        获取Emby媒体库路径列表
-        """
-        if not self._host or not self._apikey:
-            return []
-        req_url = "%semby/Library/SelectableMediaFolders?api_key=%s" % (self._host, self._apikey)
-        try:
-            res = RequestUtils().get_res(req_url)
-            if res:
-                return res.json()
-            else:
-                log.error(f"【{self.client_name}】Library/SelectableMediaFolders 未获取到返回数据")
-                return []
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            log.error(f"【{self.client_name}】连接Library/SelectableMediaFolders 出错：" + str(e))
-            return []
 
     def __get_emby_librarys(self):
         """
@@ -424,113 +402,6 @@ class Emby(_IMediaClient):
             if IpUtils.is_internal(host):
                 return self.get_nt_image_url(url=image_url, remote=True)
             return image_url
-
-    def __refresh_emby_library_by_id(self, item_id):
-        """
-        通知Emby刷新一个项目的媒体库
-        """
-        if not self._host or not self._apikey:
-            return False
-        req_url = "%semby/Items/%s/Refresh?Recursive=true&api_key=%s" % (self._host, item_id, self._apikey)
-        try:
-            res = RequestUtils().post_res(req_url)
-            if res:
-                return True
-            else:
-                log.info(f"【{self.client_name}】刷新媒体库对象 {item_id} 失败，无法连接Emby！")
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            log.error(f"【{self.client_name}】连接Items/Id/Refresh出错：" + str(e))
-            return False
-        return False
-
-    def refresh_root_library(self):
-        """
-        通知Emby刷新整个媒体库
-        """
-        if not self._host or not self._apikey:
-            return False
-        req_url = "%semby/Library/Refresh?api_key=%s" % (self._host, self._apikey)
-        try:
-            res = RequestUtils().post_res(req_url)
-            if res:
-                return True
-            else:
-                log.info(f"【{self.client_name}】刷新媒体库失败，无法连接Emby！")
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            log.error(f"【{self.client_name}】连接Library/Refresh出错：" + str(e))
-            return False
-        return False
-
-    def refresh_library_by_items(self, items):
-        """
-        按类型、名称、年份来刷新媒体库
-        :param items: 已识别的需要刷新媒体库的媒体信息列表
-        """
-        if not items:
-            return
-        # 收集要刷新的媒体库信息
-        log.info(f"【{self.client_name}】开始刷新Emby媒体库...")
-        library_ids = []
-        for item in items:
-            if not item:
-                continue
-            library_id = self.__get_emby_library_id_by_item(item)
-            if library_id and library_id not in library_ids:
-                library_ids.append(library_id)
-        # 开始刷新媒体库
-        if "/" in library_ids:
-            self.refresh_root_library()
-            return
-        for library_id in library_ids:
-            if library_id != "/":
-                self.__refresh_emby_library_by_id(library_id)
-        log.info(f"【{self.client_name}】Emby媒体库刷新完成")
-
-    def __get_emby_library_id_by_item(self, item):
-        """
-        根据媒体信息查询在哪个媒体库，返回要刷新的位置的ID
-        :param item: 由title、year、type组成的字典
-        """
-        if not item.get("title") or not item.get("year") or not item.get("type"):
-            return None
-        if item.get("type") != MediaType.MOVIE.value:
-            item_id = self.__get_emby_series_id_by_name(item.get("title"), item.get("year"))
-            if item_id:
-                # 存在电视剧，则直接刷新这个电视剧就行
-                return item_id
-        else:
-            if self.get_movies(item.get("title"), item.get("year")):
-                # 已存在，不用刷新
-                return None
-        # 查找需要刷新的媒体库ID
-        for folder in self._folders:
-            # 找同级路径最多的媒体库（要求容器内映射路径与实际一致）
-            max_equal_path_id = None
-            max_path_len = 0
-            equal_path_num = 0
-            for subfolder in folder.get("SubFolders"):
-                path_list = re.split(pattern='/+|\\\\+', string=subfolder.get("Path"))
-                if item.get("category") != path_list[-1]:
-                    continue
-                try:
-                    path_len = len(os.path.commonpath([item.get("target_path"), subfolder.get("Path")]))
-                    if path_len >= max_path_len:
-                        max_path_len = path_len
-                        max_equal_path_id = subfolder.get("Id")
-                        equal_path_num += 1
-                except Exception as err:
-                    print(str(err))
-                    continue
-            if max_equal_path_id:
-                return max_equal_path_id if equal_path_num == 1 else folder.get("Id")
-            # 如果找不到，只要路径中有分类目录名就命中
-            for subfolder in folder.get("SubFolders"):
-                if subfolder.get("Path") and re.search(r"[/\\]%s" % item.get("category"), subfolder.get("Path")):
-                    return folder.get("Id")
-        # 刷新根目录
-        return "/"
 
     def get_libraries(self):
         """

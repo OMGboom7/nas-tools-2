@@ -32,6 +32,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "classic-media-refresh" {
+		if err := httpserver.ClassicMediaRefreshCommand(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin, os.Stdout); err != nil {
+			slog.Error("classic media refresh unavailable")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && (os.Args[1] == "classic-webhook" || os.Args[1] == "classic-subtitle" || os.Args[1] == "classic-open-subtitles") {
 		if err := httpserver.ClassicPluginCommand(context.Background(), config.ApplicationPath(), os.Args[1], os.Stdin, os.Stdout); err != nil {
 			slog.Error("classic plugin delivery unavailable")

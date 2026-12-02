@@ -83,14 +83,6 @@ class MediaServer:
             return None
         return self.server.get_medias_count()
 
-    def refresh_root_library(self):
-        """
-        刷新媒体服务器整个媒体库
-        """
-        if not self.server:
-            return
-        return self.server.refresh_root_library()
-
     def get_episode_image_by_id(self, item_id, season_id, episode_id):
         """
          根据itemid、season_id、episode_id从Emby查询图片地址
@@ -155,15 +147,6 @@ class MediaServer:
         if not self.server:
             return None
         return self.server.get_movies(title, year)
-
-    def refresh_library_by_items(self, items):
-        """
-        按类型、名称、年份来刷新媒体库
-        :param items: 已识别的需要刷新媒体库的媒体信息列表
-        """
-        if not self.server:
-            return
-        return self.server.refresh_library_by_items(items)
 
     def get_libraries(self):
         """

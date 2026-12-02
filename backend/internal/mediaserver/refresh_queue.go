@@ -626,3 +626,39 @@ func (s *RefreshStore) Finish(ctx context.Context, id, state, reason string) err
 	}
 	return tx.Commit()
 }
+
+// ClassicRefreshSettings belongs to the already loaded legacy listener. A native
+// grant owns its own event stream and prevents the old listener from also sending.
+func ClassicRefreshSettings(ctx context.Context, r refreshReader) (map[string]any, string, error) {
+	installed, err := refreshSetting(ctx, r, "UserInstalledPlugins")
+	if err != nil || installed == "" {
+		return nil, "", err
+	}
+	var ids []string
+	if len(installed) > 64<<10 || json.Unmarshal([]byte(installed), &ids) != nil {
+		return nil, "", ErrRefreshState
+	}
+	for _, id := range ids {
+		if id != RefreshPluginID {
+			continue
+		}
+		control, err := refreshSetting(ctx, r, RefreshControlKey)
+		if err != nil {
+			return nil, "", err
+		}
+		c, err := DecodeRefreshControl(control)
+		if err != nil || c.Authorized {
+			return nil, "", err
+		}
+		raw, err := refreshSetting(ctx, r, RefreshPluginKey)
+		if err != nil || raw == "" {
+			return nil, "", err
+		}
+		var values map[string]any
+		if len(raw) > 64<<10 || json.Unmarshal([]byte(raw), &values) != nil {
+			return nil, "", ErrRefreshState
+		}
+		return values, RefreshDigest([]string{raw, control}), nil
+	}
+	return nil, "", nil
+}

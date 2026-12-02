@@ -103,21 +103,6 @@ class _IMediaClient(metaclass=ABCMeta):
         pass
 
     @abstractmethod
-    def refresh_root_library(self):
-        """
-        刷新整个媒体库
-        """
-        pass
-
-    @abstractmethod
-    def refresh_library_by_items(self, items):
-        """
-        按类型、名称、年份来刷新媒体库
-        :param items: 已识别的需要刷新媒体库的媒体信息列表
-        """
-        pass
-
-    @abstractmethod
     def get_libraries(self):
         """
         获取媒体服务器所有媒体库列表
