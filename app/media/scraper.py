@@ -511,27 +511,27 @@ class Scraper:
                         self.__save_image(backdrop_image, dir_path, "fanart", force_pic)
                 # background
                 if scraper_movie_pic.get("background"):
-                    background_image = media.fanart.get_background(media_type=media.type, queryid=media.tmdb_id)
+                    background_image = media.get_fanart_image("background")
                     if background_image:
                         self.__save_image(background_image, dir_path, "background", force_pic)
                 # logo
                 if scraper_movie_pic.get("logo"):
-                    logo_image = media.fanart.get_logo(media_type=media.type, queryid=media.tmdb_id)
+                    logo_image = media.get_fanart_image("logo")
                     if logo_image:
                         self.__save_image(logo_image, dir_path, "logo", force_pic)
                 # disc
                 if scraper_movie_pic.get("disc"):
-                    disc_image = media.fanart.get_disc(media_type=media.type, queryid=media.tmdb_id)
+                    disc_image = media.get_fanart_image("disc")
                     if disc_image:
                         self.__save_image(disc_image, dir_path, "disc", force_pic)
                 # banner
                 if scraper_movie_pic.get("banner"):
-                    banner_image = media.fanart.get_banner(media_type=media.type, queryid=media.tmdb_id)
+                    banner_image = media.get_fanart_image("banner")
                     if banner_image:
                         self.__save_image(banner_image, dir_path, "banner", force_pic)
                 # thumb
                 if scraper_movie_pic.get("thumb"):
-                    thumb_image = media.fanart.get_thumb(media_type=media.type, queryid=media.tmdb_id)
+                    thumb_image = media.get_fanart_image("thumb")
                     if thumb_image:
                         self.__save_image(thumb_image, dir_path, "thumb", force_pic)
             # 电视剧
@@ -564,27 +564,27 @@ class Scraper:
                         self.__save_image(backdrop_image, os.path.dirname(dir_path), "fanart", force_pic)
                 # background
                 if scraper_tv_pic.get("background"):
-                    background_image = media.fanart.get_background(media_type=media.type, queryid=media.tvdb_id)
+                    background_image = media.get_fanart_image("background")
                     if background_image:
                         self.__save_image(background_image, os.path.dirname(dir_path), "background", force_pic)
                 # logo
                 if scraper_tv_pic.get("logo"):
-                    logo_image = media.fanart.get_logo(media_type=media.type, queryid=media.tvdb_id)
+                    logo_image = media.get_fanart_image("logo")
                     if logo_image:
                         self.__save_image(logo_image, os.path.dirname(dir_path), "logo", force_pic)
                 # clearart
                 if scraper_tv_pic.get("clearart"):
-                    clearart_image = media.fanart.get_disc(media_type=media.type, queryid=media.tvdb_id)
+                    clearart_image = media.get_fanart_image("clearart")
                     if clearart_image:
                         self.__save_image(clearart_image, os.path.dirname(dir_path), "clearart", force_pic)
                 # banner
                 if scraper_tv_pic.get("banner"):
-                    banner_image = media.fanart.get_banner(media_type=media.type, queryid=media.tvdb_id)
+                    banner_image = media.get_fanart_image("banner")
                     if banner_image:
                         self.__save_image(banner_image, os.path.dirname(dir_path), "banner", force_pic)
                 # thumb
                 if scraper_tv_pic.get("thumb"):
-                    thumb_image = media.fanart.get_thumb(media_type=media.type, queryid=media.tvdb_id)
+                    thumb_image = media.get_fanart_image("thumb")
                     if thumb_image:
                         self.__save_image(thumb_image, os.path.dirname(dir_path), "thumb", force_pic)
                 # season nfo
@@ -615,9 +615,7 @@ class Scraper:
                 # season poster
                 if scraper_tv_pic.get("season_poster"):
                     season_poster = "season%s-poster" % media.get_season_seq().rjust(2, '0')
-                    seasonposter = media.fanart.get_seasonposter(media_type=media.type,
-                                                                 queryid=media.tvdb_id,
-                                                                 season=media.get_season_seq())
+                    seasonposter = media.get_fanart_image("poster", season=media.get_season_seq())
                     if seasonposter:
                         self.__save_image(seasonposter,
                                           os.path.dirname(dir_path),
@@ -634,9 +632,7 @@ class Scraper:
                                               force_pic)
                 # season banner
                 if scraper_tv_pic.get("season_banner"):
-                    seasonbanner = media.fanart.get_seasonbanner(media_type=media.type,
-                                                                 queryid=media.tvdb_id,
-                                                                 season=media.get_season_seq())
+                    seasonbanner = media.get_fanart_image("banner", season=media.get_season_seq())
                     if seasonbanner:
                         self.__save_image(seasonbanner,
                                           os.path.dirname(dir_path),
@@ -644,9 +640,7 @@ class Scraper:
                                           force_pic)
                 # season thumb
                 if scraper_tv_pic.get("season_thumb"):
-                    seasonthumb = media.fanart.get_seasonthumb(media_type=media.type,
-                                                               queryid=media.tvdb_id,
-                                                               season=media.get_season_seq())
+                    seasonthumb = media.get_fanart_image("thumb", season=media.get_season_seq())
                     if seasonthumb:
                         self.__save_image(seasonthumb,
                                           os.path.dirname(dir_path),

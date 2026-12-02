@@ -1,10 +1,19 @@
-import regex as re
+import json
+import subprocess
+from functools import lru_cache
+
 import cn2an
-from app.media.fanart import Fanart
-from config import ANIME_GENREIDS, DEFAULT_TMDB_IMAGE, Config
+import regex as re
+from config import ANIME_GENREIDS, DEFAULT_TMDB_IMAGE, Config, run_go_helper
 from app.media.category import Category
 from app.utils import StringUtils, ExceptionUtils
 from app.utils.types import MediaType
+
+
+@lru_cache(maxsize=256)
+def _fanart_images(kind, media_id):
+    payload = json.dumps({"kind": kind, "id": media_id}).encode()
+    return json.loads(run_go_helper("fanart-images", payload=payload, timeout=8))
 
 
 class MetaBase(object):
@@ -88,6 +97,7 @@ class MetaBase(object):
     poster_path = None
     fanart_backdrop = None
     fanart_poster = None
+    _unavailable_artwork = None
     # 评分
     vote_average = 0
     # 描述
@@ -162,7 +172,6 @@ class MetaBase(object):
                  tmdb_id=None,
                  imdb_id=None):
         self.category_handler = Category()
-        self.fanart = Fanart()
         if not title:
             return
         self.org_string = title
@@ -417,13 +426,29 @@ class MetaBase(object):
     def get_audio_encode_string(self):
         return self.audio_encode or ""
 
+    def get_fanart_image(self, role, season=None):
+        movie = self.type == MediaType.MOVIE
+        media_id = str((self.tmdb_id if movie else self.tvdb_id) or "")
+        if not self.type or not media_id.isascii() or not media_id.isdecimal() or media_id == "0":
+            return None
+        identity = ("movie" if movie else "tv", media_id)
+        if self._unavailable_artwork == identity:
+            return None
+        try:
+            artwork = _fanart_images(*identity)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self._unavailable_artwork = identity
+            return None
+        if season is not None:
+            return artwork["seasons"].get(str(season), {}).get(role)
+        return artwork["images"].get(role)
+
     # 返回背景图片地址
     def get_backdrop_image(self, default=True, original=False):
         if self.fanart_backdrop:
             return self.fanart_backdrop
         else:
-            self.fanart_backdrop = self.fanart.get_backdrop(media_type=self.type,
-                                                            queryid=self.tmdb_id if self.type == MediaType.MOVIE else self.tvdb_id)
+            self.fanart_backdrop = self.get_fanart_image("thumb")
         if self.fanart_backdrop:
             return self.fanart_backdrop
         elif self.backdrop_path:
@@ -439,8 +464,7 @@ class MetaBase(object):
         if self.fanart_backdrop:
             return self.fanart_backdrop
         else:
-            self.fanart_backdrop = self.fanart.get_backdrop(media_type=self.type,
-                                                            queryid=self.tmdb_id if self.type == MediaType.MOVIE else self.tvdb_id)
+            self.fanart_backdrop = self.get_fanart_image("thumb")
         if self.fanart_backdrop:
             return self.fanart_backdrop
         elif self.backdrop_path:
@@ -458,8 +482,7 @@ class MetaBase(object):
             else:
                 return self.poster_path
         if not self.fanart_poster:
-            self.fanart_poster = self.fanart.get_poster(media_type=self.type,
-                                                        queryid=self.tmdb_id if self.type == MediaType.MOVIE else self.tvdb_id)
+            self.fanart_poster = self.get_fanart_image("poster")
         return self.fanart_poster or ""
 
     # 查询TMDB详情页URL

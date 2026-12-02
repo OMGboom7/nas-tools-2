@@ -17,7 +17,7 @@ import (
 	"unicode"
 )
 
-// Retains the bundled project credential already used by config.py. No user
+// Bundled public project credential used by the original client. No user
 // token, configured TMDB key or local media path is sent to Fanart.
 const legacyFanartKey = "d2d31f9ecabea050fc7d68aa3146015f"
 
@@ -242,45 +242,21 @@ func (c Client) Build(ctx context.Context, in Input, o Options, now time.Time) (
 			}
 		}
 	}
-	var fanart map[string]json.RawMessage
+	var artwork FanartImages
 	fanartRead := false
-	fan := func(key string, seasonal bool) string {
+	fan := func(role string, seasonal bool) string {
 		if !fanartRead {
 			fanartRead = true
-			resource, id := "movies", in.ID
+			id := in.ID
 			if in.Kind == "tv" {
-				resource, id = "tv", strconv.FormatInt(d.External.TVDB, 10)
+				id = strconv.FormatInt(d.External.TVDB, 10)
 			}
-			if canonicalID(id) {
-				u := url.URL{Scheme: "https", Host: "webservice.fanart.tv", Path: "/v3/" + resource + "/" + id, RawQuery: url.Values{"api_key": {legacyFanartKey}}.Encode()}
-				if b, err := c.read(ctx, u.String(), 2<<20); err == nil && json.Unmarshal(b, &fanart) == nil {
-					identityKey := "tmdb_id"
-					if resource == "tv" {
-						identityKey = "thetvdb_id"
-					}
-					var returned string
-					if json.Unmarshal(fanart[identityKey], &returned) != nil || returned != id {
-						fanart = nil
-					}
-				}
-			}
+			artwork, _ = c.Fanart(ctx, in.Kind, id)
 		}
-		var images []struct {
-			URL    string `json:"url"`
-			Season string `json:"season"`
+		if seasonal {
+			return artwork.Seasons[strconv.Itoa(in.Season)][role]
 		}
-		if json.Unmarshal(fanart[key], &images) != nil {
-			return ""
-		}
-		for _, im := range images {
-			if !seasonal || im.Season == strconv.Itoa(in.Season) {
-				if strings.HasPrefix(im.URL, "http://assets.fanart.tv/") {
-					return "https://" + strings.TrimPrefix(im.URL, "http://")
-				}
-				return im.URL
-			}
-		}
-		return ""
+		return artwork.Images[role]
 	}
 	addImage := func(scope, name, address string) {
 		if address == "" {
@@ -299,37 +275,31 @@ func (c Client) Build(ctx context.Context, in Input, o Options, now time.Time) (
 		}
 		plan.Artifacts = append(plan.Artifacts, Artifact{Scope: scope, Name: name + ext, URL: address})
 	}
-	scope, prefix := "media", "movie"
+	scope := "media"
 	if in.Kind == "tv" {
-		scope, prefix = "show", "tv"
+		scope = "show"
 	}
 	if p["poster"] {
 		address := c.Image(d.Poster)
 		if address == "" {
-			address = fan(prefix+"poster", false)
+			address = fan("poster", false)
 		}
 		addImage(scope, "poster", address)
 	}
 	if p["backdrop"] {
-		address := fan(prefix+"thumb", false)
+		address := fan("thumb", false)
 		if address == "" {
 			address = c.Image(d.Backdrop)
 		}
 		addImage(scope, "fanart", address)
 	}
-	for _, spec := range []struct{ flag, movie, tv, name string }{{"background", "moviebackground", "showbackground", "background"}, {"logo", "hdmovielogo", "hdtvlogo", "logo"}, {"disc", "moviedisc", "", "disc"}, {"clearart", "", "hdclearart", "clearart"}, {"banner", "moviebanner", "tvbanner", "banner"}, {"thumb", "moviethumb", "tvthumb", "thumb"}} {
-		if p[spec.flag] {
-			key := spec.movie
-			if in.Kind == "tv" {
-				key = spec.tv
-			}
-			if key != "" {
-				addImage(scope, spec.name, fan(key, false))
-			}
+	for _, role := range []string{"background", "logo", "disc", "clearart", "banner", "thumb"} {
+		if p[role] && !(in.Kind == "movie" && role == "clearart" || in.Kind == "tv" && role == "disc") {
+			addImage(scope, role, fan(role, false))
 		}
 	}
 	if in.Kind == "tv" {
-		for _, spec := range []struct{ flag, key, name string }{{"season_poster", "seasonposter", "poster"}, {"season_banner", "seasonbanner", "banner"}, {"season_thumb", "seasonthumb", "landscape"}} {
+		for _, spec := range []struct{ flag, key, name string }{{"season_poster", "poster", "poster"}, {"season_banner", "banner", "banner"}, {"season_thumb", "thumb", "landscape"}} {
 			if p[spec.flag] {
 				address := fan(spec.key, true)
 				if address == "" && spec.flag == "season_poster" {
