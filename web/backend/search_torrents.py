@@ -101,117 +101,20 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
     # 开始进度
     _searcher = Searcher()
     _process = ProgressHelper()
-    _media = Media()
     _process.start(ProgressKey.Search)
-    # 识别媒体
-    media_info = None
-    if ident_flag:
-
-        # 有TMDBID或豆瓣ID
-        if tmdbid:
-            media_info = WebUtils.get_mediainfo_from_id(mtype=mtype, mediaid=tmdbid)
-        else:
-            # 按输入名称查
-            media_info = _media.get_media_info(mtype=media_type or mtype,
-                                               title=content)
-
-        # 整合集
-        if media_info:
-            if season_num:
-                media_info.begin_season = int(season_num)
-            if episode_num:
-                media_info.begin_episode = int(episode_num)
-
-        if media_info and media_info.tmdb_info:
-            # 查询到TMDB信息
-            log.info(f"【Web】从TMDB中匹配到{media_info.type.value}：{media_info.get_title_string()}")
-            # 查找的季
-            if media_info.begin_season is None:
-                search_season = None
-            else:
-                search_season = media_info.get_season_list()
-            # 查找的集
-            search_episode = media_info.get_episode_list()
-            if search_episode and not search_season:
-                search_season = [1]
-            # 中文名
-            if media_info.cn_name:
-                search_cn_name = media_info.cn_name
-            else:
-                search_cn_name = media_info.title
-            # 英文名
-            search_en_name = None
-            if media_info.en_name:
-                search_en_name = media_info.en_name
-            else:
-                if media_info.original_language == "en":
-                    search_en_name = media_info.original_title
-                else:
-                    en_title = _media.get_tmdb_en_title(media_info)
-                    if en_title:
-                        search_en_name = en_title
-            # 两次搜索名称
-            second_search_name = None
-            if Config().get_config("laboratory").get("search_en_title"):
-                if search_en_name:
-                    first_search_name = search_en_name
-                    second_search_name = search_cn_name
-                else:
-                    first_search_name = search_cn_name
-            else:
-                first_search_name = search_cn_name
-                if search_en_name:
-                    second_search_name = search_en_name
-
-            filter_args = {"season": search_season,
-                           "episode": search_episode,
-                           "year": media_info.year,
-                           "type": media_info.type}
-        else:
-            # 查询不到数据，使用快速搜索
-            log.info(f"【Web】{content} 未从TMDB匹配到媒体信息，将使用快速搜索...")
-            ident_flag = False
-            media_info = None
-            first_search_name = key_word
-            second_search_name = None
-            filter_args = {
-                "season": season_num,
-                "episode": episode_num,
-                "year": year
-            }
-    # 快速搜索
-    else:
-        first_search_name = key_word
-        second_search_name = None
-        filter_args = {
-            "season": season_num,
-            "episode": episode_num,
-            "year": year
-        }
-    # 整合高级查询条件
-    if filters:
-        filter_args.update(filters)
-    # 开始搜索
-    log.info("【Web】开始搜索 %s ..." % content)
     try:
-        media_list = _searcher.search_medias(key_word=first_search_name,
-                                             filter_args=filter_args,
-                                             match_media=media_info,
-                                             in_from=SearchType.WEB)
-        # 使用第二名称重新搜索
-        if ident_flag \
-                and len(media_list) == 0 \
-                and second_search_name \
-                and second_search_name != first_search_name:
-            _process.start(ProgressKey.Search)
-            _process.update(ptype=ProgressKey.Search,
-                            text="%s 未搜索到资源,尝试通过 %s 重新搜索 ..." % (
-                                first_search_name, second_search_name))
-            log.info("【Searcher】%s 未搜索到资源,尝试通过 %s 重新搜索 ..." % (first_search_name, second_search_name))
-            media_list = _searcher.search_medias(key_word=second_search_name,
-                                                 filter_args=filter_args,
-                                                 match_media=media_info,
-                                                 in_from=SearchType.WEB)
+        media_info = None
+        if ident_flag:
+            if tmdbid:
+                media_info = WebUtils.get_mediainfo_from_id(mtype=mtype, mediaid=tmdbid)
+            else:
+                media_info = Media().get_media_info(mtype=mtype, title=content)
+            if not media_info or not media_info.tmdb_info:
+                log.info(f"【Web】{content} 未从TMDB匹配到媒体信息，将使用快速搜索...")
+                media_info = None
+        ident_flag = media_info is not None
+        keyword = {"title": key_word, "season": season_num, "episode": episode_num, "year": year}
+        media_list = _searcher.search_resources(media_info, SearchType.WEB, keyword=keyword, filters=filters)
     except ResourceFilterUnavailable as err:
         _process.end(ProgressKey.Search)
         return -1, str(err)

@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 旧网页、消息和订阅的资源搜索现在共用 Go 生成片名顺序和索引器过滤条件。快速搜索保留单个季集号；识别搜索支持中英文片名、英文译名查询、用户填写的季集、连续剧集、自定义订阅关键词和高级过滤。首个片名无结果时才尝试备用片名。旧 REST 客户端可提交 JSON 文本格式的过滤条件，网页命令可继续提交对象。
+
+两个发行程序均通过原网页搜索函数、模拟索引器和临时 SQLite 数据库验证了首选命中、备用命中、识别失败后的快速搜索、保存后按编号读取、旧编号过期，以及无效过滤条件保留上一次结果。旧关键词搜索仍由 Python 调度索引器和提交结果，旧 REST 覆盖维持 157/165。[搜索条件](../../backend/internal/httpserver/resource_search_plan.go) · [回归测试](../../backend/internal/httpserver/resource_search_plan_test.go)
+
 2026-12-03 旧配置连通性接口 `POST /api/v1/config/test`、网页命令 `test_connection` 和原网页调用方已切到 Go。支持 Emby、Jellyfin、Plex、五类下载器和内建索引器。原入口按文本运行 Python 表达式和动态导入的逻辑已删除。已登录客户端可提交内置名称；网页命令也支持名称数组，未登记的名称返回失败。下载器按已保存的同类型记录选取，存在多条时使用对应的默认记录；缺少该类型的记录时沿用旧配置。Emby 和 Jellyfin 的原客户端现在也通过 Go 获取完整媒体计数文档。Plex 直接连接优先，账户模式按服务器名称选择资源并通过 HTTPS 验证服务器身份。React 服务页可保存和测试仅有账户的 Plex 配置。
 
 混合与纯 Go 接口回归覆盖身份验证、空媒体库、数组短路、未知名称、令牌优先、模拟 Plex 账户和下载器选择。两个发行程序分别通过原网页函数、原媒体客户端以及本机模拟 qBittorrent 与 Transmission 的握手验证。隔离 Chrome 在独立运行的 Go 服务上验证 Emby 测试、无地址 Plex 配置保存与刷新。相关 Go 竞态及静态检查、367 项前端测试及生产构建通过。旧接口覆盖为 157/165，余 5 类共 8 个，仓库仍有 227 个 Python 源文件。真实 NAS 与外部账户、存量升级和候选镜像仍待验收。[配置连通性](../../backend/internal/httpserver/config_connection.go) · [接口回归](../../backend/internal/httpserver/config_connection_test.go)

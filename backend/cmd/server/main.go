@@ -389,6 +389,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "resource-search-plan" {
+		if err := httpserver.ResourceSearchPlanCommand(context.Background(), config.ApplicationPath(), os.Stdin, os.Stdout); err != nil {
+			slog.Error("resource search plan unavailable")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "parse-search-keyword" {
 		if err := mediameta.SearchKeywordCommand(os.Stdin, os.Stdout); err != nil {
 			slog.Error("invalid media search keyword")

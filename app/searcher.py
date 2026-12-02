@@ -1,12 +1,15 @@
+import json
+import subprocess
+
 import log
 from app.helper import DbHelper
 from app.indexer import Indexer
 from app.plugins import EventManager
 from app.utils.commons import singleton
-from config import Config
+from config import Config, run_go_helper
 from app.message import Message
 from app.downloader import Downloader
-from app.media import Media
+from app.filter import ResourceFilterUnavailable
 from app.helper import ProgressHelper
 from app.utils.types import SearchType, EventType, ProgressKey
 
@@ -14,7 +17,6 @@ from app.utils.types import SearchType, EventType, ProgressKey
 @singleton
 class Searcher:
     downloader = None
-    media = None
     message = None
     indexer = None
     progress = None
@@ -28,7 +30,6 @@ class Searcher:
 
     def init_config(self):
         self.downloader = Downloader()
-        self.media = Media()
         self.message = Message()
         self.progress = ProgressHelper()
         self.dbhelper = DbHelper()
@@ -66,6 +67,40 @@ class Searcher:
                                               match_media=match_media,
                                               in_from=in_from)
 
+    def search_resources(self, media, source, keyword=None, sites=None, filters=None):
+        targeted = keyword is None
+        query = {"targeted": targeted, "keyword": keyword or {}, "sites": sites, "filters": filters}
+        if media:
+            query["media"] = {"title": media.title, "chinese": media.cn_name, "english": media.en_name,
+                              "original": media.original_title, "language": media.original_language,
+                              "kind": media.type.value, "id": str(media.tmdb_id), "year": media.year,
+                              "season": media.begin_season, "endSeason": media.end_season,
+                              "episode": media.begin_episode, "endEpisode": media.end_episode,
+                              "keyword": media.keyword if targeted else None}
+        try:
+            payload = json.dumps(query, default=lambda v: v.value, ensure_ascii=False, allow_nan=False).encode()
+            plan = json.loads(run_go_helper("resource-search-plan", payload=payload, timeout=35))
+        except (AttributeError, OSError, ValueError, TypeError, subprocess.SubprocessError) as err:
+            raise ResourceFilterUnavailable("搜索条件无效或搜索服务暂不可用") from err
+        args = plan["filters"]
+        if media and not targeted:
+            media.begin_season, media.begin_episode = plan["season"], plan["episode"]
+        if media and args.get("type") == media.type.value:
+            args["type"] = media.type
+        if isinstance(filters, dict) and "type" in filters:
+            args["type"] = filters["type"]
+        for index, name in enumerate(plan["names"]):
+            if index:
+                message = f"{plan['names'][0]} 未搜索到资源,尝试通过 {name} 重新搜索 ..."
+                log.info(f"【Searcher】{message}")
+                if source == SearchType.WEB:
+                    self.progress.start(ProgressKey.Search)
+                    self.progress.update(ptype=ProgressKey.Search, text=message)
+            results = self.search_medias(key_word=name, filter_args=args, match_media=media, in_from=source)
+            if results:
+                return results
+        return []
+
     def search_one_media(self, media_info,
                          in_from: SearchType,
                          no_exists: dict,
@@ -89,76 +124,9 @@ class Searcher:
             return None, {}, 0, 0
         # 进度计数重置
         self.progress.start(ProgressKey.Search)
-        # 查找的季
-        if media_info.begin_season is None:
-            search_season = None
-        else:
-            search_season = media_info.get_season_list()
-        # 查找的集
-        search_episode = media_info.get_episode_list()
-        if search_episode and not search_season:
-            search_season = [1]
-        # 过滤条件
-        filter_args = {"season": search_season,
-                       "episode": search_episode,
-                       "year": media_info.year,
-                       "type": media_info.type,
-                       "site": sites,
-                       "seeders": True}
-        if filters:
-            filter_args.update(filters)
-        if media_info.keyword:
-            # 直接使用搜索词搜索
-            first_search_name = media_info.keyword
-            second_search_name = None
-        else:
-            # 中文名
-            if media_info.cn_name:
-                search_cn_name = media_info.cn_name
-            else:
-                search_cn_name = media_info.title
-            # 英文名
-            search_en_name = None
-            if media_info.en_name:
-                search_en_name = media_info.en_name
-            else:
-                if media_info.original_language == "en":
-                    search_en_name = media_info.original_title
-                else:
-                    # 获取英文标题
-                    en_title = self.media.get_tmdb_en_title(media_info)
-                    if en_title:
-                        search_en_name = en_title
-            # 两次搜索名称
-            second_search_name = None
-            if Config().get_config("laboratory").get("search_en_title"):
-                if search_en_name:
-                    first_search_name = search_en_name
-                    second_search_name = search_cn_name
-                else:
-                    first_search_name = search_cn_name
-            else:
-                first_search_name = search_cn_name
-                if search_en_name:
-                    second_search_name = search_en_name
-        # 开始搜索
-        log.info("【Searcher】开始搜索 %s ..." % first_search_name)
-        media_list = self.search_medias(key_word=first_search_name,
-                                        filter_args=filter_args,
-                                        match_media=media_info,
-                                        in_from=in_from)
-        # 使用名称重新搜索
-        if len(media_list) == 0 \
-                and second_search_name \
-                and second_search_name != first_search_name:
-            log.info("【Searcher】%s 未搜索到资源,尝试通过 %s 重新搜索 ..." % (first_search_name, second_search_name))
-            media_list = self.search_medias(key_word=second_search_name,
-                                            filter_args=filter_args,
-                                            match_media=media_info,
-                                            in_from=in_from)
-
-        if len(media_list) == 0:
-            log.info("【Searcher】%s 未搜索到任何资源" % second_search_name)
+        media_list = self.search_resources(media_info, in_from, sites=sites, filters=filters)
+        if not media_list:
+            log.info("【Searcher】%s 未搜索到任何资源" % media_info.title)
             return None, no_exists, 0, 0
         else:
             if in_from in self.message.get_search_types():
