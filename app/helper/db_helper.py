@@ -3,13 +3,12 @@ import time
 import json
 import subprocess
 from config import run_go_helper
-from enum import Enum
 from types import SimpleNamespace
 from sqlalchemy import cast, func, and_, case
 
 from app.db import MainDb, DbPersist
 from app.db.models import *
-from app.utils.types import MediaType, RmtMode
+from app.utils.types import MediaType
 
 
 class SearchResultsUnavailable(RuntimeError):
@@ -110,18 +109,6 @@ class DbHelper:
 
     def delete_all_search_torrents(self):
         self.replace_search_results([])
-
-    def insert_transfer_history(self, in_from: Enum, rmt_mode: RmtMode, in_path, out_path, dest, media_info,
-                                resolve=False):
-        if not media_info or not media_info.tmdb_info or not in_path:
-            raise ValueError("整理历史缺少源路径或媒体信息")
-        season_episode = media_info.get_season_episode_string() if out_path else media_info.get_season_string()
-        return _transfer_history("record", path=os.fspath(in_path), target=os.fspath(out_path) if out_path else "",
-                                 dest=os.fspath(dest) if dest else "", mode=str(rmt_mode.value),
-                                 source=str(in_from.value), type=media_info.type.value, category=media_info.category,
-                                 tmdbid=int(media_info.tmdb_id), title=media_info.title,
-                                 year=str(media_info.year) if media_info.year is not None else None,
-                                 seasonEpisode=season_episode, resolve=resolve)
 
     def get_transfer_history(self, search, page, rownum):
         return _transfer_page("history-page", TRANSFERHISTORY, search, page, rownum)

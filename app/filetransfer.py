@@ -8,13 +8,13 @@ import traceback
 from enum import Enum
 from threading import Lock
 from time import sleep
+from uuid import uuid4
 
 import log
 from app.conf import ModuleConf
 from app.helper import DbHelper, ProgressHelper
 from app.helper import ThreadHelper
 from app.media import Media, Category, Scraper
-from app.message import Message
 from app.plugins import EventManager
 from app.utils import PathUtils, SystemUtils, ExceptionUtils
 from app.utils.commons import singleton
@@ -27,7 +27,6 @@ lock = Lock()
 @singleton
 class FileTransfer:
     media = None
-    message = None
     category = None
     mediaserver = None
     scraper = None
@@ -49,7 +48,6 @@ class FileTransfer:
 
     def init_config(self):
         self.media = Media()
-        self.message = Message()
         self.category = Category()
         self.scraper = Scraper()
         self.threadhelper = ThreadHelper()
@@ -225,6 +223,50 @@ class FileTransfer:
             return retcode
         return 0
 
+    @staticmethod
+    def _transfer_notice(operation, run, **fields):
+        request = {"run": run, **fields}
+        payload = json.dumps(request, ensure_ascii=True, allow_nan=False).encode()
+        # The same run and item can recover a committed request whose reply was lost.
+        for attempt in range(2):
+            try:
+                result = json.loads(run_go_helper("classic-transfer", operation, payload=payload, timeout=None))
+                break
+            except (subprocess.SubprocessError, ValueError):
+                if attempt:
+                    raise
+        if result["deliveryDeferred"]:
+            log.warn("【Rmt】整理记录已保存，通知投递待处理")
+
+    def _organized_media_record(self, media, source, mode, path, target, dest, existing, resolve):
+        movie = media.type == MediaType.MOVIE
+        kind = "movie" if movie else "tv"
+        art_id = str((media.tmdb_id if movie else media.tvdb_id) or "")
+        if media._unavailable_artwork == (kind, art_id) or art_id == "0":
+            art_id = ""
+        season_episode = media.get_season_episode_string()
+        history = {
+            "path": os.fspath(path), "target": os.fspath(target), "dest": os.fspath(dest), "mode": str(mode.value),
+            "source": str(source.value), "type": media.type.value, "category": media.category,
+            "tmdbid": int(media.tmdb_id), "title": media.title,
+            "year": str(media.year) if media.year is not None else None, "seasonEpisode": season_episode,
+            "resolve": resolve,
+        }
+        notice = {
+            "title": media.get_title_string(), "type": media.type.value, "season": media.get_season_string(),
+            "seasonEpisode": season_episode, "vote": "" if self._simplify_library_notification else media.get_vote_string(),
+            "category": media.category or "",
+            "quality": media.get_resource_type_string(), "team": media.get_resource_team_string(),
+            "custom": media.get_customization_string() if self._simplify_library_notification else "",
+            "source": str(source.value),
+            "simple": bool(self._simplify_library_notification), "categorized": bool(self._movie_category_flag),
+            "size": media.size, "total": media.total_episodes, "existing": existing,
+            "first": media.begin_episode, "last": media.end_episode,
+            "art": {"kind": kind, "artID": art_id, "thumb": media.fanart_backdrop or "",
+                    "backdrop": media.backdrop_path or "", "poster": media.poster_path or ""},
+        }
+        return {"history": history, "media": notice}
+
     def transfer_media(self,
                        in_from: Enum,
                        in_path,
@@ -259,7 +301,15 @@ class FileTransfer:
         :return: 处理状态，错误信息
         """
 
+        notice_run = uuid4().hex
+        has_series = False
+
         def __finish_transfer(status, message):
+            if has_series:
+                try:
+                    self._transfer_notice("abandon", notice_run)
+                except (OSError, subprocess.SubprocessError, ValueError):
+                    log.error("【Rmt】提前结束整理时未能关闭剧集汇总记录")
             if status:
                 self.progress.update(ptype=ProgressKey.FileTransfer,
                                      value=100,
@@ -336,9 +386,6 @@ class FileTransfer:
         alert_messages = []
         total_count = 0
         completed_count = 0
-
-        # 电视剧可能有多集，如果在循环里发消息就太多了，要在外面发消息
-        message_medias = {}
 
         # 处理识别后的每一个文件或单个文件夹
         for file_item, media in Medias.items():
@@ -493,6 +540,9 @@ class FileTransfer:
                 media.set_tmdb_info(self.media.get_tmdb_info(mtype=media.type,
                                                              tmdbid=media.tmdb_id,
                                                              append_to_response="all"))
+                out_path = ret_dir_path if bluray_disk_dir else new_file
+                record = self._organized_media_record(media, in_from, rmt_mode, reg_path, out_path, dist_path,
+                                                      exist_filenum, episode[1] is True)
                 if bluray_disk_dir:
                     ret = self.__transfer_bluray_dir(file_item, ret_dir_path, rmt_mode)
                 else:
@@ -509,40 +559,10 @@ class FileTransfer:
                     if error_message not in alert_messages:
                         alert_messages.append(error_message)
                     continue
-                # 输出路径
-                out_path = new_file if not bluray_disk_dir else ret_dir_path
-                # 转移历史记录
-                self.dbhelper.insert_transfer_history(
-                    in_from=in_from,
-                    rmt_mode=rmt_mode,
-                    in_path=reg_path,
-                    out_path=out_path,
-                    dest=dist_path,
-                    media_info=media,
-                    resolve=episode[1] is True)
+                self._transfer_notice("item", notice_run, item=total_count, **record)
                 completed_count += 1
-                # 电影立即发送消息
-                if media.type == MediaType.MOVIE:
-                    if self._simplify_library_notification:
-                        self.message.send_simplify_transfer_movie_message(in_from,
-                                                             media,
-                                                             exist_filenum,
-                                                             self._movie_category_flag)
-                    else:
-                        self.message.send_transfer_movie_message(in_from,
-                                                                 media,
-                                                                 exist_filenum,
-                                                                 self._movie_category_flag)
-                # 否则登记汇总发消息
-                else:
-                    # 按季汇总
-                    message_key = "%s-%s" % (media.get_title_string(), media.get_season_string())
-                    if not message_medias.get(message_key):
-                        message_medias[message_key] = media
-                    # 汇总集数、大小
-                    if not message_medias[message_key].is_in_episode(media.get_episode_list()):
-                        message_medias[message_key].total_episodes += media.total_episodes
-                        message_medias[message_key].size += media.size
+                if media.type != MediaType.MOVIE:
+                    has_series = True
                 # 生成nfo及poster
                 if bluray_disk_dir and media.type == MediaType.MOVIE:
                     # 原盘文件的情况下 使用目录名称.nfo 生成
@@ -594,11 +614,12 @@ class FileTransfer:
                 alert_messages.append(error_message)
         # 循环结束
         # 统计完成情况，发送通知
-        if message_medias:
-            if self._simplify_library_notification:
-                self.message.send_simplify_transfer_tv_message(message_medias, in_from)
-            else:
-                self.message.send_transfer_tv_message(message_medias, in_from)
+        if has_series:
+            has_series = False
+            try:
+                self._transfer_notice("summary", notice_run)
+            except (OSError, subprocess.SubprocessError, ValueError):
+                return __finish_transfer(False, "整理记录已保存，剧集通知汇总未确认")
         # 总结
         log.info("【Rmt】%s 处理完成，总数：%s，失败：%s" % (in_path, total_count, failed_count))
         if alert_count > 0:
@@ -610,7 +631,10 @@ class FileTransfer:
                 "reason": reason
             })
             # 发送消息
-            self.message.send_transfer_fail_message(in_path, alert_count, reason)
+            try:
+                self._transfer_notice("failure", notice_run, path=os.fspath(in_path), count=alert_count, reason=reason)
+            except (OSError, subprocess.SubprocessError, ValueError):
+                return __finish_transfer(False, "整理失败，失败通知登记未确认：%s" % reason)
         elif success_flag and failed_count == 0 and completed_count:
             if selection.get("cleanupSkipped"):
                 log.info("【Rmt】保留源目录，未能确认可清理的范围：%s" % in_path)

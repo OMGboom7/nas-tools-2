@@ -15,14 +15,18 @@ import (
 const historyFields = "MODE,TYPE,CATEGORY,TMDBID,TITLE,YEAR,SEASON_EPISODE,SOURCE,SOURCE_PATH,SOURCE_FILENAME,DEST,DEST_PATH,DEST_FILENAME,DATE"
 const sameTransfer = "SOURCE_PATH=? AND SOURCE_FILENAME=? AND DEST_PATH=? AND DEST_FILENAME=?"
 
-type request struct {
+type RecordInput struct {
 	Path, Target, Dest, Mode, Source, Type string
 	Category, Title, Year, SeasonEpisode   *string
 	TMDBID                                 *int64
 	Resolve                                bool
-	ID, Limit, Offset                      int64
-	Days                                   int
-	Search, Season                         string
+}
+
+type request struct {
+	RecordInput
+	ID, Limit, Offset int64
+	Days              int
+	Search, Season    string
 }
 
 var errInput = errors.New("invalid transfer history request")
@@ -94,7 +98,7 @@ func resolve(ctx context.Context, tx *sql.Tx, path string) error {
 	return change(ctx, tx, n, "UPDATE TRANSFER_UNKNOWN SET STATE='Y' WHERE PATH=?", path)
 }
 
-func record(ctx context.Context, tx *sql.Tx, q request) error {
+func RecordTx(ctx context.Context, tx *sql.Tx, q RecordInput) error {
 	if q.Path == "" || q.TMDBID == nil || q.Mode == "" || q.Source == "" {
 		return errInput
 	}
@@ -258,7 +262,7 @@ func DailyCounts(ctx context.Context, r reader, days int) ([]DayCount, error) {
 func apply(ctx context.Context, tx *sql.Tx, op string, q request) (any, error) {
 	switch op {
 	case "record":
-		return true, record(ctx, tx, q)
+		return true, RecordTx(ctx, tx, q.RecordInput)
 	case "record-unknown":
 		return recordUnknown(ctx, tx, q)
 	case "resolve":

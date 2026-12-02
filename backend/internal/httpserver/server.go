@@ -74,6 +74,9 @@ func newRuntimeHandler(workerContext context.Context, cfg config.Config, transpo
 		runner.mediaSync.manualJobs.parent = workerContext
 	}
 	wait := func() {}
+	if workerContext != nil && !cfg.DisableLegacy {
+		wait = startBusinessNotificationWorker(workerContext, runner.notifications)
+	}
 	if workerContext != nil && cfg.DisableLegacy && runner.preview.tasks != nil {
 		location, err := rssWorkerLocation()
 		if err != nil {
@@ -840,6 +843,8 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	businessMessages := &businessNotifications{organizer: &organizer, service: notifications}
 	if organizationJobs != nil {
 		businessMessages.queue = organizationJobs.BusinessEvents()
+	} else if !cfg.DisableLegacy && nativeUserDatabasePath != "" {
+		businessMessages.classicConfigPath = cfg.ApplicationConfigPath
 	}
 	mediaWebhooks := &mediaWebhookAPI{connection: mediaSyncAPI{auth: nativeAuth, config: nativeConfig, guards: organizationJobs, transport: transport, pureGo: cfg.DisableLegacy}, events: businessMessages.queue}
 	if organizationJobs != nil {

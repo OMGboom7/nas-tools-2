@@ -66,7 +66,7 @@ func (f fixture) count(t *testing.T, from string, want int) {
 
 func example() request {
 	title, se, id := "影片", "S01E02", int64(19)
-	return request{Path: "/stage/folder/../film.mkv", Target: "/library/./film.mkv", Dest: "/library/", Mode: "复制", Type: "电视剧", Title: &title, TMDBID: &id, Source: "自定义下载器", SeasonEpisode: &se, Resolve: true}
+	return request{RecordInput: RecordInput{Path: "/stage/folder/../film.mkv", Target: "/library/./film.mkv", Dest: "/library/", Mode: "复制", Type: "电视剧", Title: &title, TMDBID: &id, Source: "自定义下载器", SeasonEpisode: &se, Resolve: true}}
 }
 
 func TestHistoryAndUnknownLifecycle(t *testing.T) {
@@ -104,7 +104,7 @@ func TestHistoryAndUnknownLifecycle(t *testing.T) {
 	if f.call(t, "history-id", request{ID: 7}).([]any)[0].(map[string]any)["MODE"] != "移动" {
 		t.Fatal("duplicate metadata was replaced")
 	}
-	if got := f.call(t, "media", request{TMDBID: q.TMDBID, Season: "S01"}).([]any); len(got) != 1 {
+	if got := f.call(t, "media", request{RecordInput: RecordInput{TMDBID: q.TMDBID}, Season: "S01"}).([]any); len(got) != 1 {
 		t.Fatal(got)
 	}
 	if got := f.call(t, "media", q).([]any); len(got) != 1 {

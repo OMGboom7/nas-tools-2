@@ -106,7 +106,7 @@ func Emit(ctx context.Context, tx *sql.Tx, kind, key, reference, title, body str
 }
 func emitBusiness(ctx context.Context, tx *sql.Tx, kind, key, reference, title, body string, data json.RawMessage) error {
 	switch kind {
-	case "auto_remove_torrents", "brushtask_added", "brushtask_remove", "transfer_finished", "download_start", "download_fail", "rss_added", "rss_finished", "source_file_deleted", "library_file_deleted", "mediaserver_message", "plugin_message", "site_signin", "site_message", "ptrefresh_date_message":
+	case "auto_remove_torrents", "brushtask_added", "brushtask_remove", "transfer_finished", "transfer_fail", "download_start", "download_fail", "rss_added", "rss_finished", "source_file_deleted", "library_file_deleted", "mediaserver_message", "plugin_message", "site_signin", "site_message", "ptrefresh_date_message":
 	default:
 		return ErrState
 	}
@@ -117,7 +117,9 @@ func emitBusiness(ctx context.Context, tx *sql.Tx, kind, key, reference, title, 
 		return err
 	}
 	id, now := Hash([]string{kind, key}), time.Now().UTC().Format(time.RFC3339Nano)
-	title, body = Bounded(title, 600), Bounded(body, 10000)
+	if !ClassicTransferNotice(kind, reference) {
+		title, body = Bounded(title, 600), Bounded(body, 10000)
+	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO GO_BUSINESS_EVENTS VALUES(?,?,?,?,?,?) ON CONFLICT(ID) DO NOTHING`, id, kind, reference, title, body, now)
 	if err != nil {
 		return err
@@ -143,7 +145,7 @@ func emitBusiness(ctx context.Context, tx *sql.Tx, kind, key, reference, title, 
 	// Interactive replies use their own recipient-scoped path. These events
 	// correspond to the shared system notices shown by the original client.
 	switch kind {
-	case "auto_remove_torrents", "brushtask_added", "brushtask_remove", "site_message", "ptrefresh_date_message", "site_signin", "rss_added", "rss_finished", "transfer_finished", "download_start", "download_fail", "mediaserver_message", "plugin_message":
+	case "auto_remove_torrents", "brushtask_added", "brushtask_remove", "site_message", "ptrefresh_date_message", "site_signin", "rss_added", "rss_finished", "transfer_finished", "transfer_fail", "download_start", "download_fail", "mediaserver_message", "plugin_message":
 		if err := notificationconfig.AppendSystemMessage(ctx, tx, title, body, time.Now()); err != nil {
 			return err
 		}
@@ -246,6 +248,14 @@ func (s *Store) PendingBrushNotices(ctx context.Context) ([]Delivery, error) {
 
 func (s *Store) PendingAutoRemovalNotices(ctx context.Context) ([]Delivery, error) {
 	return s.pending(ctx, " AND EVENT_ID IN (SELECT ID FROM GO_BUSINESS_EVENTS WHERE REFERENCE GLOB 'auto-remove:*' AND KIND='auto_remove_torrents')")
+}
+
+func ClassicTransferNotice(kind, reference string) bool {
+	return (kind == "transfer_finished" || kind == "transfer_fail") && strings.HasPrefix(reference, "classic-transfer:")
+}
+
+func (s *Store) PendingClassicTransfers(ctx context.Context) ([]Delivery, error) {
+	return s.pending(ctx, " AND EVENT_ID IN (SELECT ID FROM GO_BUSINESS_EVENTS WHERE KIND IN ('transfer_finished','transfer_fail') AND REFERENCE GLOB 'classic-transfer:*')")
 }
 
 func (s *Store) PendingClassicNotices(ctx context.Context) ([]Delivery, error) {

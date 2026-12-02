@@ -272,6 +272,10 @@ func deliverClassicNotices(ctx context.Context, path, dbPath string) error {
 }
 
 func deliverScopedNotices(ctx context.Context, path, dbPath string, list func(*bus.Store, context.Context) ([]bus.Delivery, error)) error {
+	return deliverScopedNoticePages(ctx, path, dbPath, list, false)
+}
+
+func deliverScopedNoticePages(ctx context.Context, path, dbPath string, list func(*bus.Store, context.Context) ([]bus.Delivery, error), all bool) error {
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=rw&_pragma=busy_timeout(5000)"}).String())
 	if err != nil {
 		return err
@@ -279,6 +283,14 @@ func deliverScopedNotices(ctx context.Context, path, dbPath string, list func(*b
 	defer db.Close()
 	call, cancel := context.WithTimeout(ctx, 50*time.Second)
 	defer cancel()
+	queue := bus.New(db)
+	if all {
+		// Idle mixed deployments should only read the queue, without creating a job lock.
+		first, err := list(queue, call)
+		if err != nil || len(first) == 0 {
+			return err
+		}
+	}
 	if organization.CopySupported {
 		locks, err := organization.OpenJobLocks(dbPath)
 		if err != nil {
@@ -290,10 +302,17 @@ func deliverScopedNotices(ctx context.Context, path, dbPath string, list func(*b
 		}
 		defer g.Close()
 	}
-	api := businessNotifications{queue: bus.New(db), service: notificationService{client: http.DefaultClient, config: config.NewStore(path)}}
-	pending, err := list(api.queue, call)
-	if err != nil {
-		return err
+	api := businessNotifications{queue: queue, service: notificationService{client: http.DefaultClient, config: config.NewStore(path)}}
+	for {
+		pending, err := list(api.queue, call)
+		if err != nil || len(pending) == 0 {
+			return err
+		}
+		if err := api.dispatch(call, pending); err != nil {
+			return err
+		}
+		if !all {
+			return nil
+		}
 	}
-	return api.dispatch(call, pending)
 }

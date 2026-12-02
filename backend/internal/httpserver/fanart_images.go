@@ -26,23 +26,27 @@ func fanartImagesCommand(ctx context.Context, path string, in io.Reader, out io.
 	if d.Decode(&request) != nil || d.Decode(new(any)) != io.EOF || input.N == 0 {
 		return scraper.ErrMetadata
 	}
-	snapshot, err := config.NewStore(path).Snapshot()
+	images, err := lookupFanartImages(ctx, config.NewStore(path), request.Kind, request.ID, transport)
 	if err != nil {
 		return err
+	}
+	return json.NewEncoder(out).Encode(images)
+}
+
+func lookupFanartImages(ctx context.Context, settings *config.Store, kind, id string, transport http.RoundTripper) (scraper.FanartImages, error) {
+	snapshot, err := settings.Snapshot()
+	if err != nil {
+		return scraper.FanartImages{}, err
 	}
 	proxies := objectValue(objectValue(snapshot["app"])["proxies"])
 	if text(proxies["https"]) != "" {
 		transport, err = siteProxyTransport(transport, proxies, "https")
 		if err != nil {
-			return err
+			return scraper.FanartImages{}, err
 		}
 		defer (&http.Client{Transport: transport}).CloseIdleConnections()
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	images, err := (scraper.Client{Transport: transport}).Fanart(ctx, request.Kind, request.ID)
-	if err != nil {
-		return err
-	}
-	return json.NewEncoder(out).Encode(images)
+	return (scraper.Client{Transport: transport}).Fanart(ctx, kind, id)
 }

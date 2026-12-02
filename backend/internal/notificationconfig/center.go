@@ -23,11 +23,14 @@ func AppendSystemMessage(ctx context.Context, tx *sql.Tx, title, content string,
 	if _, err := tx.ExecContext(ctx, centerSchema); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO GO_MESSAGE_CENTER(TITLE,CONTENT,CREATED) VALUES(?,?,?)",
-		title, content, at.Unix()); err != nil {
+	result, err := tx.ExecContext(ctx, "INSERT INTO GO_MESSAGE_CENTER(TITLE,CONTENT,CREATED) VALUES(?,?,?)", title, content, at.Unix())
+	if err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM GO_MESSAGE_CENTER WHERE ID <=
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return errors.New("system message not recorded")
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM GO_MESSAGE_CENTER WHERE ID <=
 		(SELECT ID FROM GO_MESSAGE_CENTER ORDER BY ID DESC LIMIT 1 OFFSET 50)`)
 	return err
 }

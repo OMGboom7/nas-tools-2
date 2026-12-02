@@ -17,9 +17,10 @@ import (
 )
 
 type businessNotifications struct {
-	organizer *organizationAPI
-	service   notificationService
-	queue     *bus.Store
+	classicConfigPath string
+	organizer         *organizationAPI
+	service           notificationService
+	queue             *bus.Store
 }
 
 const businessNotificationGuard = "business-notification-outbox"
@@ -80,6 +81,9 @@ func (api *businessNotifications) dismiss(w http.ResponseWriter, r *http.Request
 	writeJSON(w, 200, map[string]any{"code": 0, "success": true})
 }
 func (api *businessNotifications) tick(ctx context.Context) error {
+	if api != nil && api.classicConfigPath != "" {
+		return deliverScopedNoticePages(ctx, api.classicConfigPath, api.organizer.service.databasePath, (*bus.Store).PendingClassicTransfers, true)
+	}
 	if api == nil || api.organizer == nil || !api.organizer.pureGo || api.queue == nil {
 		return nil
 	}
@@ -96,6 +100,7 @@ func (api *businessNotifications) tick(ctx context.Context) error {
 }
 
 func (api *businessNotifications) dispatch(ctx context.Context, pending []bus.Delivery) error {
+	transferImages := map[string]string{}
 	for _, d := range pending {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -118,6 +123,32 @@ func (api *businessNotifications) dispatch(ctx context.Context, pending []bus.De
 				err = bus.ErrState
 			} else {
 				image, link = event.Notice.Image, event.Notice.Link
+			}
+		}
+		if bus.ClassicTransferNotice(e.Kind, e.Reference) && err == nil {
+			var data struct {
+				Notice transferNoticeAttachment `json:"classic_notice"`
+			}
+			if json.Unmarshal(e.Data, &data) != nil {
+				err = bus.ErrState
+			} else {
+				link = data.Notice.Link
+				image = transferImages[e.ID]
+				if image == "" {
+					image = data.Notice.image(ctx, api.service, c.Type)
+					if image != "" {
+						transferImages[e.ID] = image
+					}
+				}
+				if ctx.Err() != nil {
+					book, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+					err = api.queue.ReturnUnsent(book, d.ID)
+					cancel()
+					if err != nil {
+						return err
+					}
+					return ctx.Err()
+				}
 			}
 		}
 		if e.Kind == "mediaserver_message" {
@@ -184,7 +215,7 @@ func (api *businessNotifications) dispatch(ctx context.Context, pending []bus.De
 	return nil
 }
 func startBusinessNotificationWorker(ctx context.Context, api *businessNotifications) func() {
-	if api == nil || api.organizer == nil || !api.organizer.pureGo || api.queue == nil {
+	if api == nil || api.organizer == nil || api.classicConfigPath == "" && (!api.organizer.pureGo || api.queue == nil) {
 		return func() {}
 	}
 	done := make(chan struct{})
