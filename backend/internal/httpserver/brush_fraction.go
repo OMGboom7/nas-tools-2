@@ -192,8 +192,12 @@ func (s downloadService) submitBrushFraction(ctx context.Context, db *sql.DB, it
 	if err != nil {
 		return result, err
 	}
+	input, err := q.inputReceipt(item, identity)
+	if err != nil {
+		return result, err
+	}
 	q.Brush.FractionSource = &q.RuleSource
-	token, err := reserveBrushDownload(ctx, db, q.Brush, nil)
+	token, err := reserveBrushDownload(ctx, db, q.Brush, input)
 	if err != nil || token == "" {
 		return result, err
 	}
@@ -268,10 +272,11 @@ func (s downloadService) submitBrushFraction(ctx context.Context, db *sql.DB, it
 	if err != nil || !brushFractionRunning(st) || brushFractionProof(st) != proof {
 		return result, errBrushFraction
 	}
-	// A verified remote start is still a successful download if its final
-	// local write failed. Preserve the ordinary download history as well.
-	err = markBrushFractionReady(ctx, db, token, hash, proof)
-	return brushSubmitResult{Token: token, Task: hash, Size: plan.Size, Pending: err != nil}, nil
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	err = markBrushFractionReady(persist, db, token, hash, proof)
+	result = brushSubmitResult{Token: token, Task: hash, Size: plan.Size}
+	return completeBrushSubmission(persist, db, q.Brush, result, err), nil
 }
 
 func (s downloadService) applyBrushPriorities(ctx context.Context, item downloaderconfig.Downloader, hash string, plan brushFilePlan, snapshot func() (torrentfiles.Snapshot, error)) (string, error) {

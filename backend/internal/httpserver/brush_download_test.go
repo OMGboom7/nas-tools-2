@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/database"
+	"github.com/0xforee/nas-tools/backend/internal/downloaderconfig"
+	"github.com/0xforee/nas-tools/backend/internal/downloadhistory"
+	"github.com/0xforee/nas-tools/backend/internal/torrentmeta"
 )
 
 func TestBrushSelectionBoundariesAndEvidence(t *testing.T) {
@@ -265,5 +268,95 @@ func TestBrushAddedNoticeUsesConfirmedSelectionAndTaskSwitch(t *testing.T) {
 	JOIN GO_NOTIFICATION_DELIVERIES d ON d.EVENT_ID=e.ID WHERE e.KIND='brushtask_added' AND d.CHANNEL_ID=1`).Scan(&messages, &deliveries, &intents, &body, &data)
 	if err != nil || messages != 1 || deliveries != 1 || intents != 0 || !strings.Contains(body, "下载器名：mock client\n种子名称：Fixture\n种子大小：1.0K\n添加时间：") || !strings.Contains(data, q.noticeLink) {
 		t.Fatal(err, messages, deliveries, intents, body, data)
+	}
+}
+
+func TestBrushPartialMediaSurvivesFailedCommitAndStoppedTask(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	if err := database.PrepareApplicationDatabases(dir); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "user.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(query string, want int) {
+		t.Helper()
+		var n int
+		if err := db.QueryRowContext(ctx, query).Scan(&n); err != nil || n != want {
+			t.Fatalf("%s: got %d, want %d (%v)", query, n, want, err)
+		}
+	}
+	exec(brushReceiptSchema + brushFractionSchema)
+	exec(`INSERT INTO CONFIG_SITE(ID,INCLUDE,RSSURL) VALUES(2,'S','feed');
+	INSERT INTO SITE_BRUSH_TASK(ID,NAME,SITE,STATE,DOWNLOADER,SENDMESSAGE,DOWNLOAD_COUNT) VALUES(7,'fixture','2','Y','8','Y',0);
+	INSERT INTO DOWNLOADER(ID,NAME) VALUES(8,'fixture');`)
+	title, enclosure, mediaID, savePath := "Film", "fixture-enclosure", "42", "/mapped/film"
+	q := brushSubmitRequest{Brush: brushDownloadRequest{TaskID: 7, SiteID: 2, FeedURL: "feed", Title: title, Enclosure: enclosure,
+		Downloader: "8", Partial: true, Size: 8192}, SavePath: &savePath, Media: downloadhistory.Media{
+		"TITLE": &title, "YEAR": nil, "TYPE": nil, "TMDBID": &mediaID, "SE": nil, "VOTE": nil, "POSTER": nil,
+		"OVERVIEW": nil, "TORRENT": nil, "ENCLOSURE": &title, "SITE": nil, "DESC": nil,
+	}}
+	if _, err = q.inputReceipt(downloaderconfig.Downloader{}, torrentmeta.TransferMetadata{}); err != downloadhistory.ErrInput {
+		t.Fatalf("wrong enclosure: %v", err)
+	}
+	q.Media["ENCLOSURE"] = &enclosure
+	input, err := q.inputReceipt(downloaderconfig.Downloader{}, torrentmeta.TransferMetadata{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := reserveBrushDownload(ctx, db, q.Brush, input)
+	if err != nil || token == "" {
+		t.Fatalf("reserve: %v", err)
+	}
+	const remote = "remote-fixture"
+	if err = acceptBrushDownload(ctx, db, token, remote); err != nil {
+		t.Fatal(err)
+	}
+	oldCall, err := json.Marshal(brushDownloadRequest{Token: token, RemoteID: remote, Size: 8192})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = BrushDownloadCommand(ctx, filepath.Join(dir, "config.yaml"), "selected", bytes.NewReader(oldCall), new(bytes.Buffer)); err == nil {
+		t.Fatal("legacy caller confirmed a native partial download without selection evidence")
+	}
+	if err = recoverScheduledBrushReceipts(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	count("SELECT COUNT(*) FROM SITE_BRUSH_TORRENTS", 0)
+	exec("INSERT INTO GO_BRUSH_FRACTION(token,config_digest,proof,size) VALUES(?,'config','verified',1024)", token)
+	if err = markBrushFractionReady(ctx, db, token, remote, "verified"); err != nil {
+		t.Fatal(err)
+	}
+	exec("CREATE TRIGGER reject_media BEFORE INSERT ON DOWNLOAD_HISTORY BEGIN SELECT RAISE(ABORT,'fixture'); END")
+	result := brushSubmitResult{Token: token, Task: remote}
+	if !completeBrushSubmission(ctx, db, q.Brush, result, nil).Pending {
+		t.Fatal("failed media write acknowledged")
+	}
+	count("SELECT COUNT(*) FROM SITE_BRUSH_TORRENTS", 0)
+	count("SELECT DOWNLOAD_COUNT FROM SITE_BRUSH_TASK", 0)
+	count("SELECT COUNT(*) FROM GO_BRUSH_PARTIAL_INPUT", 1)
+	exec("DROP TRIGGER reject_media; UPDATE SITE_BRUSH_TASK SET STATE='S'")
+	for range 2 {
+		if err = recoverScheduledBrushReceipts(ctx, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count("SELECT COUNT(*) FROM DOWNLOAD_HISTORY WHERE DOWNLOAD_ID='remote-fixture' AND SAVE_PATH='/mapped/film' AND TITLE='Film' AND TMDBID='42' AND YEAR IS NULL", 1)
+	count("SELECT COUNT(*) FROM SITE_BRUSH_TORRENTS WHERE TORRENT_SIZE=1024", 1)
+	count("SELECT DOWNLOAD_COUNT FROM SITE_BRUSH_TASK", 1)
+	count("SELECT COUNT(*) FROM GO_MESSAGE_CENTER", 1)
+	count("SELECT COUNT(*) FROM GO_BRUSH_PARTIAL_INPUT", 0)
+	if completeBrushSubmission(ctx, db, q.Brush, result, nil).Pending {
+		t.Fatal("same receipt was already recovered")
 	}
 }

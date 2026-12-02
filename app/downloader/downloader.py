@@ -483,7 +483,7 @@ class Downloader:
                 download_id = brush_submission.submit(
                     content, downloader_conf, download_dir, container_path, tags, category, upload_limit,
                     download_limit, ratio_limit, seeding_time_limit,
-                    None if brush_submission.partial else download_history_media(media_info), save_dir)
+                    download_history_media(media_info), save_dir)
                 if not download_id:
                     return downloader_id, None, None, "刷流资源已预留或任务已变更"
                 ret = True
@@ -564,7 +564,7 @@ class Downloader:
                                               seeding_time_limit=seeding_time_limit)
                 # 登记下载历史，记录下载目录
                 warning = ""
-                if not recorded and (not brush or brush_submission.partial):
+                if not recorded and not brush:
                     try:
                         self.dbhelper.insert_download_history(media_info=media_info, downloader=downloader_id,
                                                               download_id=download_id, save_dir=save_dir)

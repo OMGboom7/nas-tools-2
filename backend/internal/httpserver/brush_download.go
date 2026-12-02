@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS GO_BRUSH_ADD_NOTICE(
 );
 CREATE TRIGGER IF NOT EXISTS go_brush_add_notice_finished AFTER DELETE ON GO_BRUSH_SUBMISSION
 BEGIN DELETE FROM GO_BRUSH_ADD_NOTICE WHERE token=OLD.token; END;
+CREATE TABLE IF NOT EXISTS GO_BRUSH_PARTIAL_INPUT(token TEXT PRIMARY KEY,media TEXT,save_path TEXT);
+CREATE TRIGGER IF NOT EXISTS go_brush_partial_input_finished AFTER DELETE ON GO_BRUSH_SUBMISSION
+BEGIN DELETE FROM GO_BRUSH_PARTIAL_INPUT WHERE token=OLD.token; END;
 CREATE TABLE IF NOT EXISTS GO_BRUSH_WHOLE(
  token TEXT PRIMARY KEY, config_digest TEXT NOT NULL, v1 TEXT NOT NULL, v2 TEXT NOT NULL, media TEXT, save_path TEXT
 );
@@ -79,7 +82,7 @@ func BrushDownloadCommand(ctx context.Context, path, op string, in io.Reader, ou
 		if op == "accept" {
 			err = acceptBrushDownload(ctx, db, q.Token, q.RemoteID)
 		} else {
-			err = fuzzyOne(db.ExecContext(ctx, `UPDATE GO_BRUSH_SUBMISSION SET size=?,ready=1 WHERE token=? AND partial=1 AND remote_id=? AND ready=0 AND task_id IS NOT NULL`, q.Size, q.Token, q.RemoteID))
+			err = fuzzyOne(db.ExecContext(ctx, `UPDATE GO_BRUSH_SUBMISSION SET size=?,ready=1 WHERE token=? AND partial=1 AND remote_id=? AND ready=0 AND task_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM GO_BRUSH_PARTIAL_INPUT i WHERE i.token=GO_BRUSH_SUBMISSION.token)`, q.Size, q.Token, q.RemoteID))
 		}
 		result = err == nil
 	case "finish":
@@ -88,11 +91,7 @@ func BrushDownloadCommand(ctx context.Context, path, op string, in io.Reader, ou
 		}
 		result, err = finishBrushDownload(ctx, db, q.Token)
 	case "recover":
-		if err = recoverBrushFractions(ctx, db, (config.Application{Path: path}).UserDatabasePath(), q.TaskID); err == nil {
-			if err = recoverBrushWhole(ctx, db, (config.Application{Path: path}).UserDatabasePath(), q.TaskID); err == nil {
-				result, err = recoverBrushDownloads(ctx, db, q.TaskID)
-			}
-		}
+		result, err = reconcileBrushReceipts(ctx, db, (config.Application{Path: path}).UserDatabasePath(), q.TaskID)
 	default:
 		return errors.New("unknown brush download operation")
 	}
@@ -108,7 +107,7 @@ func acceptBrushDownload(ctx context.Context, db *sql.DB, token, hash string) er
 				AND NOT EXISTS(SELECT 1 FROM GO_BRUSH_SUBMISSION other WHERE other.downloader=GO_BRUSH_SUBMISSION.downloader AND other.remote_id=?)`, hash, token, hash, hash))
 }
 
-func reserveBrushDownload(ctx context.Context, db *sql.DB, q brushDownloadRequest, whole *brushWholeReceipt) (string, error) {
+func reserveBrushDownload(ctx context.Context, db *sql.DB, q brushDownloadRequest, input *brushInputReceipt) (string, error) {
 	if q.TaskID <= 0 || q.SiteID <= 0 || q.FeedURL == "" || q.Title == "" || q.Enclosure == "" || q.Downloader == "" || q.Size < 0 {
 		return "", errBrushDetail
 	}
@@ -160,13 +159,30 @@ func reserveBrushDownload(ctx context.Context, db *sql.DB, q brushDownloadReques
 			return "", e
 		}
 	}
-	if whole != nil {
-		_, err = tx.ExecContext(ctx, "INSERT INTO GO_BRUSH_WHOLE(token,config_digest,v1,v2,media,save_path) VALUES(?,?,?,?,?,?)", token, whole.digest, whole.v1, whole.v2, whole.media, whole.path)
+	if input != nil {
+		if q.Partial {
+			_, err = tx.ExecContext(ctx, "INSERT INTO GO_BRUSH_PARTIAL_INPUT(token,media,save_path) VALUES(?,?,?)", token, input.media, input.path)
+		} else {
+			_, err = tx.ExecContext(ctx, "INSERT INTO GO_BRUSH_WHOLE(token,config_digest,v1,v2,media,save_path) VALUES(?,?,?,?,?,?)", token, input.digest, input.v1, input.v2, input.media, input.path)
+		}
 		if err != nil {
 			return "", err
 		}
 	}
 	return token, tx.Commit()
+}
+
+func completeBrushSubmission(ctx context.Context, db *sql.DB, q brushDownloadRequest, result brushSubmitResult, readyErr error) brushSubmitResult {
+	if readyErr == nil {
+		if done, err := finishBrushDownload(ctx, db, result.Token); err == nil && done {
+			return result
+		}
+	}
+	// A concurrent recovery may already have committed this exact receipt.
+	var done bool
+	err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SITE_BRUSH_TORRENTS WHERE TASK_ID=? AND ENCLOSURE=? AND DOWNLOADER=? AND DOWNLOAD_ID=?)", q.TaskID, q.Enclosure, q.Downloader, result.Task).Scan(&done)
+	result.Pending = err != nil || !done
+	return result
 }
 
 func finishBrushDownload(ctx context.Context, db *sql.DB, token string) (bool, error) {
@@ -218,13 +234,22 @@ func finishBrushDownload(ctx context.Context, db *sql.DB, token string) (bool, e
 			return false, errors.New("conflicting brush download history")
 		}
 	}
-	if err = recordWholeBrushMedia(ctx, tx, token, q.Downloader, q.RemoteID); err != nil {
+	if err = recordBrushMedia(ctx, tx, token, q.Downloader, q.RemoteID); err != nil {
 		return false, err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM GO_BRUSH_SUBMISSION WHERE token=?`, token); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
+}
+
+func reconcileBrushReceipts(ctx context.Context, db *sql.DB, dbPath string, taskID int64) (int, error) {
+	// Independent receipts should still be committed if another client's
+	// evidence is temporarily unreadable.
+	fractionErr := recoverBrushFractions(ctx, db, dbPath, taskID)
+	wholeErr := recoverBrushWhole(ctx, db, dbPath, taskID)
+	count, finishErr := recoverBrushDownloads(ctx, db, taskID)
+	return count, errors.Join(fractionErr, wholeErr, finishErr)
 }
 
 func recoverBrushDownloads(ctx context.Context, db *sql.DB, taskID int64) (int, error) {

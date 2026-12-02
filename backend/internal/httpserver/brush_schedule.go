@@ -47,6 +47,9 @@ func startBrushSchedule(ctx context.Context, path string, dispatch bool) func() 
 			defer d.Stop()
 			deliver = d.C
 		}
+		if err := recoverScheduledBrushReceipts(ctx, dbPath); err != nil && ctx.Err() == nil {
+			slog.Warn("刷流下载回执将在下次调度核对")
+		}
 		for {
 			var err error
 			select {
@@ -55,7 +58,8 @@ func startBrushSchedule(ctx context.Context, path string, dispatch bool) func() 
 			case <-deliver:
 				err = deliverScopedNotices(ctx, path, dbPath, (*bus.Store).PendingBrushNotices)
 			case <-timer.C:
-				err = brushScheduleTick(ctx, path, dbPath)
+				receiptErr := recoverScheduledBrushReceipts(ctx, dbPath)
+				err = errors.Join(receiptErr, brushScheduleTick(ctx, path, dbPath))
 			}
 			if err != nil && ctx.Err() == nil && !errors.Is(err, organization.ErrBusy) {
 				slog.Warn("刷流维护未完成，将在下次调度核对")
@@ -63,6 +67,29 @@ func startBrushSchedule(ctx context.Context, path string, dispatch bool) func() 
 		}
 	}()
 	return func() { <-done }
+}
+
+func recoverScheduledBrushReceipts(ctx context.Context, dbPath string) error {
+	db, err := (subscriptionService{databasePath: dbPath}).openNativeSubscriptionWriteDatabase()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var exists bool
+	err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='GO_BRUSH_SUBMISSION')").Scan(&exists)
+	if err != nil || !exists {
+		return err
+	}
+	var pending bool
+	err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM GO_BRUSH_SUBMISSION WHERE task_id IS NOT NULL)").Scan(&pending)
+	if err != nil || !pending {
+		return err
+	}
+	if _, err = db.ExecContext(ctx, brushReceiptSchema); err != nil {
+		return err
+	}
+	_, err = reconcileBrushReceipts(ctx, db, dbPath, 0)
+	return err
 }
 
 // A Y task with a valid RSS interval or cron started the old maintenance timer.

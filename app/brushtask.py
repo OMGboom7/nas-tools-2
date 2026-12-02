@@ -27,17 +27,10 @@ class _BrushSubmission:
         self.request = dict(taskID=task["id"], siteID=int(task["site_id"]), downloader=str(task["downloader"]),
                             ruleSource=task["rss_rule_source"], feedURL=task["rss_url"], title=title,
                             enclosure=enclosure, size=size, deadline=deadline or "", partial=partial)
-        self.token = None
         self.partial = partial
         self.fraction_rule = task.get("fraction_rule")
         self.fraction_source = task.get("fraction_rule_source")
         self.pending = False
-
-    def finish(self):
-        if self.pending:
-            raise subprocess.SubprocessError("刷流任务已启动，等待恢复记账")
-        if self.partial:
-            _brush_download("finish", token=self.token)
 
     def submit(self, content, config, directory, local_dir, tags, category, upload, download, ratio, minutes, media, save_path):
         request = dict(brush=self.request, rule=self.fraction_rule or {}, ruleSource=self.fraction_source,
@@ -45,14 +38,12 @@ class _BrushSubmission:
                        directory=directory or "", localDir=local_dir or "", category=category or "", tags=tags,
                        uploadLimitKB=int(upload or 0), downloadLimitKB=int(download or 0),
                        ratioLimit=round(float(ratio or 0), 2), seedingTimeLimit=int(minutes or 0))
-        if not self.partial:
-            request.update(media=media, savePath=save_path)
+        request.update(media=media, savePath=save_path)
         if isinstance(content, str):
             request["magnet"] = content
         else:
             request["torrent"] = base64.b64encode(content).decode("ascii")
         reply = json.loads(run_go_helper("brush-fraction" if self.partial else "brush-whole", payload=json.dumps(request).encode(), timeout=90))
-        self.token = reply["Token"]
         self.pending = reply["Pending"]
         return reply["Task"]
 
@@ -82,10 +73,6 @@ class BrushTask(object):
         # 移除现有任务
         self.stop_service()
         # 读取刷流任务列表
-        try:
-            _brush_download("recover")
-        except (OSError, ValueError, subprocess.SubprocessError):
-            log.warn("【Brush】部分已确认下载的刷流记录仍待恢复")
         self.load_brushtasks()
         # 清理缓存
         self._torrents_cache = set()
@@ -403,11 +390,8 @@ class BrushTask(object):
                      f"种子链接：{enclosure}")
             return False
         log.info("【Brush】成功添加下载：id: %s, title: %s" % (download_id, title))
-        try:
-            submission.finish()
-        except (OSError, ValueError, subprocess.SubprocessError):
-            log.warn("【Brush】下载器已接收，刷流历史和次数将在下轮扫描恢复")
-            raise
+        if submission.pending:
+            raise subprocess.SubprocessError("刷流任务已启动，等待恢复记账")
         return True
 
     def __is_fraction_rule_set(self, fraction_rule):

@@ -17,7 +17,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/torrentmeta"
 )
 
-type brushWholeReceipt struct {
+type brushInputReceipt struct {
 	digest, v1, v2 string
 	media, path    *string
 }
@@ -69,6 +69,25 @@ func (s downloadService) addBrushDownload(ctx context.Context, item downloaderco
 	return s.nativeAddConfiguredDownload(ctx, item, q.Magnet, q.Torrent, opts)
 }
 
+// Keep the media and mapped path supplied at submission time. Recovery can
+// then record the same metadata after the original caller has exited.
+func (q brushSubmitRequest) inputReceipt(item downloaderconfig.Downloader, identity torrentmeta.TransferMetadata) (*brushInputReceipt, error) {
+	r := &brushInputReceipt{digest: bus.Hash(item), v1: identity.V1Hash, v2: identity.V2Hash, path: q.SavePath}
+	if q.Media == nil {
+		return r, nil
+	}
+	if !q.Media.Valid() || q.Media["ENCLOSURE"] == nil || *q.Media["ENCLOSURE"] != q.Brush.Enclosure {
+		return nil, downloadhistory.ErrInput
+	}
+	raw, err := json.Marshal(q.Media)
+	if err != nil {
+		return nil, err
+	}
+	media := string(raw)
+	r.media = &media
+	return r, nil
+}
+
 func (s downloadService) submitBrushWhole(ctx context.Context, db *sql.DB, item downloaderconfig.Downloader, q brushSubmitRequest) (brushSubmitResult, error) {
 	var result brushSubmitResult
 	if q.Brush.Partial || q.Rule != (brushFractionRule{}) {
@@ -90,23 +109,15 @@ func (s downloadService) submitBrushWhole(ctx context.Context, db *sql.DB, item 
 	if err != nil {
 		return result, err
 	}
-	proof := brushWholeReceipt{digest: bus.Hash(item), v1: identity.V1Hash, v2: identity.V2Hash, path: q.SavePath}
-	if q.Media != nil {
-		if !q.Media.Valid() || q.Media["ENCLOSURE"] == nil || *q.Media["ENCLOSURE"] != q.Brush.Enclosure {
-			return result, downloadhistory.ErrInput
-		}
-		raw, err := json.Marshal(q.Media)
-		if err != nil {
-			return result, err
-		}
-		media := string(raw)
-		proof.media = &media
+	proof, err := q.inputReceipt(item, identity)
+	if err != nil {
+		return result, err
 	}
 	if _, err = db.ExecContext(ctx, brushReceiptSchema); err != nil {
 		return result, err
 	}
 	q.Brush.FractionSource = &q.RuleSource
-	token, err := reserveBrushDownload(ctx, db, q.Brush, &proof)
+	token, err := reserveBrushDownload(ctx, db, q.Brush, proof)
 	if err != nil || token == "" {
 		return result, err
 	}
@@ -117,22 +128,15 @@ func (s downloadService) submitBrushWhole(ctx context.Context, db *sql.DB, item 
 	result = brushSubmitResult{Token: token, Task: hash, Size: q.Brush.Size}
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := acceptBrushDownload(persist, db, token, hash); err == nil {
-		if finished, err := finishBrushDownload(persist, db, token); err == nil && finished {
-			return result, nil
-		}
-	}
-	// A concurrent recovery may already have committed this exact task.
-	var done bool
-	err = db.QueryRowContext(persist, "SELECT EXISTS(SELECT 1 FROM SITE_BRUSH_TORRENTS WHERE TASK_ID=? AND ENCLOSURE=? AND DOWNLOADER=? AND DOWNLOAD_ID=?)", q.Brush.TaskID, q.Brush.Enclosure, q.Brush.Downloader, hash).Scan(&done)
-	result.Pending = err != nil || !done
-	return result, nil
+	err = acceptBrushDownload(persist, db, token, hash)
+	return completeBrushSubmission(persist, db, q.Brush, result, err), nil
 }
 
-func recordWholeBrushMedia(ctx context.Context, tx *sql.Tx, token, downloader, hash string) error {
+func recordBrushMedia(ctx context.Context, tx *sql.Tx, token, downloader, hash string) error {
 	var raw string
 	var path *string
-	err := tx.QueryRowContext(ctx, "SELECT media,save_path FROM GO_BRUSH_WHOLE WHERE token=? AND media IS NOT NULL", token).Scan(&raw, &path)
+	err := tx.QueryRowContext(ctx, `SELECT media,save_path FROM GO_BRUSH_WHOLE WHERE token=? AND media IS NOT NULL
+ UNION ALL SELECT media,save_path FROM GO_BRUSH_PARTIAL_INPUT WHERE token=? AND media IS NOT NULL`, token, token).Scan(&raw, &path)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
