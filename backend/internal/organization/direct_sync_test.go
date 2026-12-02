@@ -185,7 +185,7 @@ func TestClassicDirectSyncConcurrentAndUncertainRemote(t *testing.T) {
 	t.Setenv("CALL_LOG", logpath)
 	t.Setenv("EXIT_CODE", "0")
 	t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if err := os.WriteFile(filepath.Join(root, "mc"), []byte("#!/bin/sh\nprintf '%s\\n' \"$5\" >> \"$CALL_LOG\"\nsleep 0.2\nexit \"$EXIT_CODE\"\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "mc"), []byte("#!/bin/sh\nprintf '%s\\n' \"$3\" >> \"$CALL_LOG\"\nsleep 0.2\nexit \"$EXIT_CODE\"\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

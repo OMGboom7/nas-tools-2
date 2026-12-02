@@ -161,22 +161,22 @@ func TestRemoteFileArgumentsAndExitCode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	src := filepath.Join(dir, "name; movie.mkv")
+	if err := os.WriteFile(src, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ mode, cmd, op, remote string }{
 		{"rclonecopy", "rclone", "copyto", "NASTOOL:/bucket/films/a & b"},
 		{"rclone", "rclone", "moveto", "NASTOOL:/bucket/films/a & b"},
 		{"miniocopy", "mc", "cp", "NASTOOL/bucket/films/a & b"},
 		{"minio", "mc", "mv", "NASTOOL/bucket/films/a & b"},
 	} {
-		src := filepath.Join(dir, "name; movie.mkv")
 		q := request{tc.mode, src, `/bucket\films/a & b`}
 		if err := Transfer(t.Context(), q.Mode, q.Source, q.Target); err != nil {
 			t.Fatal(err)
 		}
 		b, err := os.ReadFile(record)
 		want := []string{filepath.Join(dir, tc.cmd), tc.op}
-		if tc.cmd == "mc" {
-			want = append(want, "--recursive")
-		}
 		want = append(want, src, tc.remote, "")
 		if err != nil || string(b) != strings.Join(want, "\n") {
 			t.Fatal(string(b), err)
@@ -184,7 +184,8 @@ func TestRemoteFileArgumentsAndExitCode(t *testing.T) {
 	}
 	t.Setenv("FIXTURE_EXIT", "17")
 	var out bytes.Buffer
-	if err := Command(t.Context(), strings.NewReader(`{"mode":"minio","source":"film","target":"to"}`), &out); err != nil {
+	raw, _ := json.Marshal(request{Mode: "minio", Source: src, Target: "to"})
+	if err := Command(t.Context(), bytes.NewReader(raw), &out); err != nil {
 		t.Fatal(err)
 	}
 	var reply struct {

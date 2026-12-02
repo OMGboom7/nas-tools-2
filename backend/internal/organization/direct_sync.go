@@ -201,7 +201,7 @@ func (s *directSync) file(ctx context.Context, r SyncRecord, path string) error 
 	}
 	key := Digest([]string{driver, recoveryPathKey(filepath.ToSlash(physicalTarget))})
 	sourceLock := Digest([]string{"", recoveryPathKey(filepath.ToSlash(physicalSource))})
-	release, err := s.lockPaths(ctx, sourceLock[:2], key[:2])
+	release, err := s.locks.lockPaths(ctx, sourceLock[:2], key[:2])
 	if err != nil {
 		return err
 	}
@@ -324,7 +324,7 @@ func (s *directSync) remainingReceipt(ctx context.Context, r SyncRecord) error {
 		if len(key) != 64 {
 			return ErrState
 		}
-		release, err := s.lockPaths(ctx, key[:2], key[:2])
+		release, err := s.locks.lockPaths(ctx, key[:2], key[:2])
 		if err != nil {
 			return err
 		}
@@ -357,7 +357,7 @@ func directReceiptWritten(result sql.Result, err error) error {
 
 // Acquire source and target buckets in the same order across all processes.
 // A fixed namespace bounds the number of lock files on large media libraries.
-func (s *directSync) lockPaths(ctx context.Context, source, target string) (func(), error) {
+func (s *JobLocks) lockPaths(ctx context.Context, source, target string) (func(), error) {
 	keys := []string{source, target}
 	slices.Sort(keys)
 	var held []func()
@@ -368,7 +368,7 @@ func (s *directSync) lockPaths(ctx context.Context, source, target string) (func
 	}
 	for _, key := range slices.Compact(keys) {
 		for {
-			close, err := s.locks.directGuard(ctx, "direct-sync-"+key)
+			close, err := s.directGuard(ctx, "direct-sync-"+key)
 			if err == nil {
 				held = append(held, close)
 				break

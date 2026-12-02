@@ -54,7 +54,13 @@ func (s *JobLocks) AcquireJob(ctx context.Context, id string) (*JobGuard, error)
 	}
 	parentIdentity := statIdentity(stat)
 	name := Digest(id) + ".lock"
-	lockFD, err := unix.Openat(fd, name, unix.O_RDWR|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0600)
+	// Exactly one opener creates the persistent lock entry. A competing
+	// opener uses the existing inode without requesting creation again.
+	flags := unix.O_RDWR | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC
+	lockFD, err := unix.Openat(fd, name, flags|unix.O_CREAT|unix.O_EXCL, 0600)
+	if errors.Is(err, unix.EEXIST) {
+		lockFD, err = unix.Openat(fd, name, flags, 0)
+	}
 	if err != nil {
 		return nil, ErrPath
 	}

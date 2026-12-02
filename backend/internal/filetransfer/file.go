@@ -30,8 +30,13 @@ func Command(ctx context.Context, in io.Reader, out io.Writer) error {
 	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || r.N == 0 {
 		return errors.New("invalid file transfer request")
 	}
+	return WriteResult(out, Transfer(ctx, q.Mode, q.Source, q.Target))
+}
+
+// WriteResult preserves the external transfer client exit code for classic callers.
+func WriteResult(out io.Writer, err error) error {
 	code, message := 0, ""
-	if err := Transfer(ctx, q.Mode, q.Source, q.Target); err != nil {
+	if err != nil {
 		code, message = -1, err.Error()
 		var exited *exec.ExitError
 		if errors.As(err, &exited) {
@@ -70,7 +75,16 @@ func Transfer(ctx context.Context, mode, source, target string) error {
 			op = "mv"
 		}
 		key := strings.TrimPrefix(strings.ReplaceAll(target, `\`, "/"), "/")
-		return remoteCommand(ctx, "mc", op, "--recursive", src, "NASTOOL/"+key).Run()
+		info, err := os.Stat(src)
+		if err != nil {
+			return err
+		}
+		args := []string{op}
+		if info.IsDir() {
+			args = append(args, "--recursive")
+		}
+		args = append(args, src, "NASTOOL/"+key)
+		return remoteCommand(ctx, "mc", args...).Run()
 	}
 	dst, err := filepath.Abs(target)
 	if err != nil {

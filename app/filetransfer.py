@@ -15,13 +15,12 @@ from app.conf import ModuleConf
 from app.helper import DbHelper, ProgressHelper
 from app.helper import ThreadHelper
 from app.media import Media, Category, Scraper
-from app.media.meta import MetaInfo
 from app.message import Message
 from app.plugins import EventManager
 from app.utils import PathUtils, StringUtils, SystemUtils, ExceptionUtils, NumberUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType, SyncType, RmtMode, EventType, ProgressKey, MovieTypes
-from config import RMT_AUDIO_TRACK_EXT, RMT_SUBEXT, RMT_MEDIAEXT, RMT_FAVTYPE, DEFAULT_MOVIE_FORMAT, \
+from config import RMT_MEDIAEXT, RMT_FAVTYPE, DEFAULT_MOVIE_FORMAT, \
     DEFAULT_TV_FORMAT, Config, run_go_helper
 
 lock = Lock()
@@ -147,160 +146,19 @@ class FileTransfer:
             log.error("【Rmt】%s" % retmsg)
         return retcode
 
-    def __transfer_other_files(self, org_name, new_name, rmt_mode, over_flag):
-        """
-        根据文件名转移其他相关文件
-        :param org_name: 原文件名
-        :param new_name: 新文件名
-        :param rmt_mode: RmtMode转移方式
-        :param over_flag: 是否覆盖，为True时会先删除再转移
-        """
-        retcode = self.__transfer_subtitles(org_name, new_name, rmt_mode)
-        if retcode != 0:
-            return retcode
-        retcode = self.__transfer_audio_track_files(org_name, new_name, rmt_mode, over_flag)
-        if retcode != 0:
-            return retcode
-        return 0
-
-    def __transfer_subtitles(self, org_name, new_name, rmt_mode):
-        """
-        根据文件名转移对应字幕文件
-        :param org_name: 原文件名
-        :param new_name: 新文件名
-        :param rmt_mode: RmtMode转移方式
-        """
-        # 字幕正则式
-        _zhcn_sub_re = r"([.\[(](((zh[-_])?(cn|ch[si]|sg|sc|SC|jpsc|JPSC|chs&jpn|CHS|Chs&Jap|CHS&JAP))|zho?" \
-                       r"|chinese|(cn|ch[si]|sg|zho?|eng)[-_&](cn|ch[si]|sg|zho?|eng)" \
-                       r"|简[体中]?)[.\])])" \
-                       r"|([\u4e00-\u9fa5]{0,3}[中双][\u4e00-\u9fa5]{0,2}[字文语][\u4e00-\u9fa5]{0,3})" \
-                       r"|简体|简中" \
-                       r"|[Gg][Bb]" \
-                       r"|(?<![a-z0-9])gb(?![a-z0-9])"
-        _zhtw_sub_re = r"([.\[(](((zh[-_])?(hk|tw|cht|tc|TC|jptc|JPTC|cht&jpn|CHT|Cht&Jap|CHT&JAP))" \
-                       r"|繁[体中]?)[.\])])" \
-                       r"|[bB][iI][gG]5" \
-                       r"|繁体中[文字]|中[文字]繁体|繁体" \
-                       r"|(?<![a-z0-9])big5(?![a-z0-9])"
-        _eng_sub_re = r"[.\[(]eng[.\])]"
-
-        # 比对文件名并转移字幕
-        dir_name = os.path.dirname(org_name)
-        file_name = os.path.basename(org_name)
-        file_list = PathUtils.get_dir_level1_files(dir_name, RMT_SUBEXT)
-        if len(file_list) == 0:
-            log.debug("【Rmt】%s 目录下没有找到字幕文件..." % dir_name)
-        else:
-            log.debug("【Rmt】字幕文件清单：" + str(file_list))
-            metainfo = MetaInfo(title=file_name, filePath=org_name)
-            for file_item in file_list:
-                sub_file_name = re.sub(_zhtw_sub_re,
-                                       ".",
-                                       re.sub(_zhcn_sub_re,
-                                              ".",
-                                              os.path.basename(file_item),
-                                              flags=re.I),
-                                       flags=re.I)
-                sub_file_name = re.sub(_eng_sub_re, ".", sub_file_name, flags=re.I)
-                sub_metainfo = MetaInfo(title=os.path.basename(file_item), filePath=file_item)
-                if (os.path.splitext(file_name)[0] == os.path.splitext(sub_file_name)[0]) or \
-                        (sub_metainfo.cn_name and sub_metainfo.cn_name == metainfo.cn_name) \
-                        or (sub_metainfo.en_name and sub_metainfo.en_name == metainfo.en_name):
-                    if metainfo.get_season_string() \
-                            and metainfo.get_season_string() != sub_metainfo.get_season_string():
-                        continue
-                    if metainfo.get_episode_string() \
-                            and metainfo.get_episode_string() != sub_metainfo.get_episode_string():
-                        continue
-                    new_file_type = ""
-                    # 兼容jellyfin字幕识别(多重识别), emby则会识别最后一个后缀
-                    if re.search(_zhcn_sub_re, file_item, re.I):
-                        new_file_type = ".chs"
-                    elif re.search(_zhtw_sub_re, file_item,
-                                   re.I):
-                        new_file_type = ".cht"
-                    elif re.search(_eng_sub_re, file_item, re.I):
-                        new_file_type = ".eng"
-                    # 通过对比字幕文件大小  尽量转移所有存在的字幕
-                    file_ext = os.path.splitext(file_item)[-1]
-                    new_sub_tag_dict = {
-                        ".eng": ".英文",
-                        ".chs": ".简体中文",
-                        ".cht": ".繁体中文"
-                    }
-                    new_sub_tag_list = [
-                        new_file_type if t == 0 else "%s%s(%s)" % (new_file_type,
-                                                                   new_sub_tag_dict.get(
-                                                                       new_file_type, ""
-                                                                   ),
-                                                                   t) for t in range(6)
-                    ]
-                    for new_sub_tag in new_sub_tag_list:
-                        new_file = os.path.splitext(new_name)[0] + new_sub_tag + file_ext
-                        # 如果字幕文件不存在, 直接转移字幕, 并跳出循环
-                        try:
-                            if not os.path.exists(new_file):
-                                log.debug("【Rmt】正在处理字幕：%s" % os.path.basename(file_item))
-                                retcode = self.__transfer_command(file_item=file_item,
-                                                                  target_file=new_file,
-                                                                  rmt_mode=rmt_mode)
-                                if retcode == 0:
-                                    log.info("【Rmt】字幕 %s %s完成" % (os.path.basename(file_item), rmt_mode.value))
-                                    break
-                                else:
-                                    log.error(
-                                        "【Rmt】字幕 %s %s失败，错误码 %s" % (file_name, rmt_mode.value, str(retcode)))
-                                    return retcode
-                            # 如果字幕文件的大小与已存在文件相同, 说明已经转移过了, 则跳出循环
-                            elif os.path.getsize(new_file) == os.path.getsize(file_item):
-                                log.info("【Rmt】字幕 %s 已存在" % new_file)
-                                break
-                            # 否则 循环继续 > 通过new_sub_tag_list 获取新的tag附加到字幕文件名, 继续检查是否能转移
-                        except OSError as reason:
-                            log.info("【Rmt】字幕 %s 出错了,原因: %s" % (new_file, str(reason)))
-        return 0
-
-    def __transfer_audio_track_files(self, org_name, new_name, rmt_mode, over_flag):
-        """
-        根据文件名转移对应音轨文件
-        :param org_name: 原文件名
-        :param new_name: 新文件名
-        :param rmt_mode: RmtMode转移方式
-        :param over_flag: 是否覆盖，为True时会先删除再转移
-        """
-        dir_name = os.path.dirname(org_name)
-        file_name = os.path.basename(org_name)
-        # 去除扩展名后的文件名
-        file_pre_name = os.path.splitext(file_name)[0]
-        file_list = PathUtils.get_dir_level1_files(dir_name, RMT_AUDIO_TRACK_EXT)
-        pending_file_list = [file for file in file_list if file_pre_name == os.path.splitext(os.path.basename(file))[0]]
-        if len(pending_file_list) == 0:
-            log.debug("【Rmt】%s 目录下没有找到匹配的音轨文件..." % dir_name)
-        else:
-            log.debug("【Rmt】音轨文件清单：" + str(pending_file_list))
-            for track_file in pending_file_list:
-                track_ext = os.path.splitext(track_file)[1].lower()
-                new_track_file = os.path.splitext(new_name)[0] + track_ext
-                if os.path.exists(new_track_file):
-                    if not over_flag:
-                        log.warn("【Rmt】音轨文件已存在：%s" % new_track_file)
-                        continue
-                    else:
-                        log.info("【Rmt】正在删除已存在的音轨文件：%s" % new_track_file)
-                        os.remove(new_track_file)
-                try:
-                    log.info("【Rmt】正在转移音轨文件：%s 到 %s" % (track_file, new_track_file))
-                    retcode = self.__transfer_command(file_item=track_file,
-                                                      target_file=new_track_file,
-                                                      rmt_mode=rmt_mode)
-                    if retcode == 0:
-                        log.info("【Rmt】音轨文件 %s %s完成" % (file_name, rmt_mode.value))
-                    else:
-                        log.error("【Rmt】音轨文件 %s %s失败，错误码 %s" % (file_name, rmt_mode.value, str(retcode)))
-                except OSError as reason:
-                    log.error("【Rmt】音轨文件 %s %s失败：%s" % (file_name, rmt_mode.value, str(reason)))
-        return 0
+    @staticmethod
+    def __transfer_other_files(org_name, new_name, rmt_mode, over_flag):
+        request = {"source": os.fspath(org_name), "target": os.fspath(new_name),
+                   "mode": rmt_mode.name.lower(), "overwrite": over_flag}
+        try:
+            result = json.loads(run_go_helper("transfer-companions", payload=json.dumps(request).encode(),
+                                              timeout=None))
+        except (OSError, ValueError, subprocess.SubprocessError) as err:
+            log.error("【Rmt】附件转移失败：%s" % err)
+            return -1
+        if result["code"]:
+            log.error("【Rmt】附件转移失败：%s" % result["message"])
+        return result["code"]
 
     def __transfer_bluray_dir(self, file_path, new_path, rmt_mode):
         """
@@ -426,6 +284,9 @@ class FileTransfer:
         if not over_flag and os.path.exists(new_file):
             log.warn("【Rmt】文件已存在：%s" % new_file)
             return 0
+        retcode = self.__transfer_other_files(file_item, new_file, rmt_mode, over_flag)
+        if retcode != 0:
+            return retcode
         if over_flag and old_file and os.path.isfile(old_file):
             log.info("【Rmt】正在删除已存在的文件：%s" % old_file)
             os.remove(old_file)
@@ -439,11 +300,7 @@ class FileTransfer:
         else:
             log.error("【Rmt】文件 %s %s失败，错误码 %s" % (file_name, rmt_mode.value, str(retcode)))
             return retcode
-        # 处理其他相关文件
-        return self.__transfer_other_files(org_name=file_item,
-                                           new_name=new_file,
-                                           rmt_mode=rmt_mode,
-                                           over_flag=over_flag)
+        return 0
 
     def transfer_media(self,
                        in_from: Enum,

@@ -5,7 +5,11 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 type Metadata struct {
@@ -113,4 +117,21 @@ func ParseWithOptionsAndPart(ctx context.Context, title, subtitle string, option
 		metadata.Source = "BluRay"
 	}
 	return metadata, nil
+}
+
+// TitleNames splits a parsed bilingual release name for classic title comparisons.
+func TitleNames(title string) (string, string) {
+	var cn, en []string
+	lastChinese := false
+	for _, token := range strings.Fields(title) {
+		if strings.IndexFunc(token, unicode.IsLetter) >= 0 {
+			lastChinese = strings.IndexFunc(token, func(ch rune) bool { return unicode.Is(unicode.Han, ch) }) >= 0
+		}
+		if lastChinese {
+			cn = append(cn, token)
+		} else {
+			en = append(en, token)
+		}
+	}
+	return strings.Join(cn, " "), cases.Title(language.Und).String(strings.Join(en, " "))
 }

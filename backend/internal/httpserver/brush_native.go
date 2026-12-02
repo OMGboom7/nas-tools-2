@@ -12,14 +12,11 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/0xforee/nas-tools/backend/internal/bus"
 	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 	"github.com/0xforee/nas-tools/backend/internal/wordconfig"
-	"golang.org/x/text/cases"
-	"golang.org/x/text/language"
 )
 
 type nativeBrushRunner struct {
@@ -68,24 +65,13 @@ func classicLocalTitle(title string, processed wordconfig.ProcessResult, meta me
 			seasons = []int{1}
 		}
 	}
-	var cn, en []string
-	lastChinese := false
-	for _, token := range strings.Fields(meta.Title) {
-		if strings.IndexFunc(token, unicode.IsLetter) >= 0 {
-			lastChinese = strings.IndexFunc(token, func(ch rune) bool { return unicode.Is(unicode.Han, ch) }) >= 0
-		}
-		if lastChinese {
-			cn = append(cn, token)
-		} else {
-			en = append(en, token)
-		}
-	}
+	cn, en := mediameta.TitleNames(meta.Title)
 	info := map[string]any{
 		"id": nil, "orgid": nil, "tmdb_id": nil, "imdb_id": nil, "title": nil, "year": brushOptionalText(meta.Year),
 		"type": label, "media_type": label, "vote": 0, "image": nil, "overview": "", "link": "",
 		"season": seasons, "episode": brushEpisodeList(ep.Episode, ep.EndEpisode), "backdrop": "../static/img/tmdb.webp", "poster": "",
 		"org_string": title, "rev_string": processed.Title, "subtitle": nil,
-		"cn_name": brushOptionalText(strings.Join(cn, " ")), "en_name": brushOptionalText(cases.Title(language.Und).String(strings.Join(en, " "))),
+		"cn_name": brushOptionalText(cn), "en_name": brushOptionalText(en),
 		"total_seasons": seasonCount, "total_episodes": ep.Count, "part": brushOptionalText(meta.Part),
 		"resource_type": brushOptionalText(meta.Source), "resource_effect": brushOptionalText(meta.Effect), "resource_pix": brushOptionalText(meta.Resolution),
 		"resource_team": brushOptionalText(meta.Team), "customization": brushOptionalText(meta.Customization), "video_encode": brushOptionalText(meta.VideoCodec), "audio_encode": brushOptionalText(meta.AudioCodec),
