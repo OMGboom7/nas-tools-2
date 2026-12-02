@@ -708,15 +708,6 @@ class RssChecker(object):
         log.error(f"【RssChecker】{media.get_title_string()} 添加下载失败：{message}")
         return False
 
-    def get_userrss_mediainfos(self):
-        taskinfos = self.dbhelper.get_userrss_tasks()
-        mediainfos_all = []
-        for taskinfo in taskinfos:
-            mediainfos = json.loads(taskinfo.MEDIAINFOS) if taskinfo.MEDIAINFOS else []
-            if mediainfos:
-                mediainfos_all += mediainfos
-        return mediainfos_all
-
     def stop_service(self):
         """
         停止服务

@@ -12,6 +12,7 @@ import { SearchPage } from "./pages/SearchPage";
 import { SitesPage } from "./pages/SitesPage";
 import { ServicesPage } from "./pages/ServicesPage";
 import { SubscriptionsPage } from "./pages/SubscriptionsPage";
+import { SubscriptionCalendar } from "./components/SubscriptionCalendar";
 import { RemovalTasks } from "./components/RemovalTasks";
 import { RecognitionCachePanel } from "./components/RecognitionCachePanel";
 import { SiteStatisticsPanel } from "./components/SiteStatisticsPanel";
@@ -84,6 +85,12 @@ export function App() {
   if (path === "/discover" && session.user.userpris.includes("探索")) {
     return <DiscoveryPage session={session} currentPath="/discover" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
+  }
+  if (path === "/rss_calendar" && session.user.userpris.includes("订阅管理")) {
+    return <WorkspaceLayout user={session.user} currentPath="/subscriptions" section="订阅管理" page="订阅日历"
+      onNavigate={handleNavigate} onLogout={handleLogout}>
+      <SubscriptionCalendar key={session.token} token={session.token} onNavigate={handleNavigate} onSessionExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
   }
   if (path === "/subscriptions" && session.user.userpris.includes("订阅管理")) {
     return <SubscriptionsPage session={session} currentPath="/subscriptions" onNavigate={handleNavigate}

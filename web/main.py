@@ -24,7 +24,6 @@ from flask_compress import Compress
 from flask_cors import CORS
 from flask_login import LoginManager, login_user, login_required, current_user
 from flask_sock import Sock
-from icalendar import Calendar, Event, Alarm
 from simple_websocket import ConnectionClosed
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -48,7 +47,7 @@ from app.torrentremover import TorrentRemover
 from app.utils import DomUtils, SystemUtils, ExceptionUtils, StringUtils
 from app.utils.types import *
 from config import PT_TRANSFER_INTERVAL, Config, TMDB_API_DOMAINS, run_go_helper
-from web.action import WebAction
+from web.action import WebAction, subscription_calendar
 from web.apiv1 import apiv1_bp
 from web.backend.WXBizMsgCrypt3 import WXBizMsgCrypt
 from web.backend.pro_user import ProUser
@@ -385,9 +384,9 @@ def rss_history():
 def rss_calendar():
     Today = datetime.datetime.strftime(datetime.datetime.now(), '%Y-%m-%d')
     # 电影订阅
-    RssMovieItems = WebAction().get_movie_rss_items().get("result")
+    RssMovieItems = subscription_calendar("get_movie_rss_items").get("result")
     # 电视剧订阅
-    RssTvItems = WebAction().get_tv_rss_items().get("result")
+    RssTvItems = subscription_calendar("get_tv_rss_items").get("result")
     return render_template("rss/rss_calendar.html",
                            Today=Today,
                            RssMovieItems=RssMovieItems,
@@ -1699,35 +1698,8 @@ def upload():
 @App.route('/ical')
 @require_auth(force=False)
 def ical():
-    # 是否设置提醒开关
-    remind = request.args.get("remind")
-    cal = Calendar()
-    RssItems = WebAction().get_ical_events().get("result")
-    for item in RssItems:
-        event = Event()
-        event.add('summary', f'{item.get("type")}：{item.get("title")}')
-        if not item.get("start"):
-            continue
-        event.add('dtstart',
-                  datetime.datetime.strptime(item.get("start"),
-                                             '%Y-%m-%d')
-                  + datetime.timedelta(hours=8))
-        event.add('dtend',
-                  datetime.datetime.strptime(item.get("start"),
-                                             '%Y-%m-%d')
-                  + datetime.timedelta(hours=9))
-
-        # 添加事件提醒
-        if remind:
-            alarm = Alarm()
-            alarm.add('trigger', datetime.timedelta(minutes=30))
-            alarm.add('action', 'DISPLAY')
-            event.add_component(alarm)
-
-        cal.add_component(event)
-
-    # 返回日历文件
-    response = Response(cal.to_ical(), mimetype='text/calendar')
+    content = subscription_calendar("ical", {"remind": bool(request.args.get("remind"))})
+    response = Response(content, mimetype='text/calendar')
     response.headers['Content-Disposition'] = 'attachment; filename=nastool.ics'
     return response
 

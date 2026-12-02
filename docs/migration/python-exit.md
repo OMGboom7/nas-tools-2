@@ -35,6 +35,12 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 订阅详情、电影上映日期、剧集播出日期三个旧 REST 接口和相应的页面命令已接入 Go。详情按媒体类型和订阅编号读取原库。日历从电影、剧集和自定义 RSS 获取来源，同一剧集同季只查询一次。React 可从「订阅管理 → 订阅日历」或原书签 `/rss_calendar` 进入周、月及月列表视图，再打开媒体详情。Go 的 `/ical` 导出沿用原 API Key 开关、早上 8 至 9 时的日历时间，以及开启提醒时在开始后 30 分钟提示的原设置。两份安装清单已移除 Python 的 icalendar 依赖。[日历处理](../../backend/internal/httpserver/subscription_calendar.go) · [旧接口和导出](../../backend/internal/httpserver/subscription_calendar_api.go)
+
+隔离 Chrome 使用纯 Go 路由和模拟媒体源验证了旧书签、电影和自定义 RSS 剧集同日展示、切换月份、列表、打开详情及 iCalendar 导出。两个 Go 发行程序和原 Python 适配函数读回了同一份来源清单。正式 Go 二进制使用临时配置和不含可执行程序的 PATH，重启前后均可读取旧订阅详情并按 API Key 导出空日历。另有模块回归覆盖豆瓣日期、TMDB 季海报回退、未定档集数、同编号的两类订阅、提醒格式与鉴权。真实媒体服务、存量 NAS 和候选镜像仍待验收。[回归测试](../../backend/internal/httpserver/subscription_calendar_test.go)
+
+原有 165 个 REST 接口已有 143 个在 Go 注册，剩余 22 个，涉及 11 个领域。目录同步 4 个；下载和媒体各 3 个；站点、搜索、媒体库和系统各 2 个；服务、整理、配置和推荐各 1 个。
+
 2026-12-02 独立的自动删种任务已迁到 Go。React 的「下载 → 自动删种」可以管理规则、预览种子和手动执行，Go 定时器读取旧库中的分钟周期。旧客户端的任务列表、详情、更新和删除四个接口共用该实现。暂停、保留文件移除任务、连同文件移除任务使用不同的下载器命令。下载器应答中断时，Go 记录请求并读取远端状态核对。旧部署还保留启动 Go 定时器的 Python 适配层。[规则和执行](../../backend/internal/httpserver/removal_run.go) · [界面](../../frontend/src/components/RemovalTasks.tsx)
 
 本机独立 Chrome 在纯 Go 服务上新建旧库格式规则、预览并暂停模拟 qBittorrent 的任务。重启后，旧接口启用该任务，测试提前了临时库中的到期时间，由实际定时器再次暂停恢复运行的模拟种子。模块测试覆盖三种动作、应答丢失后的恢复、重复运行，以及 Transmission 两代协议的种子清单。真实下载器和生产镜像仍待验收。

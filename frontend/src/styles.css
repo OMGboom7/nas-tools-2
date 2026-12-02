@@ -1038,3 +1038,11 @@ a.nav-item:hover { color: #d9e5f2; background: #101e31; }
 .brush-history { overflow-x: auto; margin: .75rem 0; }
 .brush-history caption { text-align: left; }
 .brush-history th, .brush-history td { padding: .45rem; text-align: left; }
+
+.subscription-calendar > header { display: flex; align-items: center; justify-content: space-between; }
+.release-grid { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); }
+.release-grid > section, .release-list > section { padding: .7rem; border: 1px solid var(--line, #d8dee6); }
+.release-grid > section { min-height: 5.5rem; }
+.subscription-calendar time, .subscription-calendar small { display: block; font-size: .8rem; }
+.subscription-calendar article { margin-top: .5rem; overflow-wrap: anywhere; }
+@media (max-width: 700px) { .release-grid { grid-template-columns: 1fr; } .release-grid > section { min-height: auto; } }

@@ -651,6 +651,12 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		response.Header().Set("Allow", "GET, HEAD")
 		writeAPIError(response, http.StatusMethodNotAllowed, 405, "method not allowed")
 	})
+	if nativeAuth != nil {
+		mux.HandleFunc("POST /api/v1/subscribe/movie/date", subscriptions.calendarForm(movieDates))
+		mux.HandleFunc("POST /api/v1/subscribe/tv/date", subscriptions.calendarForm(tvDates))
+		mux.HandleFunc("POST /api/v1/subscribe/info", subscriptions.calendarForm(subDetail))
+		mux.HandleFunc("GET /ical", subscriptions.serveCalendarFile)
+	}
 	mux.HandleFunc("POST /api/v1/subscribe/movie/list", subscriptions.withNativeStorage(subscriptions.serveCompatMovieList))
 	mux.HandleFunc("POST /api/v1/subscribe/tv/list", subscriptions.withNativeStorage(subscriptions.serveCompatTVList))
 	mux.HandleFunc("POST /api/v1/subscribe/history", subscriptions.withNativeStorage(subscriptions.serveCompatHistoryList))
@@ -1001,7 +1007,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	}
 	mux.HandleFunc("POST /api/v1/plugin/page", plugins.legacyPage)
 	mux.HandleFunc("/api/v1/plugin/page/action", plugins.legacyPageAction)
-	mux.HandleFunc("/do", plugins.legacyCommandRoutes(pluginReads, brushAdmin, nativeSiteLogin.legacyAction(nativeStats.legacyAction(nativeSubtitles.legacyAction(nativeLibrary.serveLegacyScrape)))))
+	mux.HandleFunc("/do", plugins.legacyCommandRoutes(pluginReads, brushAdmin, subscriptions, nativeSiteLogin.legacyAction(nativeStats.legacyAction(nativeSubtitles.legacyAction(nativeLibrary.serveLegacyScrape)))))
 	mux.HandleFunc("GET /api/v1/plugins", plugins.serveList)
 	mux.HandleFunc("POST /api/v1/plugins/{id}/install", plugins.install)
 	mux.HandleFunc("GET /api/v1/plugins/{id}/page", plugins.servePage)

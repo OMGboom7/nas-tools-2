@@ -60,6 +60,13 @@ from web.backend.pro_user import ProUser
 from web.backend.web_utils import WebUtils
 
 
+def subscription_calendar(action, data=None):
+    payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()
+    raw = run_go_helper("subscription-calendar", action, Config().get_user_sites_bin_path(),
+                        payload=payload, timeout=600)
+    return raw if action == "ical" else json.loads(raw)
+
+
 class WebAction:
     _actions = {}
     _commands = {}
@@ -102,10 +109,10 @@ class WebAction:
             "user_manager": self.__user_manager,
             "refresh_rss": self.__refresh_rss,
             "delete_tmdb_cache": partial(manage_recognition_cache, "delete_tmdb_cache"),
-            "movie_calendar_data": self.__movie_calendar_data,
-            "tv_calendar_data": self.__tv_calendar_data,
+            "movie_calendar_data": partial(subscription_calendar, "movie_calendar_data"),
+            "tv_calendar_data": partial(subscription_calendar, "tv_calendar_data"),
             "modify_tmdb_cache": partial(manage_recognition_cache, "modify_tmdb_cache"),
-            "rss_detail": self.__rss_detail,
+            "rss_detail": partial(subscription_calendar, "rss_detail"),
             "truncate_blacklist": self.truncate_blacklist,
             "truncate_rsshistory": self.truncate_rsshistory,
             "add_brushtask": partial(manage_brush_tasks, "add_brushtask"),
@@ -236,9 +243,9 @@ class WebAction:
             "get_indexer_statistics": self.__get_indexer_statistics,
             "media_path_scrap": self.__media_path_scrap,
             "get_default_rss_setting": self.get_default_rss_setting,
-            "get_movie_rss_items": self.get_movie_rss_items,
-            "get_tv_rss_items": self.get_tv_rss_items,
-            "get_ical_events": self.get_ical_events,
+            "get_movie_rss_items": partial(subscription_calendar, "get_movie_rss_items"),
+            "get_tv_rss_items": partial(subscription_calendar, "get_tv_rss_items"),
+            "get_ical_events": partial(subscription_calendar, "get_ical_events"),
             "install_plugin": self.install_plugin,
             "uninstall_plugin": self.uninstall_plugin,
             "get_plugin_apps": self.get_plugin_apps,
@@ -1757,157 +1764,6 @@ class WebAction:
             "lst_time": lst_time,
             "cursor": cursor
         }
-
-    @staticmethod
-    def __movie_calendar_data(data):
-        """
-        查询电影上映日期
-        """
-        tid = data.get("id")
-        rssid = data.get("rssid")
-        if tid and tid.startswith("DB:"):
-            doubanid = tid.replace("DB:", "")
-            douban_info = DouBan().get_douban_detail(
-                doubanid=doubanid, mtype=MediaType.MOVIE)
-            if not douban_info:
-                return {"code": 1, "retmsg": "无法查询到豆瓣信息"}
-            poster_path = douban_info.get("cover_url") or ""
-            title = douban_info.get("title")
-            rating = douban_info.get("rating", {}) or {}
-            vote_average = rating.get("value") or "无"
-            release_date = douban_info.get("pubdate")
-            if release_date:
-                release_date = re.sub(
-                    r"\(.*\)", "", douban_info.get("pubdate")[0])
-            if not release_date:
-                return {"code": 1, "retmsg": "上映日期不正确"}
-            else:
-                return {"code": 0,
-                        "type": "电影",
-                        "title": title,
-                        "start": release_date,
-                        "id": tid,
-                        "year": release_date[0:4] if release_date else "",
-                        "poster": poster_path,
-                        "vote_average": vote_average,
-                        "rssid": rssid
-                        }
-        else:
-            if tid:
-                tmdb_info = Media().get_tmdb_info(mtype=MediaType.MOVIE, tmdbid=tid)
-            else:
-                return {"code": 1, "retmsg": "没有TMDBID信息"}
-            if not tmdb_info:
-                return {"code": 1, "retmsg": "无法查询到TMDB信息"}
-            poster_path = Config().get_tmdbimage_url(tmdb_info.get('poster_path')) \
-                if tmdb_info.get('poster_path') else ""
-            title = tmdb_info.get('title')
-            vote_average = tmdb_info.get("vote_average")
-            release_date = tmdb_info.get('release_date')
-            if not release_date:
-                return {"code": 1, "retmsg": "上映日期不正确"}
-            else:
-                return {"code": 0,
-                        "type": "电影",
-                        "title": title,
-                        "start": release_date,
-                        "id": tid,
-                        "year": release_date[0:4] if release_date else "",
-                        "poster": poster_path,
-                        "vote_average": vote_average,
-                        "rssid": rssid
-                        }
-
-    @staticmethod
-    def __tv_calendar_data(data):
-        """
-        查询电视剧上映日期
-        """
-        tid = data.get("id")
-        season = data.get("season")
-        name = data.get("name")
-        rssid = data.get("rssid")
-        if tid and tid.startswith("DB:"):
-            doubanid = tid.replace("DB:", "")
-            douban_info = DouBan().get_douban_detail(doubanid=doubanid, mtype=MediaType.TV)
-            if not douban_info:
-                return {"code": 1, "retmsg": "无法查询到豆瓣信息"}
-            poster_path = douban_info.get("cover_url") or ""
-            title = douban_info.get("title")
-            rating = douban_info.get("rating", {}) or {}
-            vote_average = rating.get("value") or "无"
-            release_date = re.sub(r"\(.*\)", "", douban_info.get("pubdate")[0])
-            if not release_date:
-                return {"code": 1, "retmsg": "上映日期不正确"}
-            else:
-                return {
-                    "code": 0,
-                    "events": [{
-                        "type": "电视剧",
-                        "title": title,
-                        "start": release_date,
-                        "id": tid,
-                        "year": release_date[0:4] if release_date else "",
-                        "poster": poster_path,
-                        "vote_average": vote_average,
-                        "rssid": rssid
-                    }]
-                }
-        else:
-            if tid:
-                tmdb_info = Media().get_tmdb_tv_season_detail(tmdbid=tid, season=season)
-            else:
-                return {"code": 1, "retmsg": "没有TMDBID信息"}
-            if not tmdb_info:
-                return {"code": 1, "retmsg": "无法查询到TMDB信息"}
-            episode_events = []
-            air_date = tmdb_info.get("air_date")
-            if not tmdb_info.get("poster_path"):
-                tv_tmdb_info = Media().get_tmdb_info(mtype=MediaType.TV, tmdbid=tid)
-                if tv_tmdb_info:
-                    poster_path = Config().get_tmdbimage_url(tv_tmdb_info.get('poster_path'))
-                else:
-                    poster_path = ""
-            else:
-                poster_path = Config().get_tmdbimage_url(tmdb_info.get('poster_path'))
-            year = air_date[0:4] if air_date else ""
-            for episode in tmdb_info.get("episodes"):
-                episode_events.append({
-                    "type": "剧集",
-                    "title": "%s 第%s季第%s集" % (
-                        name,
-                        season,
-                        episode.get("episode_number")
-                    ) if season != 1 else "%s 第%s集" % (
-                        name,
-                        episode.get("episode_number")
-                    ),
-                    "start": episode.get("air_date"),
-                    "id": tid,
-                    "year": year,
-                    "poster": poster_path,
-                    "vote_average": episode.get("vote_average") or "无",
-                    "rssid": rssid
-                })
-            return {"code": 0, "events": episode_events}
-
-    @staticmethod
-    def __rss_detail(data):
-        rid = data.get("rssid")
-        mtype = data.get("rsstype")
-        if mtype in MovieTypes:
-            rssdetail = Subscribe().get_subscribe_movies(rid=rid)
-            if not rssdetail:
-                return {"code": 1}
-            rssdetail = list(rssdetail.values())[0]
-            rssdetail["type"] = "MOV"
-        else:
-            rssdetail = Subscribe().get_subscribe_tvs(rid=rid)
-            if not rssdetail:
-                return {"code": 1}
-            rssdetail = list(rssdetail.values())[0]
-            rssdetail["type"] = "TV"
-        return {"code": 0, "detail": rssdetail}
 
     @staticmethod
     def truncate_blacklist():
@@ -4659,68 +4515,6 @@ class WebAction:
         if default_rss_setting:
             return {"code": 0, "data": default_rss_setting}
         return {"code": 1}
-
-    @staticmethod
-    def get_movie_rss_items():
-        """
-        获取所有电影订阅项目
-        """
-        RssMovieItems = [
-            {
-                "id": movie.get("tmdbid"),
-                "rssid": movie.get("id")
-            } for movie in Subscribe().get_subscribe_movies().values() if movie.get("tmdbid")
-        ]
-        return {"code": 0, "result": RssMovieItems}
-
-    @staticmethod
-    def get_tv_rss_items():
-        """
-        获取所有电视剧订阅项目
-        """
-        # 电视剧订阅
-        RssTvItems = [
-            {
-                "id": tv.get("tmdbid"),
-                "rssid": tv.get("id"),
-                "season": int(str(tv.get('season')).replace("S", "")),
-                "name": tv.get("name"),
-            } for tv in Subscribe().get_subscribe_tvs().values() if tv.get('season') and tv.get("tmdbid")
-        ]
-        # 自定义订阅
-        RssTvItems += RssChecker().get_userrss_mediainfos()
-        # 电视剧订阅去重
-        Uniques = set()
-        UniqueTvItems = []
-        for item in RssTvItems:
-            unique = f"{item.get('id')}_{item.get('season')}"
-            if unique not in Uniques:
-                Uniques.add(unique)
-                UniqueTvItems.append(item)
-        return {"code": 0, "result": UniqueTvItems}
-
-    def get_ical_events(self):
-        """
-        获取ical日历事件
-        """
-        Events = []
-        # 电影订阅
-        RssMovieItems = self.get_movie_rss_items().get("result")
-        for movie in RssMovieItems:
-            info = self.__movie_calendar_data(movie)
-            if info.get("id"):
-                Events.append(info)
-
-        # 电视剧订阅
-        RssTvItems = self.get_tv_rss_items().get("result")
-        for tv in RssTvItems:
-            infos = self.__tv_calendar_data(tv).get("events")
-            if infos and isinstance(infos, list):
-                for info in infos:
-                    if info.get("id"):
-                        Events.append(info)
-
-        return {"code": 0, "result": Events}
 
     @staticmethod
     def install_plugin(data, reload=True):
