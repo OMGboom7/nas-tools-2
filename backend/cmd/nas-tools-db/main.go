@@ -55,6 +55,13 @@ func main() {
 		return
 	}
 
+	if len(os.Args) == 2 && os.Args[1] == "brush-rss-scheduler" {
+		if err := httpserver.BrushRSSScheduleCommand(config.ApplicationPath(), os.Stdin, os.Stdout); err != nil {
+			slog.Error("brush RSS scheduler unavailable", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "brush-scheduler" {
 		if err := httpserver.BrushScheduleCommand(config.ApplicationPath(), os.Stdin); err != nil {
 			slog.Error("brush maintenance scheduler unavailable")

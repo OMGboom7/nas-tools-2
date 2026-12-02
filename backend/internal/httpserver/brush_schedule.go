@@ -6,13 +6,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/backuprestore"
 	"github.com/0xforee/nas-tools/backend/internal/bus"
 	"github.com/0xforee/nas-tools/backend/internal/config"
-	"github.com/0xforee/nas-tools/backend/internal/crontab"
 	"github.com/0xforee/nas-tools/backend/internal/organization"
 )
 
@@ -109,11 +107,8 @@ func brushScheduledTasks(ctx context.Context, db *sql.DB) ([]brushAccountingRequ
 		if err = rows.Scan(&q.TaskID, &q.Downloader, &state, &interval, &kind, &enabled); err != nil {
 			return nil, err
 		}
-		interval = strings.TrimSpace(interval)
-		if state == "Y" && (crontab.IsDecimal(interval) || strings.Count(interval, " ") == 4) {
-			_, err := parseRSSSchedule(interval, time.Local)
-			// APScheduler accepts an all-zero numeric interval as a one-second RSS job.
-			if err == nil || crontab.IsDecimal(interval) && strings.Trim(interval, "0") == "" {
+		if state == "Y" {
+			if _, err := brushRSSSchedule(interval, time.Local); err == nil {
 				armed = true
 			}
 		}

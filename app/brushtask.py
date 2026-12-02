@@ -1,11 +1,11 @@
 from ast import literal_eval
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import subprocess
+from threading import Event, RLock, Thread
+from time import time
 from uuid import uuid4
-
-from apscheduler.schedulers.background import BackgroundScheduler
-from apscheduler.triggers.cron import CronTrigger
 
 import log
 from app.downloader import Downloader
@@ -24,62 +24,55 @@ class BrushTask(object):
     sites = None
     dbhelper = None
     downloader = None
-    _maintenance = None
-    _scheduler = None
+    _rss_thread = None
     _brush_tasks = {}
     _qb_client = "qbittorrent"
     _tr_client = "transmission"
 
     def __init__(self):
+        self._lifecycle_lock = RLock()
         self.init_config()
 
     def init_config(self):
-        self.dbhelper = DbHelper()
-        self.sites = Sites()
-        self.downloader = Downloader()
-        # 移除现有任务
-        self.stop_service()
-        # 读取刷流任务列表
-        self.load_brushtasks()
-        # 清理缓存
-        self._scan_generation = uuid4().hex
-        # 启动RSS任务
-        if self._brush_tasks:
-            self._scheduler = BackgroundScheduler(timezone=Config().get_timezone())
-            for _, task in self._brush_tasks.items():
-                # 任务状态：Y-正常，S-停止下载新种，N-完全停止
-                if task.get("state") in ['Y', 'S'] \
-                        and task.get("interval"):
-                    cron = str(task.get("interval")).strip()
-                    if cron.isdigit():
-                        if task.get("state") == 'Y':
-                            self._scheduler.add_job(func=self.check_task_rss,
-                                                    args=[task.get("id")],
-                                                    trigger='interval',
-                                                    seconds=int(cron) * 60)
-                    elif cron.count(" ") == 4:
-                        if task.get("state") == 'Y':
-                            try:
-                                self._scheduler.add_job(func=self.check_task_rss,
-                                                        args=[task.get("id")],
-                                                        trigger=CronTrigger.from_crontab(cron))
-                            except Exception as err:
-                                log.error(f"任务 {task.get('name')} 运行周期格式不正确：{str(err)}")
-                    else:
-                        log.error(f"任务 {task.get('name')} 运行周期格式不正确")
-            # 正常运行任务数
-            running_task = len(self._scheduler.get_jobs())
-            if running_task > 0:
-                # 启动
-                self._scheduler.print_jobs()
-                self._scheduler.start()
+        with self._lifecycle_lock:
+            self.stop_service()
+            self.dbhelper = DbHelper()
+            self.sites = Sites()
+            self.downloader = Downloader()
+            self._scan_generation = uuid4().hex
+            self._rss_stopping = Event()
+            reader, writer = os.pipe()
+            self._rss_lifetime = os.fdopen(writer, "wb")
+            self._rss_thread = Thread(target=self.__listen_for_scans, args=(reader,), daemon=True)
+            self._rss_thread.start()
 
-                log.info(f"{running_task} 个刷流服务正常启动")
+    def __listen_for_scans(self, reader):
+        stopping = self._rss_stopping
 
-        # 旧部署只负责子进程的生命周期，Go 同时处理待发送通知。
-        if os.environ.get("NASTOOL_BRUSH_MAINTENANCE_OWNER") != "go":
-            self._maintenance = subprocess.Popen([go_helper_path(), "brush-scheduler"],
-                                                 stdin=subprocess.PIPE)
+        def scan(job):
+            if not stopping.is_set() and time() * 1000 <= job["deadlineMillis"]:
+                self.check_task_rss(job["taskID"], job["rule"])
+
+        # The read end stays open across helper restarts. Closing the write end
+        # on shutdown (or parent exit) ends the Go timer and its maintenance worker.
+        with os.fdopen(reader, "rb") as lifetime, ThreadPoolExecutor(max_workers=10) as workers:
+            pending = {}
+            while not stopping.is_set():
+                try:
+                    with subprocess.Popen([go_helper_path(), "brush-rss-scheduler"], stdin=lifetime,
+                                          stdout=subprocess.PIPE, text=True, encoding="utf-8") as timer:
+                        for line in timer.stdout:
+                            if stopping.is_set():
+                                continue
+                            job = json.loads(line)
+                            pending = {key: work for key, work in pending.items() if not work.done()}
+                            if job["taskID"] not in pending:
+                                pending[job["taskID"]] = workers.submit(scan, job)
+                except (OSError, ValueError, subprocess.SubprocessError) as err:
+                    log.warn(f"【Brush】刷流定时器中断：{err}")
+                if not stopping.is_set():
+                    log.warn("【Brush】五秒后重新启动刷流定时器")
+                    stopping.wait(5)
 
     def load_brushtasks(self):
         """
@@ -145,7 +138,7 @@ class BrushTask(object):
         else:
             return self._brush_tasks if isinstance(self._brush_tasks, dict) else {}
 
-    def check_task_rss(self, taskid):
+    def check_task_rss(self, taskid, schedule=None):
         if not taskid:
             return
         catalog = os.environ.get("NASTOOL_SITE_CATALOG") or Config().get_user_sites_bin_path()
@@ -159,7 +152,10 @@ class BrushTask(object):
                 try:
                     media = None
                     index = 0
-                    reply({"taskID": int(taskid), "generation": self._scan_generation, "prepare": True})
+                    start = {"taskID": int(taskid), "generation": self._scan_generation, "prepare": True}
+                    if schedule is not None:
+                        start["schedule"] = schedule
+                    reply(start)
                     for line in scan.stdout:
                         event = json.loads(line)
                         if event["op"] == "done":
@@ -206,22 +202,12 @@ class BrushTask(object):
         """
         停止服务
         """
-        try:
-            if self._maintenance is not None:
-                self._maintenance.stdin.close()
-                try:
-                    self._maintenance.wait(timeout=15)
-                except subprocess.TimeoutExpired:
-                    self._maintenance.kill()
-                    self._maintenance.wait()
-                self._maintenance = None
-            if self._scheduler:
-                self._scheduler.remove_all_jobs()
-                if self._scheduler.running:
-                    self._scheduler.shutdown()
-                self._scheduler = None
-        except Exception as e:
-            print(str(e))
+        with self._lifecycle_lock:
+            if self._rss_thread is not None:
+                self._rss_stopping.set()
+                self._rss_lifetime.close()
+                self._rss_thread.join()
+                self._rss_thread = None
 
     def update_brushtask(self, brushtask_id, item):
         """

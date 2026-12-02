@@ -249,6 +249,7 @@ func BrushScanCommand(ctx context.Context, path, catalogPath string, in io.Reade
 		TaskID     int64
 		Generation string
 		Prepare    bool
+		Schedule   *string
 	}
 	if err := read(&start); err != nil {
 		return err
@@ -278,6 +279,16 @@ func BrushScanCommand(ctx context.Context, path, catalogPath string, in io.Reade
 		return err
 	}
 	defer db.Close()
+	if start.Schedule != nil {
+		var current bool
+		err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SITE_BRUSH_TASK WHERE ID=? AND STATE='Y' AND INTEVAL=?)", start.TaskID, *start.Schedule).Scan(&current)
+		if err != nil {
+			return err
+		}
+		if !current {
+			return json.NewEncoder(out).Encode(map[string]any{"op": "done", "count": 0})
+		}
+	}
 	if _, err = db.ExecContext(ctx, brushReceiptSchema+brushFractionSchema+brushRevisionSchema+brushScanSchema); err != nil {
 		return err
 	}
