@@ -19,6 +19,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 	"github.com/0xforee/nas-tools/backend/internal/mediasync"
 	"github.com/0xforee/nas-tools/backend/internal/notificationtemplate"
+	"github.com/0xforee/nas-tools/backend/internal/organization"
 	"github.com/0xforee/nas-tools/backend/internal/pluginpage"
 	"github.com/0xforee/nas-tools/backend/internal/recognitioncache"
 	"github.com/0xforee/nas-tools/backend/internal/rsstaskconfig"
@@ -68,6 +69,13 @@ func main() {
 	if len(os.Args) == 3 && os.Args[1] == "media-cache" {
 		if err := mediasync.LegacyReadCommand(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin, os.Stdout); err != nil {
 			slog.Error("media index unavailable")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "scan-sync-directories" {
+		if err := organization.ManualSyncScanCommand(context.Background(), config.ApplicationPath(), os.Stdin, os.Stdout); err != nil {
+			slog.Error("directory sync inventory failed")
 			os.Exit(1)
 		}
 		return

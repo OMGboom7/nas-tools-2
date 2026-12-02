@@ -1,4 +1,6 @@
+import json
 import os
+import subprocess
 import threading
 import traceback
 
@@ -13,7 +15,7 @@ from app.helper import DbHelper
 from app.utils import PathUtils, ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import SyncType
-from config import RMT_MEDIAEXT
+from config import RMT_MEDIAEXT, go_helper_path
 
 lock = threading.Lock()
 
@@ -367,37 +369,34 @@ class Sync(object):
         """
         全量转移Sync目录下的文件，WEB界面点击目录同步时获发
         """
-        if not sid:
-            sids = self._monitor_sync_path_ids
-        elif isinstance(sid, list):
-            sids = sid
-        else:
-            sids = [sid]
-        for sid in sids:
-            sync_path_conf = self.get_sync_path_conf(sid)
-            mon_path = sync_path_conf.get("from")
-            target_path = sync_path_conf.get("to")
-            unknown_path = sync_path_conf.get("unknown")
-            rename = sync_path_conf.get("rename")
-            sync_mode = ModuleConf.RMT_MODES.get(sync_path_conf.get("syncmod"))
-            # 不做识别重命名
-            if not rename:
-                for link_file in PathUtils.get_dir_files(mon_path):
-                    if '.!qB' in link_file:
-                        log.info(f"【Sync】{link_file} 还未下载完毕，不进行同步")
-                    else:
-                        self.__link(link_file, mon_path, target_path, sync_mode)
-            else:
-                for path in PathUtils.get_dir_level1_medias(mon_path, RMT_MEDIAEXT):
-                    if PathUtils.is_invalid_path(path):
+        ids = None if not sid else [str(i) for i in (sid if isinstance(sid, list) else [sid])]
+        with subprocess.Popen([go_helper_path(), "scan-sync-directories"], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True, encoding="utf-8") as scan:
+            try:
+                scan.stdin.write(json.dumps({"ids": ids}) + "\n")
+                scan.stdin.flush()
+                for line in scan.stdout:
+                    group = json.loads(line)
+                    if "failed" in group:
+                        log.error(f"【Sync】同步目录 {group['failed']} 扫描失败")
                         continue
-                    ret, ret_msg = self.filetransfer.transfer_media(in_from=SyncType.MON,
-                                                                    in_path=path,
-                                                                    target_dir=target_path,
-                                                                    unknown_dir=unknown_path,
-                                                                    rmt_mode=sync_mode)
-                    if not ret:
-                        log.error("【Sync】%s 处理失败：%s" % (mon_path, ret_msg))
+                    mode = ModuleConf.RMT_MODES.get(group["mode"])
+                    for path in group["paths"]:
+                        if group["rename"]:
+                            ret, msg = self.filetransfer.transfer_media(in_from=SyncType.MON, in_path=path,
+                                                                        target_dir=group["dest"],
+                                                                        unknown_dir=group["unknown"], rmt_mode=mode)
+                            if not ret:
+                                log.error(f"【Sync】{path} 处理失败：{msg}")
+                        else:
+                            self.__link(path, group["source"], group["dest"], mode)
+                    scan.stdin.write("next\n")
+                    scan.stdin.flush()
+                if scan.wait() != 0:
+                    raise RuntimeError("目录同步扫描未全部完成")
+            finally:
+                if scan.poll() is None:
+                    scan.kill()
 
     def __link(self, event_path, mon_path, target_path, sync_mode):
         """
