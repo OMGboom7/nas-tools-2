@@ -1,111 +1,60 @@
-import asyncio
-
-from pikpakapi import PikPakApi, DownloadStatus
+import json
+import subprocess
 
 import log
 from app.downloader.client._base import _IDownloadClient
 from app.utils.types import DownloaderType
-from config import Config
+from config import run_go_helper
 
 
 class PikPak(_IDownloadClient):
-    
     schema = "pikpak"
-    # 下载器ID
     client_id = "pikpak"
     client_type = DownloaderType.PIKPAK
     client_name = DownloaderType.PIKPAK.value
-    _client_config = {}
 
-    _client = None
-    username = None
-    password = None
-    proxy = None
     def __init__(self, config=None):
-        if config:
-            self._client_config = config
-        self.init_config()
-        self.connect()
-
-
-    def init_config(self):
-        if self._client_config:
-            self.username = self._client_config.get("username")
-            self.password = self._client_config.get("password")
-            self.proxy = self._client_config.get("proxy")
-
-            if self.username and self.password:
-                self._client = PikPakApi(
-                username=self.username,
-                password=self.password,
-                proxy=self.proxy,
-            )
+        config = config or {}
+        self.account = {key: config.get(key) for key in ("username", "password", "proxy")}
 
     @classmethod
     def match(cls, ctype):
-        return True if ctype in [cls.client_id, cls.client_type, cls.client_name] else False
+        return ctype in (cls.client_id, cls.client_type, cls.client_name)
+
+    def _request(self, operation, **fields):
+        try:
+            request = {**self.account, **fields}
+            return json.loads(run_go_helper("pikpak-client", operation, payload=json.dumps(request).encode(),
+                                            timeout=120))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            log.warn(f"【PikPak】操作失败：{operation}")
+            return None
 
     def connect(self):
-        try:
-            asyncio.run(self._client.login())
-        except Exception as err:
-            print(str(err))
-            return
+        return self.get_status()
 
     def get_status(self):
-        if not self._client:
-            return False
-        try:
-            asyncio.run(self._client.login())
-            if self._client.user_id is None:
-                log.info("PikPak 登录失败")
-                return False
-        except Exception as err:
-            log.error("PikPak 登录出错：%s" % str(err))
-            return False
-
-        return True
+        return self._request("check") is True
 
     def get_torrents(self, ids=None, status=None, **kwargs):
-        rv = []
-        if self._client.user_id is None:
-            if self.get_status():
-                return [], False
-
-        if ids is not None:
-            for id in ids:
-                status = asyncio.run(self._client.get_task_status(id, ''))
-                if status == DownloadStatus.downloading:
-                    rv.append({"id": id, "finish": False})
-                if status == DownloadStatus.done:
-                    rv.append({"id": id, "finish": True})
-        return rv, True
+        if isinstance(ids, str):
+            ids = [ids]
+        rows = self._request("status", ids=ids)
+        return rows or [], rows is None
 
     def get_completed_torrents(self, **kwargs):
         return []
 
     def get_downloading_torrents(self, **kwargs):
-        if self._client.user_id is None:
-            if self.get_status():
-                return []
-        try:
-            offline_list = asyncio.run(self._client.offline_list())
-            return offline_list['tasks']
-        except Exception as err:
-            print(str(err))
-            return []
+        return self._request("tasks") or []
 
     def get_transfer_task(self, **kwargs):
         pass
 
     def add_torrent(self, content, download_dir=None, **kwargs):
-        try:
-            task = asyncio.run(self._client.offline_download(content, download_dir))
-            taskId = task.get('task', {}).get('id')
-            return taskId if isinstance(taskId, str) and taskId else None
-        except Exception as e:
-            log.error("PikPak 添加离线下载任务失败: %s" % str(e))
-            return None
+        if isinstance(content, str):
+            return self._request("add", link=content, directory=download_dir)
+        return None
 
     # 需要完成
     def delete_torrents(self, delete_file, ids):

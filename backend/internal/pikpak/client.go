@@ -196,67 +196,87 @@ func (c *Client) Check(ctx context.Context) error {
 }
 
 type Task struct {
-	ID, Name, Phase string
-	FileID          *string
+	ID     string  `json:"id"`
+	Name   string  `json:"file_name"`
+	Phase  string  `json:"phase"`
+	FileID *string `json:"file_id"`
 }
 
+const activePhases = "PHASE_TYPE_RUNNING,PHASE_TYPE_ERROR,PHASE_TYPE_PENDING"
+
 func (c *Client) Tasks(ctx context.Context) ([]Task, error) {
+	result := []Task{}
+	err := c.walkTasks(ctx, activePhases, func(t Task, _ json.RawMessage) error {
+		t.Name = strings.TrimSpace(t.Name)
+		if !safeText(t.Name, 4096) {
+			return ErrResponse
+		}
+		if t.Phase != "PHASE_TYPE_COMPLETE" {
+			result = append(result, t)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// Keep the old client's provider fields on the private pipe and the public
+// projection in Tasks. Both read a bounded, consistent set of task IDs.
+func (c *Client) walkTasks(ctx context.Context, phases string, visit func(Task, json.RawMessage) error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.token == "" {
 		if err := c.login(ctx); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	result := []Task{}
 	pages, ids := map[string]bool{}, map[string]bool{}
 	page := ""
 	for n := 0; n < 100; n++ {
-		q := url.Values{"type": {"offline"}, "thumbnail_size": {"SIZE_SMALL"}, "limit": {"100"}, "page_token": {page}, "filters": {`{"phase":{"in":"PHASE_TYPE_RUNNING,PHASE_TYPE_ERROR,PHASE_TYPE_PENDING"}}`}, "with": {"reference_resource"}}
+		q := url.Values{"type": {"offline"}, "thumbnail_size": {"SIZE_SMALL"}, "limit": {"100"}, "page_token": {page}, "filters": {`{"phase":{"in":"` + phases + `"}}`}, "with": {"reference_resource"}}
 		var payload struct {
-			Tasks *[]struct {
-				ID     string  `json:"id"`
-				FileID *string `json:"file_id"`
-				Name   string  `json:"file_name"`
-				Phase  string  `json:"phase"`
-			} `json:"tasks"`
-			Next string `json:"next_page_token"`
+			Tasks []json.RawMessage `json:"tasks"`
+			Next  string            `json:"next_page_token"`
 		}
 		if err := c.request(ctx, http.MethodGet, driveURL+"/drive/v1/tasks?"+q.Encode(), nil, c.token, &payload); err != nil {
-			return nil, err
+			return err
 		}
-		if payload.Tasks == nil || len(*payload.Tasks) > 100 {
-			return nil, ErrResponse
+		if payload.Tasks == nil || len(payload.Tasks) > 100 {
+			return ErrResponse
 		}
-		for _, t := range *payload.Tasks {
-			if !ValidID(t.ID) || !safeText(strings.TrimSpace(t.Name), 4096) || ids[t.ID] {
-				return nil, ErrResponse
+		for _, raw := range payload.Tasks {
+			var t Task
+			if json.Unmarshal(raw, &t) != nil || !ValidID(t.ID) || ids[t.ID] {
+				return ErrResponse
 			}
 			ids[t.ID] = true
 			switch t.Phase {
-			case "PHASE_TYPE_RUNNING", "PHASE_TYPE_ERROR", "PHASE_TYPE_PENDING":
-				result = append(result, Task{ID: t.ID, Name: strings.TrimSpace(t.Name), Phase: t.Phase, FileID: t.FileID})
-			case "PHASE_TYPE_COMPLETE":
+			case "PHASE_TYPE_RUNNING", "PHASE_TYPE_PENDING", "PHASE_TYPE_ERROR", "PHASE_TYPE_COMPLETE":
+				if err := visit(t, raw); err != nil {
+					return err
+				}
 			default:
-				return nil, ErrResponse
+				return ErrResponse
 			}
 		}
 		if payload.Next == "" {
-			return result, nil
+			return nil
 		}
 		if !safeText(payload.Next, 4096) || pages[payload.Next] {
-			return nil, ErrResponse
+			return ErrResponse
 		}
 		pages[payload.Next] = true
 		page = payload.Next
 	}
-	return nil, ErrResponse
+	return ErrResponse
 }
 
 // AddMagnet returns the case-sensitive cloud task ID, not the torrent hash.
 // No retry, token refresh or captcha retry can replay this POST.
 func (c *Client) AddMagnet(ctx context.Context, magnet, parentID string) (string, error) {
-	if len(magnet) > 4096 || !strings.HasPrefix(magnet, "magnet:?") || !safeText(magnet, 4096) || parentID != "" && !ValidID(parentID) {
+	if len(magnet) > 4096 || !strings.HasPrefix(magnet, "magnet:?") || !safeText(magnet, 4096) {
 		return "", ErrConfiguration
 	}
 	u, err := url.Parse(magnet)
@@ -284,6 +304,15 @@ func (c *Client) AddMagnet(ctx context.Context, magnet, parentID string) (string
 	} else {
 		return "", ErrConfiguration
 	}
+	return c.submitURL(ctx, magnet, parentID)
+}
+
+// The classic offline_download operation also accepts provider-supported URLs.
+// The URL is sent only in the body of the authenticated drive request.
+func (c *Client) submitURL(ctx context.Context, link, parentID string) (string, error) {
+	if !safeText(link, 16<<10) || parentID != "" && !ValidID(parentID) {
+		return "", ErrConfiguration
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.token == "" {
@@ -300,7 +329,7 @@ func (c *Client) AddMagnet(ctx context.Context, magnet, parentID string) (string
 			ID string `json:"id"`
 		} `json:"task"`
 	}
-	err = c.request(ctx, http.MethodPost, driveURL+"/drive/v1/files", map[string]any{"kind": "drive#file", "name": nil, "upload_type": "UPLOAD_TYPE_URL", "url": map[string]string{"url": magnet}, "folder_type": folder, "parent_id": parentID}, c.token, &payload)
+	err := c.request(ctx, http.MethodPost, driveURL+"/drive/v1/files", map[string]any{"kind": "drive#file", "name": nil, "upload_type": "UPLOAD_TYPE_URL", "url": map[string]string{"url": link}, "folder_type": folder, "parent_id": parentID}, c.token, &payload)
 	if err != nil {
 		return "", err
 	}
