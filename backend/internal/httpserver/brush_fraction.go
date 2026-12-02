@@ -74,15 +74,28 @@ func BrushSubmitCommand(ctx context.Context, path, op string, in io.Reader, out 
 	}
 	defer db.Close()
 	s := downloadService{client: http.DefaultClient, downloaders: store}
+	result, slots, err := s.executeBrushSubmission(ctx, path, db, q, op)
+	if err != nil {
+		return err
+	}
+	if op == "brush-admission" {
+		return json.NewEncoder(out).Encode(slots)
+	}
+	return json.NewEncoder(out).Encode(result)
+}
+
+func (s downloadService) executeBrushSubmission(ctx context.Context, path string, db *sql.DB, q brushSubmitRequest, op string) (brushSubmitResult, int64, error) {
+	var result brushSubmitResult
+	dbPath := (config.Application{Path: path}).UserDatabasePath()
 	if organization.CopySupported {
 		locks, err := organization.OpenStore(dbPath)
 		if err != nil {
-			return err
+			return result, 0, err
 		}
 		defer locks.Close()
 		guard, err := locks.AcquireJob(ctx, "brush-selection:"+strconv.FormatInt(q.Brush.TaskID, 10))
 		if err != nil {
-			return err
+			return result, 0, err
 		}
 		defer guard.Close()
 		s.manualGuards = &locks
@@ -90,45 +103,45 @@ func BrushSubmitCommand(ctx context.Context, path, op string, in io.Reader, out 
 	ctx, cancel := context.WithTimeout(ctx, 80*time.Second)
 	defer cancel()
 	if op == "brush-admission" {
-		if err = db.QueryRowContext(ctx, "SELECT DOWNLOADER FROM SITE_BRUSH_TASK WHERE ID=?", q.Brush.TaskID).Scan(&q.Brush.Downloader); err != nil {
-			return err
+		if err := db.QueryRowContext(ctx, "SELECT DOWNLOADER FROM SITE_BRUSH_TASK WHERE ID=?", q.Brush.TaskID).Scan(&q.Brush.Downloader); err != nil {
+			return result, 0, err
 		}
 	}
 	id, err := strconv.ParseInt(q.Brush.Downloader, 10, 64)
 	if err != nil || op != "brush-admission" && (q.Torrent == nil) == (q.Magnet == "") {
-		return errBrushDetail
+		return result, 0, errBrushDetail
 	}
-	item, err := store.Get(ctx, id)
+	item, err := s.downloaders.Get(ctx, id)
 	if err != nil || item.Enabled == 0 || op != "brush-admission" && (item.Type != q.ClientType || !sameClassicJSON(item.Config, q.Config) || !sameClassicJSON(item.DownloadDir, q.Directories)) {
-		return errBrushDetail
+		return result, 0, errBrushDetail
 	}
 	if _, err = db.ExecContext(ctx, brushReceiptSchema+brushFractionSchema+brushRevisionSchema); err != nil {
-		return err
+		return result, 0, err
 	}
 	var slots int64
 	q.Tags = brushLabels(strings.Join(q.Tags, ","))
 	q.Brush.tags = q.Tags
 	q.Brush.limits, err = s.brushAdmission(ctx, db, q.Brush.TaskID, q.Brush.Size, q.Brush.Partial, item, &slots)
 	if err != nil {
-		return err
+		return result, 0, err
 	}
 	if op == "brush-admission" {
-		return json.NewEncoder(out).Encode(slots)
+		return result, slots, nil
 	}
 	if q.Brush.limits == nil {
-		return json.NewEncoder(out).Encode(brushSubmitResult{})
+		return result, 0, nil
 	}
+	q.Brush.profile = &item
 	q.Brush.noticeLink = brushPageLink(path)
-	var result brushSubmitResult
 	if q.Brush.Partial {
 		result, err = s.submitBrushFraction(ctx, db, item, q)
 	} else {
 		result, err = s.submitBrushWhole(ctx, db, item, q)
 	}
 	if err != nil {
-		return err
+		return result, 0, err
 	}
-	return json.NewEncoder(out).Encode(result)
+	return result, 0, nil
 }
 
 type brushBudgetReader interface {

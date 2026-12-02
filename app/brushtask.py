@@ -1,5 +1,4 @@
 from ast import literal_eval
-import base64
 import json
 import os
 import subprocess
@@ -11,35 +10,13 @@ from apscheduler.triggers.cron import CronTrigger
 import log
 from app.downloader import Downloader
 from app.helper import DbHelper
+from app.helper.db_helper import download_history_media
 from app.media.meta import MetaInfo
 from app.sites import Sites
 from app.utils import StringUtils, ExceptionUtils
 from app.utils.commons import singleton
-from config import Config, go_helper_path, run_go_helper
-
-
-class _BrushSubmission:
-    def __init__(self, candidate):
-        self.request = candidate["Brush"]
-        self.partial = self.request["Partial"]
-        self.fraction_rule = candidate["Rule"]
-        self.fraction_source = candidate["RuleSource"]
-        self.pending = False
-
-    def submit(self, content, config, directory, local_dir, tags, category, upload, download, ratio, minutes, media, save_path):
-        request = dict(brush=self.request, rule=self.fraction_rule or {}, ruleSource=self.fraction_source,
-                       clientType=config["type"], config=config["config"], directories=config["download_dir"],
-                       directory=directory or "", localDir=local_dir or "", category=category or "", tags=tags,
-                       uploadLimitKB=int(upload or 0), downloadLimitKB=int(download or 0),
-                       ratioLimit=round(float(ratio or 0), 2), seedingTimeLimit=int(minutes or 0))
-        request.update(media=media, savePath=save_path)
-        if isinstance(content, str):
-            request["magnet"] = content
-        else:
-            request["torrent"] = base64.b64encode(content).decode("ascii")
-        reply = json.loads(run_go_helper("brush-fraction" if self.partial else "brush-whole", payload=json.dumps(request).encode(), timeout=90))
-        self.pending = reply["Pending"]
-        return reply["Task"]
+from app.utils.types import EventType
+from config import Config, go_helper_path
 
 
 @singleton
@@ -180,7 +157,9 @@ class BrushTask(object):
                     scan.stdin.flush()
 
                 try:
-                    reply({"taskID": int(taskid), "generation": self._scan_generation})
+                    media = None
+                    index = 0
+                    reply({"taskID": int(taskid), "generation": self._scan_generation, "prepare": True})
                     for line in scan.stdout:
                         event = json.loads(line)
                         if event["op"] == "done":
@@ -189,16 +168,23 @@ class BrushTask(object):
                         if event["op"] == "expired":
                             log.warn(f"【Brush】任务 {taskid} 的 RSS 地址已过期")
                             return
-                        if event["op"] != "submit":
+                        if event["op"] == "failed" and event["index"] == index and media is not None:
+                            self.downloader.eventmanager.send_event(EventType.DownloadFail, {
+                                "media_info": media.to_dict(), "reason": event["message"]})
+                            log.warn(f"【Brush】{media.org_string}：{event['message']}")
+                            continue
+                        if event["op"] != "identify":
                             raise ValueError("无效刷流扫描事件")
+                        index = event["index"]
+                        media = None
+                        fields = None
                         try:
-                            added = self.__download_torrent(event["candidate"])
-                        except (OSError, subprocess.SubprocessError):
-                            raise
+                            media = self.__identify_candidate(event["candidate"])
+                            fields = {"type": media.type.value, "category": media.category,
+                                      "history": download_history_media(media)}
                         except Exception as err:
                             ExceptionUtils.exception_traceback(err)
-                            added = False
-                        reply({"index": event["index"], "accepted": added})
+                        reply({"index": index, "media": fields})
                     raise subprocess.SubprocessError("刷流扫描未完成")
                 finally:
                     # EOF releases the scan when a submission fails before its acknowledgement.
@@ -206,22 +192,15 @@ class BrushTask(object):
         except (OSError, ValueError, subprocess.SubprocessError):
             log.warn(f"【Brush】任务 {taskid} 暂停扫描，下次执行时重新核对")
 
-    def __download_torrent(self, candidate):
-        submission = _BrushSubmission(candidate)
-        brush = submission.request
+    def __identify_candidate(self, candidate):
+        brush = candidate["Brush"]
         media = MetaInfo(title=brush["Title"])
         media.set_torrent_info(site=candidate["SiteName"], enclosure=brush["Enclosure"], size=brush["Size"])
-        _, download_id, _, message = self.downloader.download(
-            media_info=media, brush_submission=submission, tag=candidate["Tags"],
-            is_paused=submission.partial, downloader_id=brush["Downloader"],
-            download_dir=candidate["SavePath"], download_setting="-2",
-            download_limit=candidate["Down"], upload_limit=candidate["Up"], skip_size_check=submission.partial)
-        if not download_id:
-            log.warn(f"【Brush】添加下载失败：{brush['Title']}，{message or '下载器未接收'}")
-            return False
-        if submission.pending:
-            raise subprocess.SubprocessError("刷流任务已启动，等待恢复记账")
-        return True
+        self.downloader.eventmanager.send_event(EventType.DownloadAdd, {
+            "media_info": media.to_dict(), "is_paused": brush["Partial"], "tag": candidate["Tags"],
+            "download_dir": candidate["SavePath"], "download_setting": "-2",
+            "downloader_id": brush["Downloader"], "torrent_file": None})
+        return media
 
     def stop_service(self):
         """

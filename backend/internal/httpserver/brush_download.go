@@ -12,6 +12,7 @@ import (
 
 	"github.com/0xforee/nas-tools/backend/internal/backuprestore"
 	"github.com/0xforee/nas-tools/backend/internal/config"
+	"github.com/0xforee/nas-tools/backend/internal/downloaderconfig"
 )
 
 // A pending row covers the gap between sending a request to the downloader
@@ -42,6 +43,7 @@ CREATE TRIGGER IF NOT EXISTS go_brush_whole_finished AFTER DELETE ON GO_BRUSH_SU
 BEGIN DELETE FROM GO_BRUSH_WHOLE WHERE token=OLD.token; END;`
 
 type brushDownloadRequest struct {
+	profile                                                                      *downloaderconfig.Downloader
 	ScanDigest                                                                   string `json:",omitempty"`
 	noticeLink                                                                   string
 	tags                                                                         []string
@@ -126,6 +128,18 @@ func reserveBrushDownload(ctx context.Context, db *sql.DB, q brushDownloadReques
 			return "", err
 		}
 		if current != q.ScanDigest {
+			return "", nil
+		}
+	}
+	if q.profile != nil {
+		client, err := downloaderconfig.GetIn(ctx, tx, q.profile.ID)
+		if errors.Is(err, downloaderconfig.ErrNotFound) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if client != *q.profile {
 			return "", nil
 		}
 	}

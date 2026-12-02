@@ -4,12 +4,10 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
 
-import log
 from app.utils import StringUtils
 from app.utils.mteam_utils import MteamUtils
-from app.utils.http_utils import RequestUtils
 from config import Config, run_go_helper
 
 
@@ -55,79 +53,21 @@ class Torrent:
                 return None, content, "", [], message
             folder, names = self._layout(content)
             return path, content, folder, names, ""
-        req = RequestUtils(
-            headers=ua,
-            cookies=cookie,
-            referer=referer,
-            proxies=Config().get_proxies() if proxy else None
-        ).get_res(url=url, allow_redirects=False)
-        redirects = 0
-        while req and req.status_code in (301, 302):
-            url = req.headers.get("Location")
-            redirects += 1
-            if not url or redirects > 10:
-                return None, None, "", [], "无效的种子下载重定向"
-            if url and url.startswith("magnet:"):
-                return None, url, "", [], "磁力链接"
-            req = RequestUtils(
-                headers=ua,
-                cookies=cookie,
-                referer=referer,
-                proxies=Config().get_proxies() if proxy else None
-            ).get_res(url=url, allow_redirects=False)
-        if req and req.status_code == 200:
-            if not req.content:
-                return None, None, "", [], "未下载到种子数据"
-            # 解析内容格式
-            if req.content.startswith(b"magnet:"):
-                # 磁力链接
-                return None, req.text, "", [], "磁力链接"
-            elif not req.content.startswith(b"d") and "下载种子文件" in req.text:
-                # 首次下载提示页面
-                skip_flag = False
-                try:
-                    form = re.findall(r'<form.*?action="(.*?)".*?>(.*?)</form>', req.text, re.S)
-                    if form:
-                        action = form[0][0]
-                        if not action or action == "?":
-                            action = url
-                        elif not action.startswith('http'):
-                            action = StringUtils.get_base_url(url) + action
-                        inputs = re.findall(r'<input.*?name="(.*?)".*?value="(.*?)".*?>', form[0][1], re.S)
-                        if action and inputs:
-                            data = {}
-                            for item in inputs:
-                                data[item[0]] = item[1]
-                            # 改写req
-                            req = RequestUtils(
-                                headers=ua,
-                                cookies=cookie,
-                                referer=referer,
-                                proxies=Config().get_proxies() if proxy else None
-                            ).post_res(url=action, data=data)
-                            if req and req.status_code == 200:
-                                skip_flag = True
-                            elif req is not None:
-                                log.warn(f"【Downloader】触发了站点首次种子下载，且无法自动跳过，"
-                                         f"返回码：{req.status_code}，错误原因：{req.reason}")
-                            else:
-                                log.warn("【Downloader】无法通过站点首次种子下载提示")
-                except Exception:
-                    log.warn("【Downloader】处理站点首次种子下载提示失败")
-
-                if not skip_flag:
-                    return None, None, "", [], "种子数据有误，请确认链接是否正确，如为PT站点则需手工在站点下载一次种子"
-            content = req.content
-            folder, names = self._layout(content)
-            filename = self.__get_url_torrent_filename(req, url) or folder or names[0]
-            path = self._save_content(self._torrent_temp_path, filename, content)
-            return path, content, folder, names, ""
-        elif req is None:
-            return None, None, "", [], "无法打开种子链接"
-        elif req.status_code == 429:
+        if isinstance(cookie, dict):
+            cookie = "; ".join(f"{name}={value}" for name, value in cookie.items())
+        headers = ua if isinstance(ua, dict) else None
+        query = {"url": url, "cookie": cookie or "", "ua": ua if isinstance(ua, str) else Config().get_ua(),
+                 "headers": headers,
+                 "referer": referer or "", "proxies": Config().get_proxies() if proxy else None,
+                 "directory": os.path.abspath(self._torrent_temp_path)}
+        result = json.loads(run_go_helper("site-torrent", payload=json.dumps(query).encode(), timeout=90))
+        if result.get("magnet"):
+            return None, result["magnet"], "", [], "磁力链接"
+        if result.get("status") == 429:
             return None, None, "", [], "触发站点流控，请稍后重试"
-        else:
-            return None, None, "", [], "下载种子出错，状态码：%s" % req.status_code
+        if "status" in result:
+            return None, None, "", [], f"下载种子出错，状态码：{result['status']}"
+        return result["path"], self._read_bytes(result["path"]), result.get("folder", ""), result["files"], ""
 
     def __download_mteam(self, url, ua, proxy):
         try:
@@ -199,29 +139,6 @@ class Torrent:
             return content, folder, files, ""
         except (OSError, ValueError, subprocess.SubprocessError):
             return None, "", [], "读取或解析种子文件失败"
-
-    @staticmethod
-    def __get_url_torrent_filename(req, url):
-        """
-        从下载请求中获取种子文件名
-        """
-        if not req:
-            return ""
-        disposition = req.headers.get('content-disposition') or ""
-        file_name = re.findall(r"filename=\"?(.+)\"?", disposition)
-        if file_name:
-            file_name = unquote(file_name[0].split(";")[0].strip())
-            try:
-                file_name = file_name.encode("latin-1").decode("utf-8")
-            except UnicodeError:
-                pass
-            if file_name.endswith('"'):
-                file_name = file_name[:-1]
-        elif url and url.endswith(".torrent"):
-            file_name = unquote(url.split("/")[-1])
-        else:
-            file_name = ""
-        return file_name.replace('/', '')
 
     @staticmethod
     def get_intersection_episodes(target, source, title):

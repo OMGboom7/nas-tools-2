@@ -238,15 +238,17 @@ func (s *brushFeedScan) run(ctx context.Context, taskID int64, generation string
 
 func BrushScanCommand(ctx context.Context, path, catalogPath string, in io.Reader, out io.Writer) error {
 	lines := bufio.NewScanner(in)
+	lines.Buffer(make([]byte, 4096), 2<<20)
 	read := func(dst any) error {
 		if !lines.Scan() {
 			return io.ErrUnexpectedEOF
 		}
-		return decodeFuzzyDocument(lines.Text(), dst, 64<<10)
+		return decodeFuzzyDocument(lines.Text(), dst, 2<<20)
 	}
 	var start struct {
 		TaskID     int64
 		Generation string
+		Prepare    bool
 	}
 	if err := read(&start); err != nil {
 		return err
@@ -297,6 +299,9 @@ func BrushScanCommand(ctx context.Context, path, catalogPath string, in io.Reade
 	enc := json.NewEncoder(out)
 	count, err := scan.run(ctx, start.TaskID, start.Generation, func(candidate brushScanCandidate) (bool, error) {
 		index++
+		if start.Prepare {
+			return scan.submitWithMedia(ctx, path, candidate, index, enc, read)
+		}
 		if err := enc.Encode(map[string]any{"op": "submit", "index": index, "candidate": candidate}); err != nil {
 			return false, err
 		}

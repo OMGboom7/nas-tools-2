@@ -235,7 +235,14 @@ func (store *Store) List(ctx context.Context) ([]Downloader, error) {
 }
 
 func (store *Store) Get(ctx context.Context, id int64) (Downloader, error) {
-	row := store.database.QueryRowContext(ctx, "SELECT ID, COALESCE(NAME,''), COALESCE(ENABLED,0), COALESCE(TYPE,''), COALESCE(TRANSFER,0), COALESCE(ONLY_NASTOOL,0), COALESCE(MATCH_PATH,0), COALESCE(RMT_MODE,''), COALESCE(CONFIG,'{}'), COALESCE(DOWNLOAD_DIR,'[]') FROM DOWNLOADER WHERE ID = ?", id)
+	return GetIn(ctx, store.database, id)
+}
+
+// GetIn reads the configured client inside a download reservation transaction.
+func GetIn(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, id int64) (Downloader, error) {
+	row := db.QueryRowContext(ctx, "SELECT ID, COALESCE(NAME,''), COALESCE(ENABLED,0), COALESCE(TYPE,''), COALESCE(TRANSFER,0), COALESCE(ONLY_NASTOOL,0), COALESCE(MATCH_PATH,0), COALESCE(RMT_MODE,''), COALESCE(CONFIG,'{}'), COALESCE(DOWNLOAD_DIR,'[]') FROM DOWNLOADER WHERE ID = ?", id)
 	item, err := scanDownloader(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Downloader{}, ErrNotFound

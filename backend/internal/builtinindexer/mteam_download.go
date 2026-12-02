@@ -94,14 +94,14 @@ func IsSignedMTeamDownload(raw string) bool {
 	return ok && target.id == ""
 }
 
-type mteamFile struct {
+type siteTorrentFile struct {
 	content  []byte
 	filename string
 	magnet   string
 }
 
-func fetchMTeamFile(ctx context.Context, raw, key, ua string, transport http.RoundTripper) (mteamFile, error) {
-	var empty mteamFile
+func fetchMTeamFile(ctx context.Context, raw, key, ua string, transport http.RoundTripper) (siteTorrentFile, error) {
+	var empty siteTorrentFile
 	target, ok := parseMTeamLocator(raw)
 	if !ok || strings.ContainsAny(ua, "\r\n") {
 		return empty, ErrConfig
@@ -150,7 +150,7 @@ func fetchMTeamFile(ctx context.Context, raw, key, ua string, transport http.Rou
 		return empty, ErrResponse
 	}
 	if len(content) <= 4096 && bytes.HasPrefix(content, []byte("magnet:?")) && externalindexer.ValidDownloadURL(string(content)) {
-		return mteamFile{magnet: string(content)}, nil
+		return siteTorrentFile{magnet: string(content)}, nil
 	}
 	meta, err := torrentmeta.Parse(content)
 	if err != nil {
@@ -170,7 +170,7 @@ func fetchMTeamFile(ctx context.Context, raw, key, ua string, transport http.Rou
 	if !strings.HasSuffix(strings.ToLower(name), ".torrent") {
 		name += ".torrent"
 	}
-	return mteamFile{content: content, filename: name}, nil
+	return siteTorrentFile{content: content, filename: name}, nil
 }
 
 func safeTorrentBasename(name string) bool {
@@ -197,7 +197,7 @@ func FetchMTeamLink(ctx context.Context, raw, key, ua string, transport http.Rou
 
 // The legacy downloader requires a recognizable basename and a local file.
 // Separate concurrent requests must never overwrite another caller's metainfo.
-func saveMTeamFile(dir string, f mteamFile) (string, error) {
+func saveSiteTorrentFile(dir string, f siteTorrentFile) (string, error) {
 	name := filepath.Join(dir, f.filename)
 	out, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
@@ -214,6 +214,15 @@ func saveMTeamFile(dir string, f mteamFile) (string, error) {
 		return "", err
 	}
 	return name, nil
+}
+
+// FetchCachedMTeam preserves the original metainfo file alongside its layout.
+func FetchCachedMTeam(ctx context.Context, raw, key, ua, dir string, transport http.RoundTripper) (SiteTorrent, error) {
+	file, err := fetchMTeamFile(ctx, raw, key, ua, transport)
+	if err != nil {
+		return SiteTorrent{}, err
+	}
+	return cacheSiteTorrent(dir, file)
 }
 
 func MTeamDownloadCommand(ctx context.Context, in io.Reader, out io.Writer) error {
@@ -245,7 +254,7 @@ func MTeamDownloadCommand(ctx context.Context, in io.Reader, out io.Writer) erro
 	if f.magnet != "" {
 		return json.NewEncoder(out).Encode(map[string]string{"magnet": f.magnet})
 	}
-	name, err := saveMTeamFile(q.Directory, f)
+	name, err := saveSiteTorrentFile(q.Directory, f)
 	if err != nil {
 		return err
 	}

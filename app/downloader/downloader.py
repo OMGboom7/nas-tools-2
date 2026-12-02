@@ -273,8 +273,7 @@ class Downloader:
                  proxy=None,
                  receipt_sender=None,
                  batch=None,
-                 rss_article=None,
-                 brush_submission=None):
+                 rss_article=None):
         """
         添加下载任务，根据当前使用的下载器分别调用不同的客户端处理
         :param media_info: 需下载的媒体信息，含URL地址
@@ -393,10 +392,9 @@ class Downloader:
             return downloader_id, None, None, "自定义 RSS 下载器不可用"
         if batch and batch.get("partial") and not (recorded and downloader_conf["type"] in ("qbittorrent", "transmission")):
             return downloader_id, None, None, "当前下载器无法选择剧集文件"
-        brush = brush_submission is not None
-        downloader = None if recorded or brush else self.__get_client(downloader_id)
+        downloader = None if recorded else self.__get_client(downloader_id)
 
-        if not downloader_conf or (not recorded and not brush and not downloader):
+        if not downloader_conf or (not recorded and not downloader):
             __download_fail("请检查下载设置所选下载器是否有效且启用")
             return None, None, None, f"下载设置 {download_setting_name} 所选下载器失效"
         downloader_name = downloader_conf.get("name")
@@ -479,15 +477,7 @@ class Downloader:
             download_id = None
             if batch is not None:
                 batch["pending"] = True
-            if brush:
-                download_id = brush_submission.submit(
-                    content, downloader_conf, download_dir, container_path, tags, category, upload_limit,
-                    download_limit, ratio_limit, seeding_time_limit,
-                    download_history_media(media_info), save_dir)
-                if not download_id:
-                    return downloader_id, None, None, "刷流资源已预留或任务已变更"
-                ret = True
-            elif recorded:
+            if recorded:
                 try:
                     receipt = self.__submit_recorded_download(
                         media_info, content, in_from, sender, user_name, downloader_conf, download_setting_name,
@@ -555,7 +545,7 @@ class Downloader:
                 return downloader_id, None, None, "下载器已响应，任务编号尚未确认，请先核对原任务"
             # 添加下载成功
             if ret:
-                if not brush and not recorded and downloader.get_type() == DownloaderType.TR:
+                if not recorded and downloader.get_type() == DownloaderType.TR:
                     downloader.change_torrent(tid=download_id,
                                               tag=tags,
                                               upload_limit=upload_limit,
@@ -564,7 +554,7 @@ class Downloader:
                                               seeding_time_limit=seeding_time_limit)
                 # 登记下载历史，记录下载目录
                 warning = ""
-                if not recorded and not brush:
+                if not recorded:
                     try:
                         self.dbhelper.insert_download_history(media_info=media_info, downloader=downloader_id,
                                                               download_id=download_id, save_dir=save_dir)
