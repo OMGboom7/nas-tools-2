@@ -1,19 +1,20 @@
 import bisect
 import datetime
 import hashlib
+import json
 import random
 import re
 import os
+from functools import lru_cache
 from urllib import parse
 
-import cn2an
 import dateparser
 import dateutil.parser
 import zhconv
 
 from app.utils.exception_utils import ExceptionUtils
 from app.utils.types import MediaType
-from config import Config
+from config import Config, run_go_helper
 
 class StringUtils:
 
@@ -327,45 +328,14 @@ class StringUtils:
         return cleaned_name
 
     @staticmethod
+    @lru_cache(maxsize=128)
     def get_keyword_from_string(content):
         """
         从搜索关键字中拆分中年份、季、集、类型
         """
-        if not content:
-            return None, None, None, None, None
-        # 去掉查询中的电影或电视剧关键字
-        if re.search(r'^电视剧|\s+电视剧|^动漫|\s+动漫', content):
-            mtype = MediaType.TV
-        else:
-            mtype = None
-        content = re.sub(r'^电影|^电视剧|^动漫|\s+电影|\s+电视剧|\s+动漫', '', content).strip()
-        # 稍微切一下剧集吧
-        season_num = None
-        episode_num = None
-        year = None
-        season_re = re.search(r"第\s*([0-9一二三四五六七八九十]+)\s*季", content, re.IGNORECASE)
-        if season_re:
-            mtype = MediaType.TV
-            season_num = int(cn2an.cn2an(season_re.group(1), mode='smart'))
-        episode_re = re.search(r"第\s*([0-9一二三四五六七八九十百零]+)\s*集", content, re.IGNORECASE)
-        if episode_re:
-            mtype = MediaType.TV
-            episode_num = int(cn2an.cn2an(episode_re.group(1), mode='smart'))
-            if episode_num and not season_num:
-                season_num = 1
-        year_re = re.search(r"[\s(]+(\d{4})[\s)]*", content)
-        if year_re:
-            year = year_re.group(1)
-        key_word = re.sub(
-            r'第\s*[0-9一二三四五六七八九十]+\s*季|第\s*[0-9一二三四五六七八九十百零]+\s*集|[\s(]+(\d{4})[\s)]*', '',
-            content,
-            flags=re.IGNORECASE).strip()
-        if key_word:
-            key_word = re.sub(r'\s+', ' ', key_word)
-        if not key_word:
-            key_word = year
-
-        return mtype, key_word, season_num, episode_num, year, content
+        parsed = json.loads(run_go_helper("parse-search-keyword", payload=(content or "").encode("utf-8")))
+        return (MediaType.TV if parsed["tv"] else None, parsed["title"] or None,
+                parsed["season"], parsed["episode"], parsed["year"] or None, parsed["content"])
 
     @staticmethod
     def generate_random_str(randomlength=16):

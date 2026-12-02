@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 )
 
 func (service subscriptionService) serveCompatTVSeasons(response http.ResponseWriter, request *http.Request) {
@@ -72,37 +74,7 @@ func (service subscriptionService) fetchNativeTVSeasons(ctx context.Context, id 
 		if number <= 0 {
 			continue
 		}
-		seasons = append(seasons, tvSeasonOption{Text: "第" + chineseSeasonNumber(number) + "季", Num: number})
+		seasons = append(seasons, tvSeasonOption{Text: "第" + mediameta.ChineseSeasonNumber(number) + "季", Num: number})
 	}
 	return seasons, nil
-}
-
-func chineseSeasonNumber(number int) string {
-	if number <= 0 || number > 9999 {
-		return strconv.Itoa(number)
-	}
-	digits := []string{"零", "一", "二", "三", "四", "五", "六", "七", "八", "九"}
-	units := []string{"", "十", "百", "千"}
-	parts := []string{}
-	zero := false
-	for place := 3; place >= 0; place-- {
-		base := 1
-		for i := 0; i < place; i++ {
-			base *= 10
-		}
-		digit := (number / base) % 10
-		if digit == 0 {
-			zero = len(parts) > 0
-			continue
-		}
-		if zero {
-			parts = append(parts, "零")
-			zero = false
-		}
-		if !(place == 1 && digit == 1 && len(parts) == 0) {
-			parts = append(parts, digits[digit])
-		}
-		parts = append(parts, units[place])
-	}
-	return strings.Join(parts, "")
 }

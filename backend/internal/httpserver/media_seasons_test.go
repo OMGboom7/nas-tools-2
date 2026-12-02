@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/0xforee/nas-tools/backend/internal/config"
+	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 )
 
 func TestTVSeasonListUsesNativeTMDB(t *testing.T) {
@@ -126,7 +127,7 @@ func TestTVSeasonListResolvesBangumiIDWithoutPython(t *testing.T) {
 
 func TestChineseSeasonNumber(t *testing.T) {
 	for number, want := range map[int]string{1: "一", 10: "十", 11: "十一", 20: "二十", 100: "一百", 101: "一百零一", 110: "一百一十", 1001: "一千零一"} {
-		if got := chineseSeasonNumber(number); got != want {
+		if got := mediameta.ChineseSeasonNumber(number); got != want {
 			t.Fatalf("%d -> %s, want %s", number, got, want)
 		}
 	}

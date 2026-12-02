@@ -21,6 +21,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/externalindexer"
 	"github.com/0xforee/nas-tools/backend/internal/filterconfig"
 	"github.com/0xforee/nas-tools/backend/internal/httpserver"
+	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 	"github.com/0xforee/nas-tools/backend/internal/mediasync"
 	"github.com/0xforee/nas-tools/backend/internal/notificationtemplate"
 	"github.com/0xforee/nas-tools/backend/internal/pluginpage"
@@ -282,6 +283,13 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "save-subscription" {
 		if err := httpserver.ResolvedSubscriptionCommand(context.Background(), config.ApplicationPath(), os.Stdin, os.Stdout); err != nil {
 			slog.Error("subscription write unavailable")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "parse-search-keyword" {
+		if err := mediameta.SearchKeywordCommand(os.Stdin, os.Stdout); err != nil {
+			slog.Error("invalid media search keyword")
 			os.Exit(1)
 		}
 		return
