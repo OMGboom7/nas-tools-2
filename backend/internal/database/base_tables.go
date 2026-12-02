@@ -1,5 +1,7 @@
 package database
 
+import "github.com/0xforee/nas-tools/backend/internal/initialsql"
+
 // The original SQLite tables used by the transitional service. DDL for a
 // table and its indexes is applied together when that table is first created.
 type initialTable struct {
@@ -486,16 +488,7 @@ CREATE INDEX "ix_TRANSFER_HISTORY_DATE" ON "TRANSFER_HISTORY" ("DATE");
 CREATE INDEX "ix_TRANSFER_HISTORY_SOURCE_FILENAME" ON "TRANSFER_HISTORY" ("SOURCE_FILENAME");
 CREATE INDEX "ix_TRANSFER_HISTORY_SOURCE_PATH" ON "TRANSFER_HISTORY" ("SOURCE_PATH");
 CREATE INDEX "ix_TRANSFER_HISTORY_TITLE" ON "TRANSFER_HISTORY" ("TITLE");`},
-	{"TRANSFER_UNKNOWN", `CREATE TABLE "TRANSFER_UNKNOWN" (
-	"ID" INTEGER NOT NULL,
-	"PATH" TEXT,
-	"DEST" TEXT,
-	"MODE" TEXT,
-	"STATE" TEXT,
-	PRIMARY KEY ("ID")
-);
-CREATE INDEX "ix_TRANSFER_UNKNOWN_PATH" ON "TRANSFER_UNKNOWN" ("PATH");
-CREATE INDEX "ix_TRANSFER_UNKNOWN_STATE" ON "TRANSFER_UNKNOWN" ("STATE");`},
+	{"TRANSFER_UNKNOWN", initialsql.TransferUnknown},
 	{"USERRSS_TASK_HISTORY", `CREATE TABLE "USERRSS_TASK_HISTORY" (
 	"ID" INTEGER NOT NULL,
 	"TASK_ID" TEXT,

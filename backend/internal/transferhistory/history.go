@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xforee/nas-tools/backend/internal/initialsql"
 	"github.com/0xforee/nas-tools/backend/internal/transfercache"
 )
 
@@ -130,6 +131,20 @@ func RecordTx(ctx context.Context, tx *sql.Tx, q RecordInput) error {
 		}
 	}
 	return transfercache.RecordPath(ctx, tx, path)
+}
+
+func RecordUnknownTx(ctx context.Context, tx *sql.Tx, path, dest, mode string) error {
+	exists, err := countRows(ctx, tx, "sqlite_master WHERE type='table' AND name='TRANSFER_UNKNOWN'")
+	if err != nil {
+		return err
+	}
+	if exists == 0 {
+		if _, err := tx.ExecContext(ctx, initialsql.TransferUnknown); err != nil {
+			return err
+		}
+	}
+	_, err = recordUnknown(ctx, tx, request{RecordInput: RecordInput{Path: path, Dest: dest, Mode: mode}})
+	return err
 }
 
 // The result determines whether the original caller should include this file in its alert.

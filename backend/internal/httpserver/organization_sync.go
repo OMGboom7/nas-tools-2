@@ -59,7 +59,7 @@ func validateDirectSyncGraph(current organization.SyncRecord, records []organiza
 		return err
 	}
 	for _, record := range records {
-		if record.Enabled != 1 {
+		if record.Enabled != 1 && record.ID != current.ID {
 			continue
 		}
 		other, err := configuredSyncPath(record.Source)

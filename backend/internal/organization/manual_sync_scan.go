@@ -212,7 +212,7 @@ func manualSyncCommand(ctx context.Context, path string, in io.Reader, out io.Wr
 		}
 		return nil
 	}
-	return runManualRecords(ctx, records, direct, inventory, encoder.Encode)
+	return runManualRecords(ctx, records, direct, inventory, encoder.Encode, false)
 }
 
 func loadManualRecords(ctx context.Context, path string, ids []int64) ([]SyncRecord, error) {
@@ -228,10 +228,15 @@ func loadManualRecords(ctx context.Context, path string, ids []int64) ([]SyncRec
 // ErrSyncNeedsRecognition is returned before a run mutates files or history.
 var ErrSyncNeedsRecognition = errors.New("directory synchronization requires recognition")
 
-// StartDirectSyncRun admits one complete selection under the startup guard.
+type ManualRecognition struct {
+	Check func(context.Context, SyncRecord) error
+	Run   func(context.Context, string, SyncRecord, []string) error
+}
+
+// StartManualSyncRun admits one complete selection under the startup guard.
 // On success done is called exactly once, after all guards and the database
 // have been released. The request can finish while the service owns the run.
-func StartDirectSyncRun(ctx, runCtx context.Context, path string, ids []int64, done func(error)) error {
+func StartManualSyncRun(ctx, runCtx context.Context, path string, ids []int64, recognition *ManualRecognition, done func(error)) error {
 	release, err := backuprestore.HoldStartup(path)
 	if err != nil {
 		return err
@@ -242,9 +247,16 @@ func StartDirectSyncRun(ctx, runCtx context.Context, path string, ids []int64, d
 		return err
 	}
 	for _, record := range records {
-		if record.Rename != 0 {
+		if record.Rename == 0 {
+			continue
+		}
+		if recognition == nil {
 			release()
 			return ErrSyncNeedsRecognition
+		}
+		if err := recognition.Check(ctx, record); err != nil {
+			release()
+			return err
 		}
 	}
 	if len(records) == 0 {
@@ -258,10 +270,14 @@ func StartDirectSyncRun(ctx, runCtx context.Context, path string, ids []int64, d
 		return err
 	}
 	go func() {
-		err := runManualRecords(runCtx, records, direct, nil, func(v any) error {
+		var run func(SyncRecord, []string) error
+		if recognition != nil {
+			run = func(r SyncRecord, paths []string) error { return recognition.Run(runCtx, path, r, paths) }
+		}
+		err := runManualRecords(runCtx, records, direct, run, func(v any) error {
 			slog.Error("directory synchronization failed", "detail", v)
 			return nil
-		})
+		}, true)
 		direct.db.Close()
 		release()
 		done(err)
@@ -269,7 +285,7 @@ func StartDirectSyncRun(ctx, runCtx context.Context, path string, ids []int64, d
 	return nil
 }
 
-func runManualRecords(ctx context.Context, records []SyncRecord, direct *directSync, inventory func(SyncRecord, []string) error, report func(any) error) error {
+func runManualRecords(ctx context.Context, records []SyncRecord, direct *directSync, inventory func(SyncRecord, []string) error, report func(any) error, background bool) error {
 	var scanErr error
 	for _, r := range records {
 		paths, err := manualSyncPaths(ctx, r)
@@ -308,7 +324,13 @@ func runManualRecords(ctx context.Context, records []SyncRecord, direct *directS
 				return ErrSyncNeedsRecognition
 			}
 			if err := inventory(r, paths); err != nil {
-				return err
+				if !background || ctx.Err() != nil {
+					return err
+				}
+				scanErr = err
+				if err := report(map[string]any{"failed": r.ID, "message": err.Error()}); err != nil {
+					return err
+				}
 			}
 		}
 	}

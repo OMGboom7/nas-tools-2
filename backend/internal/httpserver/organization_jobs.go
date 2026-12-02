@@ -193,6 +193,9 @@ func (api organizationAPI) validateJobConfiguration(ctx context.Context, job org
 	if organization.Digest(snapshot) != job.Definition.ConfigDigest {
 		return organization.ErrState
 	}
+	if s := job.Definition.Sync; s != nil && s.Manual {
+		api.manualRecord = s.Record.ID
+	}
 	roots, err := api.roots(ctx)
 	if err != nil {
 		return err

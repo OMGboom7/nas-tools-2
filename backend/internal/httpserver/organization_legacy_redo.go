@@ -191,7 +191,7 @@ func (api organizationAPI) legacyRedoPlan(ctx context.Context, kind string, id i
 	return api.legacyTargetPlans(ctx, roots, input, dest, &organization.LegacyOrganizationOrigin{Action: "redo", Kind: kind, RecordID: strconv.FormatInt(id, 10), Actor: actor}, false)
 }
 
-func (api organizationAPI) runLegacyRedo(ctx context.Context, id string, sourceRemoval bool) (organization.Job, error) {
+func (api organizationAPI) runSavedOrganizationJob(ctx context.Context, id string, sourceRemoval bool) (organization.Job, error) {
 	job, err := api.jobs.Get(ctx, id)
 	if err != nil {
 		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

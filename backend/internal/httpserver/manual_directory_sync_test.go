@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/config"
 	"github.com/0xforee/nas-tools/backend/internal/database"
@@ -36,7 +37,7 @@ func TestManualDirectorySyncREST(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(from, "sample.mkv"), []byte(name), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.Exec("INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,DEST,MODE,RENAME,ENABLED) VALUES(?,?,?,?,?,?)", i+1, from, to, []string{"复制", "copy", "copy"}[i], i == 2, i != 1); err != nil {
+		if _, err := db.Exec("INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,DEST,MODE,RENAME,ENABLED) VALUES(?,?,?,?,?,?)", i+1, from, to, []string{"复制", "copy", "rclonecopy"}[i], i == 2, i != 1); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,7 +80,7 @@ func TestManualDirectorySyncREST(t *testing.T) {
 		call(h, "GET", one+"?sid=0", "fixture", 400, "编号")
 		call(h, "GET", one+"?sid=x", "fixture", 400, "编号")
 	}
-	call(pure, "GET", all, "fixture", 501, "重命名")
+	call(pure, "GET", all, "fixture", 501, "识别整理方式")
 	call(mixed, "GET", all, "Bearer fixture", 200, "legacy")
 	if _, err := os.Stat(filepath.Join(dir, "library-direct", "sample.mkv")); !os.IsNotExist(err) {
 		t.Fatal("mixed selection partially executed", err)
@@ -103,4 +104,140 @@ func TestManualDirectorySyncREST(t *testing.T) {
 	if err := db.QueryRow("SELECT COUNT(*) FROM SYNC_HISTORY").Scan(&count); err != nil || count != 2 || forwarded.Load() != 1 {
 		t.Fatal(count, forwarded.Load(), err)
 	}
+}
+
+func TestManualRecognizedSyncStandalone(t *testing.T) {
+	for _, mode := range []string{"copy", "link", "softlink", "move"} {
+		t.Run(mode, func(t *testing.T) {
+			f, _, target, _ := organizationFixture(t)
+			// The disabled record is not an exposed browsing root or a downloader root.
+			source := t.TempDir()
+			const release = "Movie.2026.1080p"
+			for _, name := range []string{release + ".mkv", release + ".zh.srt", "keep.txt", "Movie.Sample.2026.mkv", "child/deep/Show.S01E01.mkv", "child/deep/Show.S01E01.en.srt"} {
+				organizationFile(t, source, name)
+			}
+			tv := t.TempDir()
+			if err := config.NewStore(f.path).Update(map[string]any{"security.api_key": "manual-test", "media.tv_path": tv}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.db.Exec("INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,MODE,RENAME,ENABLED) VALUES(7,?,?,1,0)", source, mode); err != nil {
+				t.Fatal(err)
+			}
+			api := monitorRebuild(t, f)
+			run := func(path string) {
+				t.Helper()
+				r := httptest.NewRequest("GET", path, nil)
+				r.Header.Set("Authorization", "Bearer manual-test")
+				w := httptest.NewRecorder()
+				f.handler.ServeHTTP(w, r)
+				if w.Code != 200 {
+					t.Fatal(w.Code, w.Body.String())
+				}
+				waitManualService(f)
+			}
+			count := func(n int) {
+				t.Helper()
+				jobs, err := api.jobs.List(t.Context())
+				if err != nil || len(jobs) != n {
+					t.Fatal("jobs", len(jobs), err)
+				}
+				for _, j := range jobs {
+					if j.State != "completed" || len(j.Items) != 2 || j.Sync == nil || !j.Sync.Manual {
+						t.Fatal(j.State, j.Items)
+					}
+					for _, i := range j.Items {
+						dst := filepath.Join(j.Definition.TargetRoot, i.Target)
+						assertOrganizationMoveBytes(t, dst, "original-media")
+						expectedRoot := target
+						if strings.HasPrefix(i.Source, "child/") {
+							expectedRoot = tv
+						}
+						physical, err := filepath.EvalSymlinks(expectedRoot)
+						if err != nil || physical != j.Definition.TargetRoot {
+							t.Fatal("unexpected media library", i.Source, j.Definition.TargetRoot, err)
+						}
+						installed, err := os.Lstat(dst)
+						if err != nil || (installed.Mode()&os.ModeSymlink != 0) != (mode == "softlink") {
+							t.Fatal("unexpected destination type", dst, err)
+						}
+						if mode == "link" || mode == "copy" {
+							original, err := os.Stat(filepath.Join(source, i.Source))
+							if err != nil || os.SameFile(original, installed) != (mode == "link") {
+								t.Fatal("unexpected destination identity", dst, err)
+							}
+						}
+						if mode == "move" {
+							if _, err := os.Lstat(filepath.Join(source, i.Source)); !os.IsNotExist(err) {
+								t.Fatal("move source", err)
+							}
+						}
+					}
+				}
+			}
+			run("/api/v1/sync/run")
+			count(0)
+			run("/api/v1/sync/directory/run?sid=7")
+			count(0)
+			old := time.Now().Add(-time.Hour)
+			for _, name := range []string{release + ".mkv", release + ".zh.srt", "child/deep/Show.S01E01.mkv", "child/deep/Show.S01E01.en.srt"} {
+				if err := os.Chtimes(filepath.Join(source, name), old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run("/api/v1/sync/directory/run?sid=7")
+			count(2)
+			target, err := filepath.EvalSymlinks(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tv, err = filepath.EvalSymlinks(tv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var n int
+			if err := f.db.QueryRow("SELECT COUNT(*) FROM TRANSFER_HISTORY WHERE SOURCE='目录同步' AND DEST IN (?,?)", target, tv).Scan(&n); err != nil || n != 2 {
+				t.Fatal(n, err)
+			}
+			if _, err := f.db.Exec("UPDATE CONFIG_SYNC_PATHS SET ENABLED=1 WHERE ID=7"); err != nil {
+				t.Fatal(err)
+			}
+			api = monitorRebuild(t, f)
+			run("/api/v1/sync/run")
+			count(2)
+			for _, keep := range []string{"keep.txt", "Movie.Sample.2026.mkv"} {
+				assertOrganizationMoveBytes(t, filepath.Join(source, keep), "original-media")
+			}
+		})
+	}
+}
+
+func TestManualRecognizedSyncUnknown(t *testing.T) {
+	f, source, target, _ := organizationFixture(t)
+	unknown := t.TempDir()
+	if err := config.NewStore(f.path).Update(map[string]any{"media.unknown_path": unknown}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,DEST,RENAME,MODE,ENABLED) VALUES(7,?,?,1,'复制',1)`, source, target); err != nil {
+		t.Fatal(err)
+	}
+	organizationFile(t, source, "Unknown.2026.mkv")
+	f.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Hostname() != "tmdb.test" {
+			t.Fatal(r.URL.Hostname())
+		}
+		return jsonResponse(r, `{"results":[]}`), nil
+	})
+	monitorRebuild(t, f)
+	for range 2 {
+		w := nativeJSONRequest(f.handler, "POST", "/do", f.token, `{"cmd":"sch","data":{"item":"sync"}}`)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		waitManualService(f)
+	}
+	var n int
+	if err := f.db.QueryRow("SELECT count(*) FROM TRANSFER_UNKNOWN WHERE PATH=? AND STATE='N'", filepath.Join(source, "Unknown.2026.mkv")).Scan(&n); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	assertOrganizationMoveBytes(t, filepath.Join(unknown, filepath.Base(source), "Unknown.2026.mkv"), "original-media")
 }

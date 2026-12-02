@@ -22,6 +22,7 @@ type SyncRecord struct {
 	NullFields    []string `json:"nullFields,omitempty"`
 }
 type SyncOrigin struct {
+	Manual            bool       `json:"manual,omitempty"`
 	MonitorGeneration string     `json:"monitorGeneration,omitempty"`
 	MonitorEvent      string     `json:"monitorEvent,omitempty"`
 	Record            SyncRecord `json:"record"`
@@ -145,7 +146,7 @@ func verifySyncRecord(ctx context.Context, reader syncReader, d Definition) erro
 	if err != nil {
 		return err
 	}
-	if r.Enabled != 1 || Digest(r) != Digest(d.Sync.Record) {
+	if r.Enabled != 1 && !d.Sync.Manual || Digest(r) != Digest(d.Sync.Record) {
 		return ErrState
 	}
 	records, err := listSync(ctx, reader)

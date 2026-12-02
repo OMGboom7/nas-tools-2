@@ -550,6 +550,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	}
 	organizer := organizationAPI{service: subscriptions, auth: nativeAuth, jobs: organizationJobs, records: organizationRecords, pureGo: cfg.DisableLegacy, recognition: mediaNameAPI{service: subscriptions, categories: mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}}}
 	if cfg.DisableLegacy {
+		if organizer.jobs != nil {
+			mediaSync.manualJobs.recognition = &organization.ManualRecognition{Check: organizer.checkManualRecognition, Run: organizer.runManualRecognition}
+		}
 		organizer.rclone = remotestore.Factory{ConfigFile: cfg.RcloneConfigFile, Binary: cfg.RcloneBinary}
 		organizer.minio = remotestore.Factory{Driver: "minio", ConfigFile: cfg.MinioConfigFile, CAFile: cfg.MinioCAFile}
 	}

@@ -38,7 +38,7 @@ func (service siteService) manualDirectorySync(path string, jobs *manualSyncJobs
 		if err := jobs.startDirectory(r.Context(), path, ids); err != nil {
 			if errors.Is(err, organization.ErrSyncNeedsRecognition) {
 				if legacy == nil {
-					writeAPIError(w, 501, 501, "所选目录需要识别和重命名，当前独立服务尚未接管这类手动同步")
+					writeAPIError(w, 501, 501, "当前独立服务尚未接管所选目录的识别整理方式")
 					return
 				}
 				legacy.ServeHTTP(w, r)
@@ -63,7 +63,7 @@ func (jobs *manualSyncJobs) startDirectory(ctx context.Context, path string, ids
 		jobs.mu.RUnlock()
 		return jobs.parent.Err()
 	}
-	err := organization.StartDirectSyncRun(ctx, jobs.parent, path, ids, func(err error) {
+	err := organization.StartManualSyncRun(ctx, jobs.parent, path, ids, jobs.recognition, func(err error) {
 		defer jobs.mu.RUnlock()
 		if err != nil {
 			slog.Error("manual directory synchronization did not finish", "error", err)

@@ -70,7 +70,7 @@ func (api manualServiceAPI) start(ctx context.Context, item string) *recognition
 	case "sync":
 		err := api.jobs.startDirectory(ctx, api.configPath, nil)
 		if errors.Is(err, organization.ErrSyncNeedsRecognition) {
-			return &recognitionFailure{501, "所选目录需要识别和重命名，当前独立服务尚未接管这类手动同步"}
+			return &recognitionFailure{501, "当前独立服务尚未接管所选目录的识别整理方式"}
 		}
 		if err != nil {
 			return &recognitionFailure{503, "无法启动目录同步，请检查目录配置和数据库"}

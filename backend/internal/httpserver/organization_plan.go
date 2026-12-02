@@ -21,6 +21,9 @@ import (
 )
 
 type organizationAPI struct {
+	// Only an internally selected classic sync record may expose its disabled roots.
+	manualRecord int64
+
 	downloadGeneration string
 	monitorGeneration  string
 	service            subscriptionService
@@ -222,7 +225,7 @@ func (api organizationAPI) roots(ctx context.Context) (organizationRoots, error)
 	if !exists {
 		return result, nil
 	}
-	rows, err := db.QueryContext(ctx, `SELECT ID,COALESCE(SOURCE,''),COALESCE(DEST,'') FROM CONFIG_SYNC_PATHS WHERE ENABLED=1 ORDER BY ID LIMIT 129`)
+	rows, err := db.QueryContext(ctx, `SELECT ID,COALESCE(SOURCE,''),COALESCE(DEST,'') FROM CONFIG_SYNC_PATHS WHERE ENABLED=1 OR (ID>0 AND ID=?) ORDER BY ID LIMIT 129`, api.manualRecord)
 	if err != nil {
 		return result, err
 	}
@@ -356,6 +359,9 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 	scanner := organization.Scan
 	if input.Sync != nil && input.Sync.Record.Rename == 1 {
 		scanner = organization.ScanDirectory
+		if input.Sync.Manual {
+			scanner = organization.ScanRelease
+		}
 	}
 	var scan organization.ScanResult
 	if input.Download != nil {
@@ -518,7 +524,7 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 			continue
 		}
 		bluray := false
-		if selectedInfo.IsDir() && file.Size < minimumMB*1024*1024 {
+		if !(input.Sync != nil && input.Sync.Manual) && selectedInfo.IsDir() && file.Size < minimumMB*1024*1024 {
 			item.Status, item.Reason = "blocked", "file is below the configured minimum media size"
 			result.Items = append(result.Items, item)
 			continue
@@ -838,6 +844,9 @@ func scannedVideoLabels(ctx context.Context, root *os.Root, file organization.Fi
 }
 
 func organizationHistoryScope(input organizationPlanInput, root, relative string, singleFile bool) downloadhistory.IdentityScope {
+	if s := input.Sync; s != nil && s.Manual {
+		return downloadhistory.IdentityScope{Path: filepath.Join(root, s.Scope), File: s.Scope == input.Path && singleFile}
+	}
 	if o := input.Download; o != nil {
 		return downloadhistory.IdentityScope{Downloader: o.DownloaderID, Task: o.Task.ID}
 	}

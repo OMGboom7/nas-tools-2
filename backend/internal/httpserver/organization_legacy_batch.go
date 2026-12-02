@@ -15,7 +15,7 @@ func (api organizationAPI) reserveRunLegacyPlan(ctx context.Context, p organizat
 		if err != nil {
 			return organization.Job{}, nil, err
 		}
-		j, err := api.runLegacyRedo(ctx, id, sourceRemoval)
+		j, err := api.runSavedOrganizationJob(ctx, id, sourceRemoval)
 		return j, nil, err
 	}
 	b, err := api.jobs.CreateLegacyBatch(ctx, p.Fingerprint, actor, planDefinitions(p))
