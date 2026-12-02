@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { login, logout, type AuthSession } from "./api/client";
 import { clearSession, loadSession, saveSession } from "./auth/storage";
+import { PersonCreditsPage } from "./pages/PersonCreditsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
 import { DiscoveryPage } from "./pages/DiscoveryPage";
@@ -24,7 +25,7 @@ const MediaDetailPage = lazy(() => import("./pages/MediaDetailPage").then((modul
 
 function currentRoute() {
   const { pathname, search } = window.location;
-  return pathname === "/tmdbcache" ? pathname + search : pathname;
+  return pathname === "/tmdbcache" || pathname === "/recommend" ? pathname + search : pathname;
 }
 
 export function App() {
@@ -60,7 +61,7 @@ export function App() {
   }
 
   function handleNavigate(nextPath: string) {
-    if (window.location.pathname !== nextPath) {
+    if (currentRoute() !== nextPath) {
       window.history.pushState({}, "", nextPath);
     }
     setPath(nextPath);
@@ -68,6 +69,14 @@ export function App() {
   }
 
   if (!session) return <LoginPage onLogin={handleLogin} />;
+  if (path.startsWith("/recommend?")) {
+    const query = new URLSearchParams(path.slice("/recommend?".length));
+    if (query.get("subtype") === "person") {
+      return <WorkspaceLayout user={session.user} currentPath="/discover" section="媒体" page="参演作品" onNavigate={handleNavigate} onLogout={handleLogout}>
+        <PersonCreditsPage key={JSON.stringify([session.token, path])} token={session.token} query={query} onNavigate={handleNavigate} onSessionExpired={handleSessionExpired} />
+      </WorkspaceLayout>;
+    }
+  }
   const mediaDetail = parseMediaDetailPath(path);
   if (mediaDetail) return <Suspense fallback={<p role="status">正在加载媒体详情界面…</p>}><MediaDetailPage key={`${session.user.userid}:${mediaDetail.kind}:${mediaDetail.id}`} session={session} kind={mediaDetail.kind} id={mediaDetail.id} onNavigate={handleNavigate} onLogout={handleLogout} onSessionExpired={handleSessionExpired} /></Suspense>;
   if (path === "/organization" && session.user.userpris.includes("媒体整理")) {

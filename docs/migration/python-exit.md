@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 人物参演作品已接入 Go。旧接口 `POST /api/v1/media/person`、网页命令 `person_medias`、React 演职人员列表和原人物作品书签共用 Go 查询。电影、电视剧及混合查询按 TMDB 返回的演出顺序每页显示 20 条，保留重复角色记录、缺图作品和原评分格式。旧推荐页通过 Go 助手查询作品。已移除 Python 的人物作品查询和三种取数方法。[接口与分页](../../backend/internal/httpserver/person_credits.go) · [兼容回归](../../backend/internal/httpserver/person_credits_test.go)
+
+隔离 Chrome 通过本机模拟 TMDB 验证了从演员进入作品、第二页、类型筛选、媒体链接、浏览器后退和刷新。相关 Go 竞态测试、362 项前端测试、生产构建、Go 静态检查和两份发行程序的本机及 Linux amd64 构建通过。旧 REST 接口已注册 149/165，剩余 16 个，分布在 9 个领域。仓库仍有 232 个 Python 文件，真实 TMDB、NAS 和候选镜像运行验收仍待完成。
+
 2026-12-02 媒体库登记簿的最后两项 Python 数据库操作已迁入 Go。两个发行程序均可只读打开现有 `media.db`，按服务器、TMDB ID 或标题和可选年份查回原媒体库 ID，并从同一条记录批量判断季、集。旧详情页的一组季或集只调用一次助手。原 SQLAlchemy 媒体库连接池、独立 Python 数据库文件及两份表模型已删除。[只读查询](../../backend/internal/mediasync/legacy_read.go)
 
 首次 Go 同步前，React 首页可以显示原库保存的电影数、剧集数和同步时间。缺少媒体服务器地址或凭据时也能查看。旧网页命令 `mediasync_state` 已接入 Go。隔离 Chrome 和实际纯 Go 服务验证了旧库展示及重启后的读取；两份发行程序和旧调用适配器读取了同一份数据，只读助手运行前后的数据库文件摘要一致。媒体同步及媒体服务器整包竞态测试、相关 HTTP 竞态回归、361 项前端测试、生产构建及 Linux amd64 静态构建通过。Python 源文件减至 232 个，旧 REST 接口仍剩 17 个。[旧库回归](../../backend/internal/mediasync/legacy_read_test.go)

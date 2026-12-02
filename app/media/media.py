@@ -1086,27 +1086,6 @@ class Media:
             print(str(e))
         return 0
 
-    def get_person_medias(self, personid, mtype=None, page=1):
-        """
-        查询人物相关影视作品
-        """
-        if not self.person:
-            return []
-        try:
-            if mtype == MediaType.MOVIE:
-                movies = self.person.movie_credits(person_id=personid) or []
-                result = self.__dict_tmdbinfos(movies, mtype)
-            elif mtype:
-                tvs = self.person.tv_credits(person_id=personid) or []
-                result = self.__dict_tmdbinfos(tvs, mtype)
-            else:
-                medias = self.person.combined_credits(person_id=personid) or []
-                result = self.__dict_tmdbinfos(medias)
-            return result[(page - 1) * 20: page * 20]
-        except Exception as e:
-            print(str(e))
-        return []
-
     def get_tmdb_us_title(self, tmdbinfo):
         """
         从别名中获取中文标题

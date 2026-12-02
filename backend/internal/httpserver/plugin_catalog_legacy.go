@@ -174,7 +174,7 @@ func (s pluginService) legacyCommandRoutes(commands map[string]http.HandlerFunc,
 					r.Form = r.PostForm
 				}
 			}
-			if envelope.Cmd == "start_mediasync" {
+			if envelope.Cmd == "start_mediasync" || envelope.Cmd == "person_medias" {
 				r.Body = io.NopCloser(bytes.NewReader(envelope.Data))
 				r.ContentLength = int64(len(envelope.Data))
 			} else {

@@ -4076,17 +4076,14 @@ class WebAction:
         """
         查询演员参演作品
         """
-        personid = data.get("personid")
-        page = data.get("page") or 1
-        if data.get("type"):
-            mtype = MediaType.MOVIE if data.get("type") in MovieTypes else MediaType.TV
-        else:
-            mtype = None
-        if not personid:
+        if not data.get("personid"):
             return {"code": 1, "msg": "未指定演员ID"}
-        return {"code": 0, "data": Media().get_person_medias(personid=personid,
-                                                             mtype=mtype,
-                                                             page=page)}
+        try:
+            payload = json.dumps(data).encode()
+            rows = json.loads(run_go_helper("person-credits", payload=payload, timeout=25))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            rows = []
+        return {"code": 0, "data": rows}
 
     @staticmethod
     def __save_user_script(data):

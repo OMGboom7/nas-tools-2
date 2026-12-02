@@ -503,6 +503,23 @@ export type DiscoveryData = {
   cache?: MediaCacheSummary;
 };
 export type MediaDetailKind = "movie" | "tv";
+export type PersonCredits = {
+  total: number;
+  items: { id: number | null; title: string | null; type: "MOV" | "TV"; media_type: string; year: string; image: string }[];
+};
+export async function getPersonCredits(token: string, id: string, filter: string, page: number, signal?: AbortSignal): Promise<PersonCredits> {
+  if (!/^[1-9]\d{0,18}$/.test(id) || !["ALL", "MOV", "TV"].includes(filter) || !Number.isSafeInteger(page) || page < 1) {
+    throw new ApiError("人物、作品类型或页码无效", 400);
+  }
+  const query = new URLSearchParams({ page: String(page) });
+  if (filter !== "ALL") query.set("type", filter);
+  const response = await fetch(`/api/v1/media/people/${id}/credits?${query}`, { headers: { Authorization: token }, signal });
+  const result = await readResponse<PersonCredits>(response);
+  if (!result.success || !result.data || !Number.isSafeInteger(result.data.total) || result.data.total < 0 || !Array.isArray(result.data.items)) {
+    throw new ApiError(result.message || "人物作品暂时无法读取", result.code);
+  }
+  return result.data;
+}
 export type MediaPerson = { id: number; name: string; originalName: string; role: string; job: string; department: string; image: string; link: string };
 export type MediaSeason = { number: number; id: number; name: string; overview: string; airDate: string; episodeCount: number | null; poster: string; cachedPresence: MediaCachePresence };
 export type MediaDisplayDetail = { id: string; kind: MediaDetailKind; sourceId: string; title: string; originalTitle: string; year: string; overview: string; tagline: string; vote: number; runtime: number | null; poster: string; backdrop: string; genres: string[]; link: string; doubanId: string; doubanLink: string; facts: { label: string; value: string }[]; cast: MediaPerson[]; crew: MediaPerson[]; seasons: MediaSeason[]; subscribed: boolean; subscriptionsKnown: boolean; subscriptions: { id: string; season: string }[]; cache: MediaCacheSummary; cachedPresence: MediaCachePresence; warnings: string[] };

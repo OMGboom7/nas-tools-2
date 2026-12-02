@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 async function load(path) { const { outputText } = ts.transpileModule(readFileSync(new URL(path, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }); return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`); }
-const { getMediaDetail, getMediaSeason, getRelatedMedia, getMediaPlayback, subscribeMediaDetail } = await load("../src/api/client.ts");
+const { getPersonCredits, getMediaDetail, getMediaSeason, getRelatedMedia, getMediaPlayback, subscribeMediaDetail } = await load("../src/api/client.ts");
 const { mediaDetailPath, parseMediaDetailPath, isMediaSeasonSubscribed } = await load("../src/utils/mediaDetail.ts");
 const cache = { displayOnly: true, state: "unavailable", generation: "", libraries: [] };
 const detail = { id: "200", kind: "tv", sourceId: "200", title: "Series", year: "2025", seasons: [{ number: 0 }, { number: 1 }, { number: 2 }], cast: [], crew: [], genres: [], facts: [], warnings: [], subscriptions: [{ id: "1", season: "S01" }], subscribed: true, subscriptionsKnown: true, cache };
@@ -45,4 +45,18 @@ test("playback only accepts a matching live-verified safe web URL", async (t) =>
   assert.match(await getMediaPlayback("token", "tv", "200"), /^https:/);
   for (const link of ["javascript:alert(1)", "https://user:secret@play.test", "https://play.test?api_key=secret"]) { t.mock.method(globalThis, "fetch", async () => response({ id: "200", kind: "tv", liveVerified: true, link })); await assert.rejects(getMediaPlayback("token", "tv", "200")); }
   t.mock.method(globalThis, "fetch", async () => response({ id: "200", kind: "tv", liveVerified: false, link: "https://play.test" })); await assert.rejects(getMediaPlayback("token", "tv", "200"));
+});
+
+test("人物作品保留筛选、页码和登录身份", async (t) => {
+  const paths = [];
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    paths.push(path);
+    assert.equal(options.headers.Authorization, "token");
+    return response({ total: 21, items: [] });
+  });
+  await getPersonCredits("token", "7", "ALL", 2);
+  await getPersonCredits("token", "7", "TV", 1);
+  await assert.rejects(getPersonCredits("token", "../7", "MOV", 1));
+  await assert.rejects(getPersonCredits("token", "7", "MOV", 0));
+  assert.deepEqual(paths, ["/api/v1/media/people/7/credits?page=2", "/api/v1/media/people/7/credits?page=1&type=TV"]);
 });

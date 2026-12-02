@@ -72,4 +72,15 @@ export function MediaDetailPage({ session, kind, id, onNavigate, onLogout, onSes
     </div>
   </WorkspaceLayout>;
 }
-function People({ title, people }: { title: string; people: MediaPerson[] }) { return <section className="content-section"><h2>{title}</h2>{!people.length ? <p>暂无可用名单</p> : <div className="media-detail-people">{people.map((person, i) => <article key={`${person.id}-${i}`}><a href={person.link} target="_blank" rel="noreferrer">{person.image && <img src={person.image} alt="" loading="lazy" />}<strong>{person.name}</strong></a><small>{person.role || person.job || person.department || person.originalName}</small></article>)}</div>}</section>; }
+function People({ title, people }: { title: string; people: MediaPerson[] }) {
+  return <section className="content-section"><h2>{title}</h2>
+    {!people.length ? <p>暂无可用名单</p> : <div className="media-detail-people">{people.map((person, i) => {
+      const query = new URLSearchParams({ subtype: "person", personid: String(person.id), type: "ALL", subtitle: person.name });
+      return <article key={`${person.id}-${i}`}>
+        <a href={person.link} target="_blank" rel="noreferrer">{person.image && <img src={person.image} alt="" loading="lazy" />}<strong>{person.name}</strong></a>
+        <small>{person.role || person.job || person.department || person.originalName}</small>
+        <a href={`/recommend?${query}`}>参演作品</a>
+      </article>;
+    })}</div>}
+  </section>;
+}
