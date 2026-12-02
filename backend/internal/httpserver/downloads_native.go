@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -105,44 +106,33 @@ func (service downloadService) nativeAria2(ctx context.Context, requestedID stri
 	return client, rawID, true, err
 }
 
-func (service downloadService) nativePan115(ctx context.Context, requestedID string) (*pan115.Client, string, bool, error) {
-	item, rawID, available, err := service.configuredDownloader(ctx, requestedID)
-	if !available || err != nil {
-		return nil, rawID, available, err
-	}
-	if item.ID == 0 {
-		return nil, rawID, true, nil
-	}
-	if item.Type != "pan115" {
-		return nil, rawID, false, nil
-	}
-	configuration := map[string]any{}
-	if json.Unmarshal([]byte(item.Config), &configuration) != nil {
-		return nil, rawID, true, errors.New("invalid 115 configuration")
-	}
-	client, err := pan115.New(text(configuration["cookie"]), service.client.Transport)
-	return client, rawID, true, err
-}
-
 func (service downloadService) nativeActive(ctx context.Context) ([]downloadTask, bool, error) {
-	return service.nativeActiveFor(ctx, "")
+	return service.nativeActiveFor(ctx, "", false)
 }
 
-func (service downloadService) nativeActiveFor(ctx context.Context, requestedID string) ([]downloadTask, bool, error) {
-	client, downloaderID, handled, err := service.nativeQbittorrent(ctx, requestedID)
-	if err != nil {
+func (service downloadService) nativeActiveFor(ctx context.Context, requestedID string, forceList bool) ([]downloadTask, bool, error) {
+	item, downloaderID, handled, err := service.configuredDownloader(ctx, requestedID)
+	if err != nil || !handled {
 		return nil, handled, err
 	}
-	if handled && client == nil {
+	if item.Enabled == 0 {
 		return []downloadTask{}, true, nil
 	}
-	if handled {
+	tagged := item.OnlyNastool != 0 && !forceList
+	if item.Type == "qbittorrent" {
+		client, err := service.qbProfileClient(item)
+		if err != nil {
+			return nil, true, err
+		}
 		tasks, taskErr := client.Tasks(ctx)
 		if taskErr != nil {
 			return nil, true, taskErr
 		}
 		result := make([]downloadTask, 0, len(tasks))
 		for _, task := range tasks {
+			if tagged && !task.HasTag("NASTOOL") {
+				continue
+			}
 			title, image, historyErr := service.taskPresentation(ctx, downloaderID, task.Hash, task.Name)
 			if historyErr != nil {
 				return nil, true, historyErr
@@ -156,20 +146,20 @@ func (service downloadService) nativeActiveFor(ctx context.Context, requestedID 
 		return result, true, nil
 	}
 
-	transmissionClient, downloaderID, handled, err := service.nativeTransmission(ctx, requestedID)
-	if err != nil {
-		return nil, handled, err
-	}
-	if handled && transmissionClient == nil {
-		return []downloadTask{}, true, nil
-	}
-	if handled {
-		tasks, taskErr := transmissionClient.Tasks(ctx)
+	if item.Type == "transmission" {
+		transmissionClient, err := service.profileClient(item)
+		if err != nil {
+			return nil, true, err
+		}
+		tasks, taskErr := transmissionClient.ActiveTasks(ctx, tagged)
 		if taskErr != nil {
 			return nil, true, taskErr
 		}
 		result := make([]downloadTask, 0, len(tasks))
 		for _, task := range tasks {
+			if tagged && !slices.Contains(task.Labels, "NASTOOL") {
+				continue
+			}
 			title, image, historyErr := service.taskPresentation(ctx, downloaderID, task.Hash, task.Name)
 			if historyErr != nil {
 				return nil, true, historyErr
@@ -183,14 +173,15 @@ func (service downloadService) nativeActiveFor(ctx context.Context, requestedID 
 		return result, true, nil
 	}
 
-	panClient, downloaderID, handled, err := service.nativePan115(ctx, requestedID)
-	if err != nil {
-		return nil, handled, err
+	var cfg map[string]any
+	if json.Unmarshal([]byte(item.Config), &cfg) != nil {
+		return nil, true, errors.New("invalid downloader configuration")
 	}
-	if handled && panClient == nil {
-		return []downloadTask{}, true, nil
-	}
-	if handled {
+	if item.Type == "pan115" {
+		panClient, err := pan115.New(text(cfg["cookie"]), service.client.Transport)
+		if err != nil {
+			return nil, true, err
+		}
 		tasks, err := panClient.Tasks(ctx)
 		if err != nil {
 			return nil, true, err
@@ -206,22 +197,7 @@ func (service downloadService) nativeActiveFor(ctx context.Context, requestedID 
 		return result, true, nil
 	}
 
-	ariaClient, downloaderID, handled, err := service.nativeAria2(ctx, requestedID)
-	if err != nil {
-		return nil, handled, err
-	}
-	if !handled {
-		item, rawID, available, err := service.configuredDownloader(ctx, requestedID)
-		if !available || err != nil {
-			return nil, available, err
-		}
-		if item.Type != "pikpak" {
-			return nil, false, nil
-		}
-		var cfg map[string]any
-		if item.Enabled == 0 || json.Unmarshal([]byte(item.Config), &cfg) != nil || cfg == nil {
-			return nil, true, pikpak.ErrConfiguration
-		}
+	if item.Type == "pikpak" {
 		c, err := pikpak.New(text(cfg["username"]), text(cfg["password"]), text(cfg["proxy"]), service.client.Transport)
 		if err != nil {
 			return nil, true, err
@@ -232,7 +208,7 @@ func (service downloadService) nativeActiveFor(ctx context.Context, requestedID 
 		}
 		result := make([]downloadTask, 0, len(tasks))
 		for _, task := range tasks {
-			title, image, err := service.taskPresentation(ctx, rawID, task.ID, task.Name)
+			title, image, err := service.taskPresentation(ctx, downloaderID, task.ID, task.Name)
 			if err != nil {
 				return nil, true, err
 			}
@@ -246,8 +222,12 @@ func (service downloadService) nativeActiveFor(ctx context.Context, requestedID 
 		}
 		return result, true, nil
 	}
-	if ariaClient == nil {
-		return []downloadTask{}, true, nil
+	if item.Type != "aria2" {
+		return nil, false, nil
+	}
+	ariaClient, err := aria2.NewClassic(text(cfg["host"]), text(cfg["port"]), text(cfg["secret"]), service.client.Transport)
+	if err != nil {
+		return nil, true, err
 	}
 	tasks, err := ariaClient.Tasks(ctx)
 	if err != nil {

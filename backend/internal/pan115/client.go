@@ -81,9 +81,10 @@ func (client *Client) Check(ctx context.Context) error {
 }
 
 type Task struct {
-	Hash     string
-	Name     string
-	Progress float64
+	Peers, RateDownload json.RawMessage
+	Hash                string
+	Name                string
+	Progress            float64
 }
 
 func (client *Client) Tasks(ctx context.Context) ([]Task, error) {
@@ -120,10 +121,12 @@ func (client *Client) Tasks(ctx context.Context) ([]Task, error) {
 			Count     int             `json:"count"`
 			PageCount int             `json:"page_count"`
 			Tasks     []struct {
-				Hash     string          `json:"info_hash"`
-				Name     string          `json:"name"`
-				Status   int             `json:"status"`
-				Progress json.RawMessage `json:"percentDone"`
+				Peers        json.RawMessage `json:"peers"`
+				RateDownload json.RawMessage `json:"rateDownload"`
+				Hash         string          `json:"info_hash"`
+				Name         string          `json:"name"`
+				Status       int             `json:"status"`
+				Progress     json.RawMessage `json:"percentDone"`
 			} `json:"tasks"`
 		}
 		if json.Unmarshal(contents, &payload) != nil {
@@ -158,7 +161,7 @@ func (client *Client) Tasks(ctx context.Context) ([]Task, error) {
 			}
 			if !seen[raw.Hash] {
 				seen[raw.Hash] = true
-				result = append(result, Task{Hash: raw.Hash, Name: strings.TrimSpace(raw.Name), Progress: progress})
+				result = append(result, Task{Peers: raw.Peers, RateDownload: raw.RateDownload, Hash: raw.Hash, Name: strings.TrimSpace(raw.Name), Progress: progress})
 			}
 		}
 		if page >= payload.PageCount {

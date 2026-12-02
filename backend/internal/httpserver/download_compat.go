@@ -27,7 +27,8 @@ func (service downloadService) serveCompatNow(response http.ResponseWriter, requ
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), 15*time.Second)
 	defer cancel()
-	items, handled, err := service.nativeActiveFor(ctx, strings.TrimSpace(request.Form.Get("id")))
+	forceList, _ := strconv.ParseBool(request.Form.Get("force_list"))
+	items, handled, err := service.nativeActiveFor(ctx, strings.TrimSpace(request.Form.Get("id")), forceList)
 	if !handled {
 		writeAPIError(response, http.StatusNotImplemented, 501, "downloader type is not migrated")
 		return

@@ -195,7 +195,10 @@ func (c *Client) Check(ctx context.Context) error {
 	return c.login(ctx)
 }
 
-type Task struct{ ID, Name, Phase string }
+type Task struct {
+	ID, Name, Phase string
+	FileID          *string
+}
 
 func (c *Client) Tasks(ctx context.Context) ([]Task, error) {
 	c.mu.Lock()
@@ -212,9 +215,10 @@ func (c *Client) Tasks(ctx context.Context) ([]Task, error) {
 		q := url.Values{"type": {"offline"}, "thumbnail_size": {"SIZE_SMALL"}, "limit": {"100"}, "page_token": {page}, "filters": {`{"phase":{"in":"PHASE_TYPE_RUNNING,PHASE_TYPE_ERROR,PHASE_TYPE_PENDING"}}`}, "with": {"reference_resource"}}
 		var payload struct {
 			Tasks *[]struct {
-				ID    string `json:"id"`
-				Name  string `json:"file_name"`
-				Phase string `json:"phase"`
+				ID     string  `json:"id"`
+				FileID *string `json:"file_id"`
+				Name   string  `json:"file_name"`
+				Phase  string  `json:"phase"`
 			} `json:"tasks"`
 			Next string `json:"next_page_token"`
 		}
@@ -231,7 +235,7 @@ func (c *Client) Tasks(ctx context.Context) ([]Task, error) {
 			ids[t.ID] = true
 			switch t.Phase {
 			case "PHASE_TYPE_RUNNING", "PHASE_TYPE_ERROR", "PHASE_TYPE_PENDING":
-				result = append(result, Task{t.ID, strings.TrimSpace(t.Name), t.Phase})
+				result = append(result, Task{ID: t.ID, Name: strings.TrimSpace(t.Name), Phase: t.Phase, FileID: t.FileID})
 			case "PHASE_TYPE_COMPLETE":
 			default:
 				return nil, ErrResponse

@@ -109,7 +109,7 @@ func TestNativeQbittorrentDownloadListAndControls(t *testing.T) {
 			if request.URL.Query().Get("filter") != "downloading" {
 				t.Fatalf("filter = %q", request.URL.Query().Get("filter"))
 			}
-			return jsonResponse(request, `[{"hash":"`+hash+`","name":"Native.Movie.2026","progress":0.425,"dlspeed":1048576,"upspeed":1024,"eta":65,"state":"pausedDL"}]`), nil
+			return jsonResponse(request, `[{"hash":"`+hash+`","name":"Native.Movie.2026","tags":"NASTOOL","progress":0.425,"dlspeed":1048576,"upspeed":1024,"eta":65,"state":"pausedDL"}]`), nil
 		case "/api/v2/torrents/resume", "/api/v2/torrents/pause", "/api/v2/torrents/delete":
 			payload, _ := io.ReadAll(request.Body)
 			form, _ := url.ParseQuery(string(payload))
@@ -214,7 +214,7 @@ func TestNativeTransmissionDownloadListAndControls(t *testing.T) {
 		lock.Unlock()
 		switch {
 		case strings.Contains(body, `"method":"torrent_get"`):
-			return jsonResponse(request, `{"jsonrpc":"2.0","result":{"torrents":[{"hash_string":"`+hash+`","name":"Transmission.Movie.2026","percent_done":0.375,"rate_download":2097152,"rate_upload":2048,"eta":125,"status":0}]},"id":1}`), nil
+			return jsonResponse(request, `{"jsonrpc":"2.0","result":{"torrents":[{"hash_string":"`+hash+`","name":"Transmission.Movie.2026","labels":["NASTOOL"],"percent_done":0.375,"rate_download":2097152,"rate_upload":2048,"eta":125,"status":0}]},"id":1}`), nil
 		case strings.Contains(body, `"method":"torrent_start"`), strings.Contains(body, `"method":"torrent_stop"`):
 			if !strings.Contains(body, hash) {
 				t.Fatalf("missing task hash: %s", body)

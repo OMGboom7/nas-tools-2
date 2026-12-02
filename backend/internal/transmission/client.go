@@ -152,6 +152,8 @@ func (client *Client) Check(ctx context.Context) error {
 }
 
 type Task struct {
+	ID                         int64
+	Labels                     []string
 	Hash, Name                 string
 	Progress                   float64
 	DownloadSpeed, UploadSpeed int64
@@ -160,8 +162,32 @@ type Task struct {
 }
 
 func (client *Client) Tasks(ctx context.Context) ([]Task, error) {
-	legacy := []byte(`{"method":"torrent-get","arguments":{"fields":["hashString","name","percentDone","rateDownload","rateUpload","eta","status"]}}`)
-	modern := []byte(`{"jsonrpc":"2.0","method":"torrent_get","params":{"fields":["hash_string","name","percent_done","rate_download","rate_upload","eta","status"]},"id":1}`)
+	return client.ActiveTasks(ctx, false)
+}
+
+func (client *Client) ActiveTasks(ctx context.Context, labels bool) ([]Task, error) {
+	return client.listTasks(ctx, false, labels)
+}
+
+// ProgressTasks returns downloading and download-pending torrents, including
+// a pending task that has reached 100% before Transmission changes its status.
+func (client *Client) ProgressTasks(ctx context.Context, labels bool) ([]Task, error) {
+	return client.listTasks(ctx, true, labels)
+}
+
+func (client *Client) listTasks(ctx context.Context, polling, labels bool) ([]Task, error) {
+	legacyFields := []string{"hashString", "name", "percentDone", "rateDownload", "rateUpload", "eta", "status"}
+	modernFields := []string{"hash_string", "name", "percent_done", "rate_download", "rate_upload", "eta", "status"}
+	if polling {
+		legacyFields = append(legacyFields, "id")
+		modernFields = append(modernFields, "id")
+	}
+	if labels {
+		legacyFields = append(legacyFields, "labels")
+		modernFields = append(modernFields, "labels")
+	}
+	legacy, _ := json.Marshal(map[string]any{"method": "torrent-get", "arguments": map[string]any{"fields": legacyFields}})
+	modern, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "torrent_get", "params": map[string]any{"fields": modernFields}, "id": 1})
 	contents, modernProtocol, err := client.exchange(ctx, legacy, modern)
 	if err != nil {
 		return nil, err
@@ -177,7 +203,7 @@ func (client *Client) Tasks(ctx context.Context) ([]Task, error) {
 		}
 		// Show incomplete torrents, including stopped and verification states, so
 		// users can resume them from the downloads page.
-		if task.Progress < 1 && task.Status <= 4 {
+		if polling && (task.Status == 3 || task.Status == 4) || !polling && task.Progress < 1 && task.Status <= 4 {
 			result = append(result, task)
 		}
 	}
@@ -244,13 +270,15 @@ func parseTasks(contents []byte, modern bool) ([]Task, error) {
 			JSONRPC string `json:"jsonrpc"`
 			Result  struct {
 				Torrents []struct {
-					Hash          string  `json:"hash_string"`
-					Name          string  `json:"name"`
-					Progress      float64 `json:"percent_done"`
-					DownloadSpeed int64   `json:"rate_download"`
-					UploadSpeed   int64   `json:"rate_upload"`
-					ETA           int64   `json:"eta"`
-					Status        int     `json:"status"`
+					ID            int64    `json:"id"`
+					Labels        []string `json:"labels"`
+					Hash          string   `json:"hash_string"`
+					Name          string   `json:"name"`
+					Progress      float64  `json:"percent_done"`
+					DownloadSpeed int64    `json:"rate_download"`
+					UploadSpeed   int64    `json:"rate_upload"`
+					ETA           int64    `json:"eta"`
+					Status        int      `json:"status"`
 				} `json:"torrents"`
 			} `json:"result"`
 			Error json.RawMessage `json:"error"`
@@ -260,7 +288,7 @@ func parseTasks(contents []byte, modern bool) ([]Task, error) {
 		}
 		result := make([]Task, 0, len(response.Result.Torrents))
 		for _, task := range response.Result.Torrents {
-			result = append(result, Task{Hash: task.Hash, Name: task.Name, Progress: task.Progress, DownloadSpeed: task.DownloadSpeed, UploadSpeed: task.UploadSpeed, ETA: task.ETA, Status: task.Status})
+			result = append(result, Task{ID: task.ID, Labels: task.Labels, Hash: task.Hash, Name: task.Name, Progress: task.Progress, DownloadSpeed: task.DownloadSpeed, UploadSpeed: task.UploadSpeed, ETA: task.ETA, Status: task.Status})
 		}
 		return result, nil
 	}
@@ -268,13 +296,15 @@ func parseTasks(contents []byte, modern bool) ([]Task, error) {
 		Result    string `json:"result"`
 		Arguments struct {
 			Torrents []struct {
-				Hash          string  `json:"hashString"`
-				Name          string  `json:"name"`
-				Progress      float64 `json:"percentDone"`
-				DownloadSpeed int64   `json:"rateDownload"`
-				UploadSpeed   int64   `json:"rateUpload"`
-				ETA           int64   `json:"eta"`
-				Status        int     `json:"status"`
+				ID            int64    `json:"id"`
+				Labels        []string `json:"labels"`
+				Hash          string   `json:"hashString"`
+				Name          string   `json:"name"`
+				Progress      float64  `json:"percentDone"`
+				DownloadSpeed int64    `json:"rateDownload"`
+				UploadSpeed   int64    `json:"rateUpload"`
+				ETA           int64    `json:"eta"`
+				Status        int      `json:"status"`
 			} `json:"torrents"`
 		} `json:"arguments"`
 	}
@@ -283,7 +313,7 @@ func parseTasks(contents []byte, modern bool) ([]Task, error) {
 	}
 	result := make([]Task, 0, len(response.Arguments.Torrents))
 	for _, task := range response.Arguments.Torrents {
-		result = append(result, Task{Hash: task.Hash, Name: task.Name, Progress: task.Progress, DownloadSpeed: task.DownloadSpeed, UploadSpeed: task.UploadSpeed, ETA: task.ETA, Status: task.Status})
+		result = append(result, Task{ID: task.ID, Labels: task.Labels, Hash: task.Hash, Name: task.Name, Progress: task.Progress, DownloadSpeed: task.DownloadSpeed, UploadSpeed: task.UploadSpeed, ETA: task.ETA, Status: task.Status})
 	}
 	return result, nil
 }

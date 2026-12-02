@@ -123,6 +123,7 @@ func (client *Client) Check(ctx context.Context) error {
 }
 
 type Task struct {
+	TorrentName                *string
 	GID, Name                  string
 	Progress                   float64
 	DownloadSpeed, UploadSpeed int64
@@ -149,13 +150,25 @@ type rawTask struct {
 var taskKeys = []string{"gid", "status", "totalLength", "completedLength", "downloadSpeed", "uploadSpeed", "bittorrent", "files"}
 
 func (client *Client) Tasks(ctx context.Context) ([]Task, error) {
+	return client.listTasks(ctx, false)
+}
+
+// ProgressTasks preserves the old poller's preference for active transfers.
+// It only consults the waiting queue when there are no active transfers.
+func (client *Client) ProgressTasks(ctx context.Context) ([]Task, error) {
+	return client.listTasks(ctx, true)
+}
+
+func (client *Client) listTasks(ctx context.Context, preferActive bool) ([]Task, error) {
 	active := []rawTask{}
 	if err := client.call(ctx, "nastool-active", "aria2.tellActive", []any{taskKeys}, &active); err != nil {
 		return nil, err
 	}
 	waiting := []rawTask{}
-	if err := client.call(ctx, "nastool-waiting", "aria2.tellWaiting", []any{-1, 100, taskKeys}, &waiting); err != nil {
-		return nil, err
+	if !preferActive || len(active) == 0 {
+		if err := client.call(ctx, "nastool-waiting", "aria2.tellWaiting", []any{-1, 100, taskKeys}, &waiting); err != nil {
+			return nil, err
+		}
 	}
 	items := append(active, waiting...)
 	result := make([]Task, 0, len(items))
@@ -210,9 +223,11 @@ func normalizeTask(item rawTask) (Task, bool, error) {
 	if math.IsNaN(progress) || math.IsInf(progress, 0) || progress < 0 || progress > 1 {
 		return Task{}, false, ErrResponse
 	}
+	var torrentName *string
 	name := ""
 	if item.BitTorrent != nil && item.BitTorrent.Info != nil {
-		name = strings.TrimSpace(item.BitTorrent.Info.Name)
+		torrentName = &item.BitTorrent.Info.Name
+		name = strings.TrimSpace(*torrentName)
 	}
 	if name == "" && len(item.Files) > 0 {
 		name = strings.TrimSpace(path.Base(strings.ReplaceAll(item.Files[0].Path, "\\", "/")))
@@ -220,7 +235,7 @@ func normalizeTask(item rawTask) (Task, bool, error) {
 	if name == "" || name == "." || name == "/" {
 		name = item.GID
 	}
-	return Task{GID: item.GID, Name: name, Progress: progress, DownloadSpeed: download, UploadSpeed: upload, Status: item.Status}, true, nil
+	return Task{TorrentName: torrentName, GID: item.GID, Name: name, Progress: progress, DownloadSpeed: download, UploadSpeed: upload, Status: item.Status}, true, nil
 }
 
 func ValidGID(value string) bool {

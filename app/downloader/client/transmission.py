@@ -3,7 +3,7 @@ import os.path
 import transmission_rpc
 
 import log
-from app.utils import ExceptionUtils, StringUtils
+from app.utils import ExceptionUtils
 from app.utils.types import DownloaderType
 from app.downloader.client._base import _IDownloadClient
 
@@ -413,39 +413,6 @@ class Transmission(_IDownloadClient):
             return
         ids = self.__parse_ids(ids)
         self.trc.change_torrent(ids, downloadLimit=int(limit))
-
-    def get_downloading_progress(self, tag=None, ids=None):
-        """
-        获取正在下载的种子进度
-        """
-        Torrents = self.get_downloading_torrents(tag=tag, ids=ids) or []
-        DispTorrents = []
-        for torrent in Torrents:
-            if torrent.status in ['stopped']:
-                state = "Stoped"
-                speed = "已暂停"
-            else:
-                state = "Downloading"
-                if hasattr(torrent, "rate_download"):
-                    _dlspeed = StringUtils.str_filesize(torrent.rate_download)
-                else:
-                    _dlspeed = StringUtils.str_filesize(torrent.rateDownload)
-                if hasattr(torrent, "rate_upload"):
-                    _upspeed = StringUtils.str_filesize(torrent.rate_upload)
-                else:
-                    _upspeed = StringUtils.str_filesize(torrent.rateUpload)
-                speed = "%s%sB/s %s%sB/s" % (chr(8595), _dlspeed, chr(8593), _upspeed)
-            # 进度
-            progress = round(torrent.progress)
-            DispTorrents.append({
-                'id': torrent.hashString,
-                'name': torrent.name,
-                'speed': speed,
-                'state': state,
-                'site_url': self.host.rstrip('/') + ':' + str(self.port).lstrip('/'),
-                'progress': progress
-            })
-        return DispTorrents
 
     def set_speed_limit(self, download_limit=None, upload_limit=None):
         """

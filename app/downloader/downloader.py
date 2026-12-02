@@ -711,22 +711,15 @@ class Downloader:
             ExceptionUtils.exception_traceback(err)
             return None
 
-    def get_downloading_progress(self, downloader_id=None, ids=None, force_list = False):
-        """
-        查询正在下载中的进度信息
-        """
+    def get_downloading_progress(self, downloader_id=None, ids=None, force_list=False):
+        downloader_id = downloader_id or self.default_downloader_id
         if not downloader_id:
-            downloader_id = self.default_downloader_id
-        downloader_conf = self.get_downloader_conf(downloader_id)
-        only_nastool = downloader_conf.get("only_nastool") if not force_list else False
-        _client = self.__get_client(downloader_id)
-        if not _client:
             return []
-        if only_nastool:
-            tag = [PT_TAG]
-        else:
-            tag = None
-        return _client.get_downloading_progress(tag=tag, ids=ids)
+        payload = json.dumps({"downloader_id": downloader_id, "ids": ids, "force_list": force_list}).encode()
+        try:
+            return json.loads(run_go_helper("download-progress", payload=payload, timeout=25))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return []
 
     def get_completed_torrents(self, downloader_id=None, ids=None, tag=None):
         """

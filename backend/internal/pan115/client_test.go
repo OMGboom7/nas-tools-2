@@ -45,7 +45,7 @@ func TestTasksPaginatesAndFiltersActive(t *testing.T) {
 		t.Fatal(err)
 	}
 	tasks, err := client.Tasks(context.Background())
-	if err != nil || len(tasks) != 2 || tasks[0] != (Task{first, "First movie", 42.5}) || tasks[1] != (Task{second, "Second movie", 75.5}) || strings.Join(pages, ",") != "1,2" {
+	if err != nil || len(tasks) != 2 || tasks[0].Hash != first || tasks[0].Name != "First movie" || tasks[0].Progress != 42.5 || tasks[1].Hash != second || tasks[1].Name != "Second movie" || tasks[1].Progress != 75.5 || strings.Join(pages, ",") != "1,2" {
 		t.Fatalf("tasks=%+v err=%v pages=%v", tasks, err, pages)
 	}
 }

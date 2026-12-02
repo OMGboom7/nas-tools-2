@@ -459,6 +459,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	mux.HandleFunc("POST /api/v1/downloads/link", downloads.addSiteLink)
 	mux.HandleFunc("POST /api/v1/rss/item/download", (rssItemDownloadAPI{tasks: nativeRSSTasks, downloaders: nativeDownloaders, system: nativeSystemConfig, sites: nativeSites, config: nativeConfig, service: downloads}).serveHTTP)
 	mux.HandleFunc("POST /api/v1/downloads/{id}/{action}", downloads.control)
+	mux.HandleFunc("POST /api/v1/download/info", downloads.serveProgress)
 	mux.HandleFunc("POST /api/v1/download/now", downloads.serveCompatNow)
 	mux.HandleFunc("POST /api/v1/download/history", downloads.serveCompatHistory)
 	mux.HandleFunc("POST /api/v1/download/start", func(response http.ResponseWriter, request *http.Request) {
@@ -1031,7 +1032,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		mux.HandleFunc("POST /api/v1/sync/file/hardlinks", plugins.hardlinkForm(fileHardlinks, "filepath"))
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
-	commandHandlers := map[string]http.HandlerFunc{"person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
+	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
 	if nativeAuth != nil || cfg.DisableLegacy {
 		mux.HandleFunc("POST /api/v1/library/sync/start", mediaSync.compatSyncStart)
 		commandHandlers["start_mediasync"] = mediaSync.compatSyncStart

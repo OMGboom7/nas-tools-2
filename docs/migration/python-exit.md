@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 下载进度轮询已迁入 Go。旧 REST 接口 `POST /api/v1/download/info`、网页命令 `pt_info` 和旧页面读取进度的助手覆盖 qBittorrent、Transmission、Aria2、115 和 PikPak。五份 Python 进度实现及原抽象方法已删除。qBittorrent 和 Transmission 按下载器的“仅 NAS Tools”设置过滤；qBittorrent 现在按完整标签匹配，名为 `NOT_NASTOOL` 的任务不会误入。旧下载列表仍支持显式查询全部任务。PikPak 保留文件编号，React 对未报告进度的任务仅显示状态。[Go 下载进度](../../backend/internal/httpserver/download_progress.go) · [协议与接口回归](../../backend/internal/httpserver/download_progress_test.go)
+
+本机模拟下载器和隔离 Chrome 验证了 React 自动从 41% 刷新至 78%、标签过滤、旧表单和网页命令、纯 Go 服务重启。两份发行程序及原 Python 适配器读回相同任务，查询前后的临时数据库摘要一致。五个下载器、下载器配置与数据库整包及相关 HTTP 竞态回归、Go 静态检查、364 项前端测试、生产构建和 Linux amd64 静态构建通过。165 个旧 REST 接口中已注册 152 个，剩余 13 个，分布在 8 个领域。仓库仍有 230 个 Python 文件。候选镜像及真实 NAS、下载器账户仍待验收。
+
 2026-12-02 站点图标和站点识别规则的旧 REST 接口、网页命令和原首页读取已接入 Go。图标直接读取原 `user.db`，保留空值、历史 URL 和内嵌图片。已删除 Python 图标模型、查询和进程内缓存。React 站点列表显示已保存的图标，编辑器按域名和端口查询当前站点目录中的免费、双倍上传免费和 H&R 识别规则。[接口实现](../../backend/internal/httpserver/site_metadata.go) · [兼容回归](../../backend/internal/httpserver/site_metadata_test.go)
 
 隔离 Chrome 和正常 Go 服务验证了旧图标显示、编辑时识别规则切换和进程重启后的读取，两份发行程序只读查询前后的数据库文件摘要一致。站点统计、目录和相关 HTTP 竞态回归、364 项前端测试、前端生产构建、Go 静态检查及 Linux amd64 静态构建通过。按方法和路径逐一匹配纯 Go 服务，165 个旧 REST 接口中已注册 151 个，剩余 14 个，涉及 8 个领域。仓库仍有 230 个 Python 文件。Docker 服务本次未连接，候选镜像及真实 NAS 验收仍待完成。

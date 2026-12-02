@@ -241,7 +241,7 @@ function TaskCard({ task, busy, onAction }: { task: DownloadTask; busy?: boolean
     <article className="download-task">
       <div className="download-task__art"><strong>{task.title.slice(0, 1)}</strong>{task.image && <img src={task.image} alt="" loading="lazy" />}</div>
       <div className="download-task__body">
-        <div className="download-task__title"><div>{task.siteUrl ? <a href={task.siteUrl} target="_blank" rel="noreferrer">{task.title}</a> : <h3>{task.title}</h3>}<span>{task.speed || task.state || "等待中"}</span></div><strong>{Math.round(task.progress)}%</strong></div>
+        <div className="download-task__title"><div>{task.siteUrl ? <a href={task.siteUrl} target="_blank" rel="noreferrer">{task.title}</a> : <h3>{task.title}</h3>}<span>{task.speed || task.state || "等待中"}</span></div>{task.showProgress && <strong>{Math.round(task.progress)}%</strong>}</div>
         {task.showProgress && <div className="download-progress" role="progressbar" aria-label={`${task.title} 下载进度`} aria-valuenow={task.progress} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${task.progress}%` }} /></div>}
       </div>
       {(task.canControl || task.canRemove) && <div className="download-task__actions">

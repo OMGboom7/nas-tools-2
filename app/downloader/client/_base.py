@@ -158,13 +158,6 @@ class _IDownloadClient(metaclass=ABCMeta):
         pass
 
     @abstractmethod
-    def get_downloading_progress(self):
-        """
-        获取下载进度
-        """
-        pass
-
-    @abstractmethod
     def set_speed_limit(self, **kwargs):
         """
         设置速度限制

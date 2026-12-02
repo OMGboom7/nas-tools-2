@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -242,7 +241,11 @@ func pathFilterAllowsFile(filter, ext string) bool {
 }
 
 func legacyPathFileSize(size int64) string {
-	value, unit := float64(size), "B"
+	return legacyByteSize(float64(size))
+}
+
+func legacyByteSize(value float64) string {
+	unit := "B"
 	for _, next := range []string{"K", "M", "G", "T"} {
 		if value < 1024 {
 			break
@@ -250,7 +253,9 @@ func legacyPathFileSize(size int64) string {
 		value /= 1024
 		unit = next
 	}
-	value = math.Round(value*100) / 100
+	if unit != "B" {
+		value = roundedProgress(value, 2)
+	}
 	text := strconv.FormatFloat(value, 'f', -1, 64)
 	if !strings.Contains(text, ".") {
 		text += ".0"

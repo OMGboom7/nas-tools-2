@@ -2,7 +2,7 @@ import os
 import re
 
 import log
-from app.utils import RequestUtils, ExceptionUtils, StringUtils
+from app.utils import RequestUtils, ExceptionUtils
 from app.utils.types import DownloaderType
 from config import Config
 from app.downloader.client._base import _IDownloadClient
@@ -143,37 +143,6 @@ class Aria2(_IDownloadClient):
 
     def change_torrent(self, **kwargs):
         pass
-
-    def get_downloading_progress(self, **kwargs):
-        """
-        获取正在下载的种子进度
-        """
-        Torrents = self.get_downloading_torrents()
-        DispTorrents = []
-        for torrent in Torrents:
-            # 进度
-            try:
-                progress = round(int(torrent.get('completedLength')) / int(torrent.get("totalLength")), 1) * 100
-            except ZeroDivisionError:
-                progress = 0.0
-            if torrent.get('status') in ['paused']:
-                state = "Stoped"
-                speed = "已暂停"
-            else:
-                state = "Downloading"
-                _dlspeed = StringUtils.str_filesize(torrent.get('downloadSpeed'))
-                _upspeed = StringUtils.str_filesize(torrent.get('uploadSpeed'))
-                speed = "%s%sB/s %s%sB/s" % (chr(8595), _dlspeed, chr(8593), _upspeed)
-
-            DispTorrents.append({
-                'id': torrent.get('gid'),
-                'name': torrent.get('bittorrent', {}).get('info', {}).get("name"),
-                'speed': speed,
-                'state': state,
-                'progress': progress
-            })
-            
-        return DispTorrents
 
     def set_speed_limit(self, download_limit=None, upload_limit=None):
         """

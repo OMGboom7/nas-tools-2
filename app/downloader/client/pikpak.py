@@ -128,22 +128,6 @@ class PikPak(_IDownloadClient):
         pass
 
     # 需要完成
-    def get_downloading_progress(self, **kwargs):
-        """
-        获取正在下载的种子进度
-        """
-        Torrents = self.get_downloading_torrents()
-        DispTorrents = []
-        for torrent in Torrents:
-            DispTorrents.append({
-                'id': torrent.get('id'),
-                'file_id': torrent.get('file_id'),
-                'name': torrent.get('file_name'),
-                'nomenu': True,
-                'noprogress': True
-            })
-        return DispTorrents
-
     def set_speed_limit(self, **kwargs):
         """
         设置速度限制

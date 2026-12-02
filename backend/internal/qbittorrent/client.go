@@ -162,13 +162,36 @@ type Task struct {
 	UploadSpeed   int64   `json:"upspeed"`
 	ETA           int64   `json:"eta"`
 	State         string  `json:"state"`
+	Tags          string  `json:"tags"`
+}
+
+func (task Task) HasTag(label string) bool {
+	for _, value := range strings.Split(task.Tags, ",") {
+		if strings.TrimSpace(value) == label {
+			return true
+		}
+	}
+	return false
 }
 
 func (client *Client) Tasks(ctx context.Context) ([]Task, error) {
+	return client.ProgressTasks(ctx, nil)
+}
+
+func (client *Client) ProgressTasks(ctx context.Context, hashes []string) ([]Task, error) {
+	query := url.Values{"filter": {"downloading"}}
+	if len(hashes) > 0 {
+		for _, hash := range hashes {
+			if !ValidHash(hash) {
+				return nil, ErrConfiguration
+			}
+		}
+		query.Set("hashes", strings.Join(hashes, "|"))
+	}
 	if err := client.login(ctx); err != nil {
 		return nil, err
 	}
-	contents, err := client.request(ctx, http.MethodGet, "torrents/info?filter=downloading", nil)
+	contents, err := client.request(ctx, http.MethodGet, "torrents/info?"+query.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}
