@@ -18,6 +18,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/filetransfer"
 	"github.com/0xforee/nas-tools/backend/internal/filterconfig"
 	"github.com/0xforee/nas-tools/backend/internal/httpserver"
+	"github.com/0xforee/nas-tools/backend/internal/maintenance"
 	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 	"github.com/0xforee/nas-tools/backend/internal/mediasync"
 	"github.com/0xforee/nas-tools/backend/internal/notificationtemplate"
@@ -33,6 +34,14 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "system-update" {
+		if err := maintenance.UpdateCommand(context.Background(), config.ApplicationPath(), os.Stdout); err != nil {
+			slog.Error("package update result unavailable", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	if len(os.Args) == 3 && os.Args[1] == "video-probe" {
 		if err := mediameta.VideoProbeCommand(context.Background(), os.Args[2], os.Stdin, os.Stdout); err != nil {
 			slog.Error("video metadata probe failed")

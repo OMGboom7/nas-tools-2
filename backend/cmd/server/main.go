@@ -5,12 +5,10 @@ import (
 	"errors"
 	"github.com/0xforee/nas-tools/backend/internal/mediaserver"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
-	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/backuprestore"
 	"github.com/0xforee/nas-tools/backend/internal/batchdownload"
@@ -23,6 +21,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/filetransfer"
 	"github.com/0xforee/nas-tools/backend/internal/filterconfig"
 	"github.com/0xforee/nas-tools/backend/internal/httpserver"
+	"github.com/0xforee/nas-tools/backend/internal/maintenance"
 	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 	"github.com/0xforee/nas-tools/backend/internal/mediasync"
 	"github.com/0xforee/nas-tools/backend/internal/notificationtemplate"
@@ -38,6 +37,14 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "system-update" {
+		if err := maintenance.UpdateCommand(context.Background(), config.ApplicationPath(), os.Stdout); err != nil {
+			slog.Error("package update result unavailable", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	if len(os.Args) == 3 && os.Args[1] == "video-probe" {
 		if err := mediameta.VideoProbeCommand(context.Background(), os.Args[2], os.Stdin, os.Stdout); err != nil {
 			slog.Error("video metadata probe failed")
@@ -666,51 +673,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	release, err := holdApplication(cfg)
-	if err != nil {
-		slog.Error("cannot start with application configuration", "path", cfg.ApplicationConfigPath, "error", err)
-		os.Exit(1)
-	}
-	defer release()
 	shutdownSignal, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	workerContext, cancelWorkers := context.WithCancel(shutdownSignal)
-	defer cancelWorkers()
-	handler, waitWorkers, err := httpserver.NewWithContext(workerContext, cfg)
-	if err != nil {
-		slog.Error("cannot create HTTP server", "error", err)
-		os.Exit(1)
-	}
-	defer waitWorkers()
-
-	server := &http.Server{
-		Addr:              cfg.Address,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-
-	shutdown := make(chan error, 1)
-	go func() {
-		<-shutdownSignal.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		shutdown <- server.Shutdown(ctx)
-	}()
-
-	slog.Info("Go server started", "address", cfg.Address, "native", cfg.DisableLegacy)
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		cancelWorkers()
-		waitWorkers()
-		slog.Error("server stopped unexpectedly", "error", err)
-		os.Exit(1)
-	}
-	cancelWorkers()
-	if err := <-shutdown; err != nil {
-		_ = server.Close()
-		waitWorkers()
-		slog.Error("server shutdown failed", "error", err)
-		// Keep the directory lock until process exit if handlers exceeded the
-		// graceful shutdown deadline.
+	if err := runApplication(shutdownSignal, cfg); err != nil {
+		slog.Error("server lifecycle failed", "error", err)
 		os.Exit(1)
 	}
 }

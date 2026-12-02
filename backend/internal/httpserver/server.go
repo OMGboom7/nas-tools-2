@@ -58,15 +58,25 @@ func newHandler(cfg config.Config, transport http.RoundTripper) (http.Handler, e
 // wait function joins them after ctx cancellation; handler-only New is useful
 // for embedders that do not own background execution.
 func NewWithContext(ctx context.Context, cfg config.Config) (http.Handler, func(), error) {
+	return NewWithMaintenance(ctx, cfg, nil)
+}
+
+// NewWithMaintenance connects administrator requests to the owner of the
+// standalone process. Embedded servers can omit this capability.
+func NewWithMaintenance(ctx context.Context, cfg config.Config, maintenance func(bool) error) (http.Handler, func(), error) {
 	if cfg.ApplicationConfigPath == "" {
 		return nil, nil, fmt.Errorf("the server requires a local application configuration on the data host")
 	}
-	return newRuntimeHandler(ctx, cfg, http.DefaultTransport)
+	return startRuntime(ctx, cfg, http.DefaultTransport, maintenance)
 }
 
 func newRuntimeHandler(workerContext context.Context, cfg config.Config, transport http.RoundTripper) (http.Handler, func(), error) {
+	return startRuntime(workerContext, cfg, transport, nil)
+}
+
+func startRuntime(workerContext context.Context, cfg config.Config, transport http.RoundTripper, maintenance func(bool) error) (http.Handler, func(), error) {
 	var runner *rssRunAPI
-	handler, err := buildHandler(cfg, transport, &runner)
+	handler, err := buildRuntimeRoutes(cfg, transport, &runner, maintenance)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -183,6 +193,10 @@ func newRuntimeHandler(workerContext context.Context, cfg config.Config, transpo
 }
 
 func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rssRunAPI) (http.Handler, error) {
+	return buildRuntimeRoutes(cfg, transport, runnerOut, nil)
+}
+
+func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOut **rssRunAPI, maintenance func(bool) error) (http.Handler, error) {
 	if cfg.MinioConfigFile != "" && (!filepath.IsAbs(cfg.MinioConfigFile) || !cfg.DisableLegacy) || cfg.MinioCAFile != "" && (!filepath.IsAbs(cfg.MinioCAFile) || cfg.MinioConfigFile == "" || !cfg.DisableLegacy) {
 		return nil, fmt.Errorf("MinIO requires explicit absolute account/trust paths and exclusive Go-only ownership")
 	}
@@ -1064,6 +1078,9 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
+	if cfg.DisableLegacy && nativeAuth != nil {
+		registerSystemMaintenance(mux, commandHandlers, nativeAuth, maintenance)
+	}
 	if nativeWords != nil {
 		commandHandlers["media_info"] = titleCatalog.serveClassicInfo
 		commandHandlers["get_recommend"] = titleCatalog.serveRecommendationList

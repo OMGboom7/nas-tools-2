@@ -1238,16 +1238,13 @@ class WebAction:
         """
         更新
         """
-        # 升级
-        if SystemUtils.is_synology():
-            if SystemUtils.execute('/bin/ps -w -x | grep -v grep | grep -w "nastool update" | wc -l') == '0':
-                # 调用群晖套件内置命令升级
-                os.system('nastool update')
-                # 重启
-                self.restart_server()
-        else:
-            return {"code": 1, "msg": "请更新容器镜像或完整发行包。源码安装请同时更新代码并运行 make db-build。"}
-        return {"code": 0}
+        try:
+            result = json.loads(run_go_helper("system-update", timeout=None))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return {"code": 1, "msg": "无法执行系统升级，请检查服务日志"}
+        if result.pop("restart"):
+            self.restart_server()
+        return result
 
     @staticmethod
     def __logout():

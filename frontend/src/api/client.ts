@@ -1935,6 +1935,12 @@ export function changeRecognitionCache(token: string, op: "rename" | "delete", r
   return recognitionCacheRequest(token, op, { key: row.key, expected: { id: String(row.entry.id), title: row.entry.title ?? "" }, title });
 }
 
+export async function requestSystemMaintenance(token: string, action: "restart" | "update"): Promise<void> {
+  const response = await fetch(`/api/v1/system/${action}`, { method: "POST", headers: { Authorization: token } });
+  const result = await readResponse(response);
+  if (!result.success || result.code !== 0) throw new ApiError(result.message || "系统维护请求失败", result.code);
+}
+
 export async function clearTransferCache(token: string): Promise<void> {
   const response = await fetch("/api/v1/organization/cache/empty", { method: "POST", headers: { Authorization: token } });
   const result = await readResponse(response);
