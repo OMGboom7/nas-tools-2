@@ -30,6 +30,8 @@ func ClassicPluginCommand(ctx context.Context, path, command string, in io.Reade
 	switch command {
 	case "classic-webhook":
 		q = new(bus.ClassicWebhook)
+	case "classic-open-subtitles":
+		q = newClassicOpenSubtitle(path)
 	case "classic-subtitle":
 		q = new(subtitles.ClassicEvent)
 	default:

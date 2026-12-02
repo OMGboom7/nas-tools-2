@@ -32,7 +32,7 @@ import (
 )
 
 func main() {
-	if len(os.Args) == 2 && (os.Args[1] == "classic-webhook" || os.Args[1] == "classic-subtitle") {
+	if len(os.Args) == 2 && (os.Args[1] == "classic-webhook" || os.Args[1] == "classic-subtitle" || os.Args[1] == "classic-open-subtitles") {
 		if err := httpserver.ClassicPluginCommand(context.Background(), config.ApplicationPath(), os.Args[1], os.Stdin, os.Stdout); err != nil {
 			slog.Error("classic plugin delivery unavailable")
 			os.Exit(1)
