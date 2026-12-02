@@ -18,7 +18,7 @@ from app.media import Media, Category, Scraper
 from app.plugins import EventManager
 from app.utils import PathUtils, SystemUtils, ExceptionUtils
 from app.utils.commons import singleton
-from app.utils.types import MediaType, SyncType, RmtMode, ProgressKey, MovieTypes
+from app.utils.types import MediaType, SyncType, RmtMode, ProgressKey
 from config import RMT_MEDIAEXT, Config, run_go_helper
 
 lock = Lock()
@@ -340,25 +340,13 @@ class FileTransfer:
         # 集定位参数
         episode = (None, False) if not episode else episode
 
-        # 检查下载记录，是否有已识别的信息
-        if not tmdb_info and not ignore_download_history:
-            download_info = self.dbhelper.get_download_history_by_path(in_path)
-            if not download_info and os.path.isfile(in_path):
-                download_info = self.dbhelper.get_download_history_by_path(os.path.dirname(in_path))
-            if download_info and download_info.TMDBID:
-                log.info(f"【Rmt】{in_path} 找到下载记录，"
-                         f"TMDBID：{download_info.TMDBID}，"
-                         f"标题：{download_info.TITLE}，"
-                         f"类型：{download_info.TYPE}")
-                media_type = MediaType.MOVIE if download_info.TYPE in MovieTypes else MediaType.TV
-                tmdb_info = self.media.get_tmdb_info(mtype=media_type, tmdbid=download_info.TMDBID)
-
         # 成功标识
         success_flag = True
         # 错误信息
         error_message = ""
         request = {
             "path": os.fspath(in_path), "files": [os.fspath(path) for path in files] if files else [],
+            "useDownloadHistory": not tmdb_info and not ignore_download_history,
             "monitor": in_from == SyncType.MON, "episode": episode[0] or {},
             "cleanup": rmt_mode == RmtMode.MOVE and not root_path,
             "minimum": str(min_filesize) if str(min_filesize).isdigit() else "",
@@ -370,6 +358,11 @@ class FileTransfer:
             return __finish_transfer(False, "读取待整理文件失败")
         if not selection["success"] or not selection["files"]:
             return __finish_transfer(selection["success"], selection["message"])
+
+        identity = selection.get("downloadIdentity")
+        if identity:
+            media_type = MediaType.MOVIE if identity["kind"] == "movie" else MediaType.TV
+            tmdb_info = self.media.get_tmdb_info(mtype=media_type, tmdbid=identity["tmdbId"])
 
         Medias = self.media.get_media_info_on_files(selection["files"], tmdb_info, media_type, season,
                                                    selection["episodes"])

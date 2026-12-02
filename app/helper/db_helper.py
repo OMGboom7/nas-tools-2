@@ -800,10 +800,6 @@ class DbHelper:
     def get_download_history_by_title(self, title):
         return _history_rows("title", title=title)
 
-    def get_download_history_by_path(self, path):
-        rows = _history_rows("path", path=os.path.normpath(path))
-        return rows[0] if rows else None
-
     def get_download_history_by_downloader(self, downloader, download_id):
         rows = _history_rows("task", downloader=str(downloader), task=str(download_id))
         return rows[0] if rows else None

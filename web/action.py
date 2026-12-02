@@ -816,7 +816,7 @@ class WebAction:
         episode_part = data.get("episode_part")
         episode_offset = data.get("episode_offset")
         min_filesize = data.get("min_filesize")
-        ignore_download_history = data.get("ignore_download_history")
+        ignore_download_history = StringUtils.to_bool(data.get("ignore_download_history"))
         if mtype in MovieTypes:
             media_type = MediaType.MOVIE
         elif mtype in TvTypes:
@@ -867,7 +867,7 @@ class WebAction:
         episode_part = data.get("episode_part")
         episode_offset = data.get("episode_offset")
         min_filesize = data.get("min_filesize")
-        ignore_download_history = data.get("ignore_download_history")
+        ignore_download_history = StringUtils.to_bool(data.get("ignore_download_history"))
         if mtype in MovieTypes:
             media_type = MediaType.MOVIE
         elif mtype in TvTypes:

@@ -11,18 +11,21 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/0xforee/nas-tools/backend/internal/backuprestore"
 	"github.com/0xforee/nas-tools/backend/internal/config"
+	"github.com/0xforee/nas-tools/backend/internal/downloadhistory"
 	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 	"github.com/0xforee/nas-tools/backend/internal/transfercache"
 )
 
 type intakeRequest struct {
-	Cleanup bool     `json:"cleanup,omitempty"`
-	Path    string   `json:"path"`
-	Files   []string `json:"files"`
-	Monitor bool     `json:"monitor"`
-	Minimum string   `json:"minimum"`
-	Episode struct {
+	UseDownloadHistory bool     `json:"useDownloadHistory,omitempty"`
+	Cleanup            bool     `json:"cleanup,omitempty"`
+	Path               string   `json:"path"`
+	Files              []string `json:"files"`
+	Monitor            bool     `json:"monitor"`
+	Minimum            string   `json:"minimum"`
+	Episode            struct {
 		Format  string  `json:"format"`
 		Details string  `json:"details"`
 		Part    *string `json:"part"`
@@ -35,13 +38,14 @@ type intakeEpisode struct {
 	Part  *string `json:"part"`
 }
 type intakeResult struct {
-	Cleanup        *cleanupPlan             `json:"cleanup,omitempty"`
-	CleanupSkipped bool                     `json:"cleanupSkipped,omitempty"`
-	Success        bool                     `json:"success"`
-	Message        string                   `json:"message,omitempty"`
-	Files          []string                 `json:"files"`
-	Discs          map[string]bool          `json:"discs"`
-	Episodes       map[string]intakeEpisode `json:"episodes"`
+	DownloadIdentity *downloadhistory.Identity `json:"downloadIdentity,omitempty"`
+	Cleanup          *cleanupPlan              `json:"cleanup,omitempty"`
+	CleanupSkipped   bool                      `json:"cleanupSkipped,omitempty"`
+	Success          bool                      `json:"success"`
+	Message          string                    `json:"message,omitempty"`
+	Files            []string                  `json:"files"`
+	Discs            map[string]bool           `json:"discs"`
+	Episodes         map[string]intakeEpisode  `json:"episodes"`
 }
 
 func MinimumMediaMB(media map[string]any) (int64, error) {
@@ -370,6 +374,18 @@ func recognitionIntake(ctx context.Context, configPath string, q intakeRequest) 
 		s.result.Episodes, s.result.Discs = episodes, discs
 		if len(s.result.Files) == 0 {
 			s.result.Message = "没有新文件需要处理"
+		}
+	}
+	if q.UseDownloadHistory && len(s.result.Files) > 0 {
+		release, err := backuprestore.HoldStartup(configPath)
+		if err != nil {
+			return s.result, err
+		}
+		defer release()
+		dbPath := (config.Application{Path: configPath}).UserDatabasePath()
+		s.result.DownloadIdentity, err = downloadhistory.FindIdentity(ctx, dbPath, downloadhistory.IdentityScope{Path: q.Path, File: info.Mode().IsRegular()})
+		if err != nil {
+			return s.result, err
 		}
 	}
 	if q.Cleanup && info.IsDir() && len(s.result.Files) > 0 {

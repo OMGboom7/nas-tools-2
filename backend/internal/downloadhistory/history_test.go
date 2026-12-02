@@ -93,3 +93,46 @@ func TestClassicNoticeKeepsDisplayOrderAndFormatting(t *testing.T) {
 		t.Fatal(title, body)
 	}
 }
+
+func TestIdentityUsesLatestExactScopeBeforeFallback(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "user.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Ping(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(scope IdentityScope, kind, id string) {
+		t.Helper()
+		got, err := FindIdentity(t.Context(), dbPath, scope)
+		if err != nil || id == "" && got != nil || id != "" && (got == nil || got.Kind != kind || got.TMDBID != id) {
+			t.Fatal(scope, got, err)
+		}
+	}
+	folder := filepath.Join(t.TempDir(), "show")
+	file := IdentityScope{Path: filepath.Join(folder, "movie.mkv"), File: true}
+	check(file, "", "")
+	if _, err = db.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(path, owner, task, date, kind, id string) {
+		t.Helper()
+		if _, err := db.Exec("INSERT INTO DOWNLOAD_HISTORY(SAVE_PATH,DOWNLOADER,DOWNLOAD_ID,DATE,TYPE,TMDBID) VALUES(?,?,?,?,?,?)", path, owner, task, date, kind, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(folder, "1", "same", "2026", "电影", "00101")
+	check(file, "movie", "101")
+	check(IdentityScope{Path: file.Path}, "", "")
+	insert(file.Path, "2", "same", "2024", "动漫", "202")
+	insert(file.Path, "2", "same", "2023", "电影", "999")
+	check(file, "tv", "202")
+	check(IdentityScope{Downloader: "1", Task: "same"}, "movie", "101")
+	check(IdentityScope{Downloader: "3", Task: "same"}, "", "")
+	insert(file.Path, "2", "same", "2024", "电影", "")
+	check(file, "", "")
+	insert(file.Path, "2", "same", "2024", "MOV", "42")
+	check(file, "movie", "42")
+}

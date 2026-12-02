@@ -299,3 +299,98 @@ func TestOrganizationRequestsRejectUnreviewedFieldsAndTrailingJSON(t *testing.T)
 		}
 	}
 }
+
+func TestOrganizationDownloadIdentityPriorityAndIgnore(t *testing.T) {
+	f, source, target, input, paths := manualIdentityFixture(t)
+	input.Path = "selected"
+	selected := filepath.Join(source, input.Path)
+	for _, name := range []string{"Mismatched.A.mkv", "Mismatched.B.mp4"} {
+		organizationFile(t, selected, name)
+	}
+	if _, err := f.db.Exec("CREATE TABLE IF NOT EXISTS DOWNLOAD_HISTORY(ID INTEGER PRIMARY KEY,TYPE TEXT,TMDBID TEXT,SAVE_PATH TEXT,DATE TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec("INSERT INTO DOWNLOAD_HISTORY(TYPE,TMDBID,SAVE_PATH,DATE) VALUES('MOV','300',?,'2026')", selected); err != nil {
+		t.Fatal(err)
+	}
+	status, plan, body := organizationPreview(t, f, input)
+	if status != 200 || len(plan.Items) != 2 {
+		t.Fatal(body)
+	}
+	for _, item := range plan.Items {
+		if item.Status != "available" || item.Assigned || !item.FromDownloadHistory || item.TMDBID != "300" {
+			t.Fatal(item)
+		}
+	}
+	count := 0
+	for _, p := range *paths {
+		if p == "/3/movie/300" {
+			count++
+		}
+		if strings.HasPrefix(p, "/3/search/") {
+			t.Fatal(*paths)
+		}
+	}
+	if count != 1 {
+		t.Fatal(*paths)
+	}
+	input.Assignments = []organizationMediaAssignment{assignmentFor(plan.Items[0], "movie", "100")}
+	status, plan, body = organizationPreview(t, f, input)
+	if status != 200 || !plan.Items[0].Assigned || plan.Items[0].FromDownloadHistory || plan.Items[0].TMDBID != "100" || plan.Items[1].TMDBID != "300" {
+		t.Fatal(body)
+	}
+	for _, flag := range []string{"0", "1"} {
+		query, _ := json.Marshal(map[string]any{"inpath": selected, "outpath": target, "syncmod": "copy", "ignore_download_history": flag})
+		w := nativeJSONRequest(f.handler, "POST", "/api/v1/organization/unknown/renameudf/plan", f.token, string(query))
+		wantStatus := 200
+		if flag == "1" {
+			wantStatus = 422
+		}
+		if w.Code != wantStatus || strings.Contains(w.Body.String(), `"fromDownloadHistory":true`) != (flag == "0") {
+			t.Fatal(flag, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestOrganizationRechecksIdentityBeforeUsingDownloadHistory(t *testing.T) {
+	f, source, _, input := organizationFixture(t)
+	input.Path = "Movie.2026.mkv"
+	organizationFile(t, source, input.Path)
+	if _, err := f.db.Exec("CREATE TABLE IF NOT EXISTS DOWNLOAD_HISTORY(ID INTEGER PRIMARY KEY,TYPE TEXT,TMDBID TEXT,SAVE_PATH TEXT,DATE TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	// The provider returns movie 100 for this obsolete ID. The ID mismatch
+	// must discard the historical hint and use normal filename recognition.
+	if _, err := f.db.Exec("INSERT INTO DOWNLOAD_HISTORY(TYPE,TMDBID,SAVE_PATH,DATE) VALUES('电影','432',?,'2026')", source); err != nil {
+		t.Fatal(err)
+	}
+	status, plan, body := organizationPreview(t, f, input)
+	if status != 200 || len(plan.Items) != 1 || plan.Items[0].Status != "available" || plan.Items[0].FromDownloadHistory || plan.Items[0].TMDBID != "100" {
+		t.Fatal(body)
+	}
+}
+
+func TestOrganizationSharedRootKeepsUnrelatedHistorySeparate(t *testing.T) {
+	f, source, _, input, _ := manualIdentityFixture(t)
+	organizationFile(t, source, "Loose.mkv")
+	organizationFile(t, source, "Series/Disc.mkv")
+	if _, err := f.db.Exec("CREATE TABLE IF NOT EXISTS DOWNLOAD_HISTORY(ID INTEGER PRIMARY KEY,TYPE TEXT,TMDBID TEXT,SAVE_PATH TEXT,DATE TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec("INSERT INTO DOWNLOAD_HISTORY(TYPE,TMDBID,SAVE_PATH,DATE) VALUES('MOV','300',?,'2026'),('MOV','100',?,'2026')", source, filepath.Join(source, "Series")); err != nil {
+		t.Fatal(err)
+	}
+	status, plan, body := organizationPreview(t, f, input)
+	if status != 200 || len(plan.Items) != 2 {
+		t.Fatal(body)
+	}
+	for _, item := range plan.Items {
+		if item.Source == "Loose.mkv" {
+			if item.FromDownloadHistory || item.Status != "unrecognized" {
+				t.Fatal(item)
+			}
+		} else if !item.FromDownloadHistory || item.TMDBID != "100" {
+			t.Fatal(item)
+		}
+	}
+}

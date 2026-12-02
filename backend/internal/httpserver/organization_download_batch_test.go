@@ -837,3 +837,32 @@ func TestDownloadOrganizationBoundClientNeverFollowsAChangedHostAndReceiptCommit
 		t.Fatal(current, err)
 	}
 }
+
+func TestDownloadOrganizationHistoryBelongsToTheCompletedTask(t *testing.T) {
+	f, source, _, _ := downloadBatchFixture(t, "qbittorrent", "copy", false)
+	task := downloadTaskID("qbittorrent")
+	if _, err := f.db.Exec("CREATE TABLE IF NOT EXISTS DOWNLOAD_HISTORY(ID INTEGER PRIMARY KEY,TYPE TEXT,TMDBID TEXT,SAVE_PATH TEXT,DATE TEXT,DOWNLOADER TEXT,DOWNLOAD_ID TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []string{"2", "1"} {
+		if _, err := f.db.Exec("INSERT INTO DOWNLOAD_HISTORY(TYPE,TMDBID,SAVE_PATH,DATE,DOWNLOADER,DOWNLOAD_ID) VALUES('电影','100',?,'2026',?,?)", source, owner, task); err != nil {
+			t.Fatal(err)
+		}
+		code, review, body := downloadPlanHTTP(t, f, "qbittorrent")
+		if code != 200 || len(review.Plans) != 1 {
+			t.Fatal(body)
+		}
+		found := false
+		for _, item := range review.Plans[0].Items {
+			if item.Kind == "media" {
+				found = true
+				if item.TMDBID != "100" || item.FromDownloadHistory != (owner == "1") {
+					t.Fatal(item)
+				}
+			}
+		}
+		if !found {
+			t.Fatal(body)
+		}
+	}
+}

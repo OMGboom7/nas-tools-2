@@ -66,7 +66,7 @@ func decodeLegacyIdentification(w http.ResponseWriter, r *http.Request, linked b
 		return bad("unsupported custom identification content type")
 	}
 	allowed := map[string]bool{}
-	for _, key := range []string{"syncmod", "tmdb", "type", "season", "episode_format", "episode_details", "episode_offset", "episode_part", "min_filesize", "confirmSourceRemoval", "title", "year", "reviewFingerprint", "confirmRemoteExclusive", "confirmRemoteRecoveryCopy", "confirmOldExecutorsStopped"} {
+	for _, key := range []string{"syncmod", "tmdb", "type", "season", "episode_format", "episode_details", "episode_offset", "episode_part", "min_filesize", "ignore_download_history", "confirmSourceRemoval", "title", "year", "reviewFingerprint", "confirmRemoteExclusive", "confirmRemoteRecoveryCopy", "confirmOldExecutorsStopped"} {
 		allowed[key] = true
 	}
 	if linked {
@@ -130,6 +130,13 @@ func decodeLegacyIdentification(w http.ResponseWriter, r *http.Request, linked b
 		return bad("custom title/year are not authoritative; select a verified TMDB identity")
 	}
 	choice := &input.Selection
+	switch fields["ignore_download_history"] {
+	case "", "0", "false":
+	case "1", "true":
+		choice.IgnoreDownloadHistory = true
+	default:
+		return bad("invalid download history selection")
+	}
 	switch fields["type"] {
 	case "":
 	case "MOV", "电影":

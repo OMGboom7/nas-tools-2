@@ -11,15 +11,42 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xforee/nas-tools/backend/internal/downloadhistory"
 	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 	"github.com/0xforee/nas-tools/backend/internal/recognitioncache"
 	"github.com/0xforee/nas-tools/backend/internal/wordconfig"
 )
 
+type verifiedDownloadIdentity struct {
+	downloadhistory.Identity
+	detail tmdbMediaDetails
+}
+
+func (api mediaNameAPI) verifyDownloadIdentity(ctx context.Context, scope downloadhistory.IdentityScope) (*verifiedDownloadIdentity, error) {
+	id, err := downloadhistory.FindIdentity(ctx, api.service.databasePath, scope)
+	if err != nil || id == nil {
+		return nil, err
+	}
+	detail, err := fetchNativeTMDBDetails(ctx, api.service.configStore, api.service.client.Transport, id.Kind, id.TMDBID)
+	if err != nil {
+		// A stale provider ID falls through to ordinary filename recognition.
+		return nil, ctx.Err()
+	}
+	title := detail.Title
+	if id.Kind == "tv" {
+		title = detail.Name
+	}
+	if strings.TrimSpace(title) == "" || detail.Attributes["media_type"] != nil && detail.Attributes["media_type"] != id.Kind {
+		return nil, nil
+	}
+	return &verifiedDownloadIdentity{*id, detail}, nil
+}
+
 type mediaNameAPI struct {
-	videoLabels string // Optional stream labels from the currently scanned file.
-	service     subscriptionService
-	categories  mediaCategoryAPI
+	downloadHint *verifiedDownloadIdentity
+	videoLabels  string // Optional stream labels from the currently scanned file.
+	service      subscriptionService
+	categories   mediaCategoryAPI
 }
 
 func (api mediaNameAPI) serveAPIKey(response http.ResponseWriter, request *http.Request) {
@@ -245,7 +272,9 @@ func (api mediaNameAPI) recognizeMedia(ctx context.Context, title, subtitle, for
 	}
 	meta.Episodes.TV = kind == "tv"
 	var detail tmdbMediaDetails
-	if assisted.fullDetail {
+	if hint := api.downloadHint; hint != nil && hint.Kind == kind && hint.TMDBID == id {
+		detail = hint.detail
+	} else if assisted.fullDetail {
 		raw, marshalErr := json.Marshal(assisted.Row)
 		if marshalErr != nil {
 			return nil, &recognitionFailure{502, "invalid assisted media details"}

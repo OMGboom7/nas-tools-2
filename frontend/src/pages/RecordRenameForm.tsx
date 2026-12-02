@@ -18,6 +18,7 @@ export function RecordRenameForm({ token, enabled, executionModes=[], onChanged,
   const [format, setFormat] = useState("");
   const [details, setDetails] = useState("");
   const [offset, setOffset] = useState("");
+  const [ignoreHistory, setIgnoreHistory] = useState(false);
   const [minimum, setMinimum] = useState("");
   const [partMode, setPartMode] = useState("auto");
   const [part, setPart] = useState("");
@@ -35,12 +36,12 @@ export function RecordRenameForm({ token, enabled, executionModes=[], onChanged,
   const stoppedRequired=remoteRequired||multi;
   const moves=organizationMovesSource(mode);
   function clearRemote(){setRemoteExclusive(false);setRemoteRecovery(false);setOldStopped(false);}
-  useEffect(() => { generation.current++; inFlight.current = false; setReview(null); setRecordID(""); setTMDB(""); setMediaType(""); setSeason(""); setFormat(""); setDetails(""); setOffset(""); setMinimum(""); setPartMode("auto"); setPart(""); setParentConsent(false); setConfirmed(false); setSourceRemoval(false); setSavedID(""); setError(""); setBusy(false); return () => { generation.current++; }; }, [token]);
+  useEffect(() => { generation.current++; inFlight.current = false; setReview(null); setRecordID(""); setTMDB(""); setMediaType(""); setSeason(""); setFormat(""); setDetails(""); setOffset(""); setMinimum(""); setIgnoreHistory(false); setPartMode("auto"); setPart(""); setParentConsent(false); setConfirmed(false); setSourceRemoval(false); setSavedID(""); setError(""); setBusy(false); return () => { generation.current++; }; }, [token]);
   useEffect(()=>{clearRemote();setSource("");setTarget("");},[token]);
   function invalidate() { generation.current++; setReview(null); setConfirmed(false); setSourceRemoval(false); setParentConsent(false); setError("");clearRemote(); }
   function input(): OrganizationRenameInput {
     if (kind!=="custom" && (!/^[1-9][0-9]{0,18}$/.test(recordID) || BigInt(recordID) > 9223372036854775807n)) throw new Error("请输入完整、精确的正整数记录 ID");
-    return { ...(kind === "custom" ? {} : kind === "unknown" ? { unknown_id: recordID } : { logid: recordID }), syncmod: mode, ...(mediaType ? { type: mediaType } : {}), ...(tmdb ? { tmdb } : {}), ...(season ? { season } : {}), ...(format ? { episode_format: format } : {}), ...(details ? { episode_details: details } : {}), ...(offset ? { episode_offset: offset } : {}), ...(minimum ? { min_filesize: minimum } : {}), ...(partMode === "auto" ? {} : { episode_part: partMode === "clear" ? "" : part }), ...(kind==="custom"?{}:{confirmParentScope: parentConsent}) };
+    return { ...(kind === "custom" ? {} : kind === "unknown" ? { unknown_id: recordID } : { logid: recordID }), syncmod: mode, ...(ignoreHistory ? { ignore_download_history: true } : {}), ...(mediaType ? { type: mediaType } : {}), ...(tmdb ? { tmdb } : {}), ...(season ? { season } : {}), ...(format ? { episode_format: format } : {}), ...(details ? { episode_details: details } : {}), ...(offset ? { episode_offset: offset } : {}), ...(minimum ? { min_filesize: minimum } : {}), ...(partMode === "auto" ? {} : { episode_part: partMode === "clear" ? "" : part }), ...(kind==="custom"?{}:{confirmParentScope: parentConsent}) };
   }
   async function operate(execute: boolean) {
     if (!enabled || inFlight.current || execute && (!review || !confirmed || moves && !sourceRemoval || remoteRequired && (!remoteExclusive || !remoteRecovery) || stoppedRequired&&!oldStopped)) return;
@@ -91,6 +92,7 @@ export function RecordRenameForm({ token, enabled, executionModes=[], onChanged,
       <label>完整文件名集号模板<input value={format} maxLength={512} placeholder="Show.{ep}.mkv" onChange={(e) => { setFormat(e.target.value); invalidate(); }} /></label>
       <label>集号规则<input value={details} placeholder="n 或 n-m 指定；n,m 筛选原始集号" maxLength={20} onChange={(e) => { setDetails(e.target.value); invalidate(); }} /></label>
       <label>集号偏移<input type="number" min="-99999" max="99999" value={offset} onChange={(e) => { setOffset(e.target.value); invalidate(); }} /></label>
+      <label><input type="checkbox" checked={ignoreHistory} disabled={!!tmdb} onChange={(e) => { setIgnoreHistory(e.target.checked); invalidate(); }} />忽略下载历史，重新识别文件</label>
       <label>本次最小 MiB（留空沿用配置）<input type="number" min="0" max="1000000" value={minimum} onChange={(e) => { setMinimum(e.target.value); invalidate(); }} /></label>
       <label>分段<select value={partMode} onChange={(e) => { setPartMode(e.target.value); invalidate(); }}><option value="auto">自动</option><option value="set">明确指定</option><option value="clear">明确清空</option></select></label>
       {partMode === "set" && <label>分段值<input value={part} maxLength={32} onChange={(e) => { setPart(e.target.value); invalidate(); }} /></label>}

@@ -81,14 +81,15 @@ type LegacyOrganizationOrigin struct {
 	Actor    string `json:"actor"`
 }
 type LegacyMediaSelection struct {
-	Kind           string  `json:"kind,omitempty"`
-	TMDBID         string  `json:"tmdbId,omitempty"`
-	Season         *int    `json:"season,omitempty"`
-	EpisodeFormat  string  `json:"episodeFormat,omitempty"`
-	EpisodeDetails string  `json:"episodeDetails,omitempty"`
-	EpisodeOffset  int     `json:"episodeOffset,omitempty"`
-	PartOverride   *string `json:"partOverride,omitempty"`
-	MinimumMB      *int64  `json:"minimumMB,omitempty"`
+	IgnoreDownloadHistory bool    `json:"ignoreDownloadHistory,omitempty"`
+	Kind                  string  `json:"kind,omitempty"`
+	TMDBID                string  `json:"tmdbId,omitempty"`
+	Season                *int    `json:"season,omitempty"`
+	EpisodeFormat         string  `json:"episodeFormat,omitempty"`
+	EpisodeDetails        string  `json:"episodeDetails,omitempty"`
+	EpisodeOffset         int     `json:"episodeOffset,omitempty"`
+	PartOverride          *string `json:"partOverride,omitempty"`
+	MinimumMB             *int64  `json:"minimumMB,omitempty"`
 }
 
 // Legacy rename can explicitly select a new mode and, with separate consent,

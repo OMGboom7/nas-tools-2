@@ -815,6 +815,7 @@ class UnknownRename(ClientResource):
     parser.add_argument('type', type=str, help='类型（MOV/TV/ANIME）', location='form')
     parser.add_argument('season', type=int, help='季号', location='form')
     parser.add_argument('episode_format', type=str, help='集数定位', location='form')
+    parser.add_argument('ignore_download_history', type=str, help='忽略下载历史识别（0/1）', location='form')
     parser.add_argument('min_filesize', type=int, help='最小文件大小', location='form')
 
     @organization.doc(parser=parser)
@@ -839,6 +840,7 @@ class UnknownRenameUDF(ClientResource):
     parser.add_argument('episode_format', type=str, help='集数定位', location='form')
     parser.add_argument('episode_details', type=str, help='集数范围', location='form')
     parser.add_argument('episode_offset', type=str, help='集数偏移', location='form')
+    parser.add_argument('ignore_download_history', type=str, help='忽略下载历史识别（0/1）', location='form')
     parser.add_argument('min_filesize', type=int, help='最小文件大小', location='form')
 
     @organization.doc(parser=parser)

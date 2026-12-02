@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xforee/nas-tools/backend/internal/downloadhistory"
 	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 	"github.com/0xforee/nas-tools/backend/internal/organization"
 	"github.com/0xforee/nas-tools/backend/internal/remotestore"
@@ -62,26 +63,27 @@ type organizationPlanInput struct {
 	Assignments           []organizationMediaAssignment      `json:"assignments,omitempty"`
 }
 type organizationPlanItem struct {
-	Disc          *organization.DiscInfo `json:"disc,omitempty"`
-	PartOverride  *string                `json:"partOverride,omitempty"`
-	EpisodeFormat string                 `json:"episodeFormat,omitempty"`
-	EpisodeOffset int                    `json:"episodeOffset,omitempty"`
-	Part          string                 `json:"part,omitempty"`
-	Assigned      bool                   `json:"assigned,omitempty"`
-	Source        string                 `json:"source"`
-	Target        string                 `json:"target,omitempty"`
-	Kind          string                 `json:"kind"`
-	Size          int64                  `json:"size"`
-	Modified      string                 `json:"modified"`
-	Status        string                 `json:"status"`
-	Reason        string                 `json:"reason,omitempty"`
-	TMDBID        string                 `json:"tmdbId,omitempty"`
-	Identity      string                 `json:"identity"`
-	Title         string                 `json:"title,omitempty"`
-	Year          string                 `json:"year,omitempty"`
-	MediaType     string                 `json:"mediaType,omitempty"`
-	Category      string                 `json:"category,omitempty"`
-	SeasonEpisode string                 `json:"seasonEpisode,omitempty"`
+	FromDownloadHistory bool                   `json:"fromDownloadHistory,omitempty"`
+	Disc                *organization.DiscInfo `json:"disc,omitempty"`
+	PartOverride        *string                `json:"partOverride,omitempty"`
+	EpisodeFormat       string                 `json:"episodeFormat,omitempty"`
+	EpisodeOffset       int                    `json:"episodeOffset,omitempty"`
+	Part                string                 `json:"part,omitempty"`
+	Assigned            bool                   `json:"assigned,omitempty"`
+	Source              string                 `json:"source"`
+	Target              string                 `json:"target,omitempty"`
+	Kind                string                 `json:"kind"`
+	Size                int64                  `json:"size"`
+	Modified            string                 `json:"modified"`
+	Status              string                 `json:"status"`
+	Reason              string                 `json:"reason,omitempty"`
+	TMDBID              string                 `json:"tmdbId,omitempty"`
+	Identity            string                 `json:"identity"`
+	Title               string                 `json:"title,omitempty"`
+	Year                string                 `json:"year,omitempty"`
+	MediaType           string                 `json:"mediaType,omitempty"`
+	Category            string                 `json:"category,omitempty"`
+	SeasonEpisode       string                 `json:"seasonEpisode,omitempty"`
 }
 type organizationPlan struct {
 	Partitions     []organizationPartition `json:"partitions,omitempty"`
@@ -460,6 +462,8 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 		result.definition.UnknownScopeIdentity = organization.Identity(selectedInfo)
 		result.definition.UnknownDirectory = selectedInfo.IsDir()
 	}
+	historyMatches := make(map[downloadhistory.IdentityScope]*verifiedDownloadIdentity)
+	lookupHistory := api.service.databasePath != "" && (input.LegacySelection == nil || (input.LegacySelection.TMDBID == "" && !input.LegacySelection.IgnoreDownloadHistory))
 	for _, file := range scan.Files {
 		if ctx.Err() != nil {
 			return fail(504, "organization preview was cancelled or timed out")
@@ -539,6 +543,19 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 		if truthy(media["ffmpeg_video_meta"]) && file.Disc == nil {
 			api.recognition.videoLabels = scannedVideoLabels(ctx, selectionRoot, file)
 		}
+		var downloadIdentity *verifiedDownloadIdentity
+		if _, assigned := assignments[file.Path]; !assigned && lookupHistory {
+			scope := organizationHistoryScope(input, source.Path, file.Path, selectedInfo.Mode().IsRegular())
+			var checked bool
+			if downloadIdentity, checked = historyMatches[scope]; !checked {
+				downloadIdentity, err = api.recognition.verifyDownloadIdentity(ctx, scope)
+				if err != nil {
+					return fail(503, "download history unavailable")
+				}
+				historyMatches[scope] = downloadIdentity
+			}
+		}
+		api.recognition.downloadHint = downloadIdentity
 		if assignment, exists := assignments[file.Path]; exists {
 			item.Assigned = true
 			item.PartOverride = assignment.PartOverride
@@ -546,7 +563,11 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 			recognition, failure = api.recognition.recognizeAssigned(ctx, title, assignment)
 		} else if input.LegacySelection != nil {
 			var filtered bool
-			recognition, failure, filtered = api.legacySelectedRecognition(ctx, title, input.LegacySelection)
+			choice := *input.LegacySelection
+			if downloadIdentity != nil {
+				choice.Kind, choice.TMDBID = downloadIdentity.Kind, downloadIdentity.TMDBID
+			}
+			recognition, failure, filtered = api.legacySelectedRecognition(ctx, title, &choice)
 			item.Assigned = input.LegacySelection.TMDBID != ""
 			item.PartOverride = input.LegacySelection.PartOverride
 			item.EpisodeFormat, item.EpisodeOffset = input.LegacySelection.EpisodeFormat, input.LegacySelection.EpisodeOffset
@@ -555,6 +576,8 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 				result.Items = append(result.Items, item)
 				continue
 			}
+		} else if downloadIdentity != nil {
+			recognition, failure = api.recognition.recognizeSelected(ctx, title, "", downloadIdentity.Kind, downloadIdentity.TMDBID, nil, nil)
 		} else {
 			recognition, failure = api.recognition.recognize(ctx, title, "")
 		}
@@ -571,6 +594,7 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 			result.Items = append(result.Items, item)
 			continue
 		}
+		item.FromDownloadHistory = downloadIdentity != nil && !item.Assigned
 		item.TMDBID = text(recognition.data["tmdbid"])
 		item.Part = recognition.meta.Part
 		item.Title, item.Year, item.MediaType, item.SeasonEpisode = text(recognition.data["title"]), text(recognition.data["year"]), text(recognition.data["type"]), text(recognition.data["season_episode"])
@@ -810,4 +834,17 @@ func scannedVideoLabels(ctx context.Context, root *os.Root, file organization.Fi
 		return ""
 	}
 	return labels
+}
+
+func organizationHistoryScope(input organizationPlanInput, root, relative string, singleFile bool) downloadhistory.IdentityScope {
+	if o := input.Download; o != nil {
+		return downloadhistory.IdentityScope{Downloader: o.DownloaderID, Task: o.Task.ID}
+	}
+	if input.Path == "." && input.LegacySelection == nil && relative != "." {
+		// A scheduled or interactive scan can cover an entire shared download
+		// root. Treat each top-level file or folder as its own intake source.
+		first, _, _ := strings.Cut(relative, string(filepath.Separator))
+		return downloadhistory.IdentityScope{Path: filepath.Join(root, first)}
+	}
+	return downloadhistory.IdentityScope{Path: filepath.Join(root, input.Path), File: singleFile}
 }
