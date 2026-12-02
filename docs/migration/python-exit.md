@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 媒体库登记簿的最后两项 Python 数据库操作已迁入 Go。两个发行程序均可只读打开现有 `media.db`，按服务器、TMDB ID 或标题和可选年份查回原媒体库 ID，并从同一条记录批量判断季、集。旧详情页的一组季或集只调用一次助手。原 SQLAlchemy 媒体库连接池、独立 Python 数据库文件及两份表模型已删除。[只读查询](../../backend/internal/mediasync/legacy_read.go)
+
+首次 Go 同步前，React 首页可以显示原库保存的电影数、剧集数和同步时间。缺少媒体服务器地址或凭据时也能查看。旧网页命令 `mediasync_state` 已接入 Go。隔离 Chrome 和实际纯 Go 服务验证了旧库展示及重启后的读取；两份发行程序和旧调用适配器读取了同一份数据，只读助手运行前后的数据库文件摘要一致。媒体同步及媒体服务器整包竞态测试、相关 HTTP 竞态回归、361 项前端测试、生产构建及 Linux amd64 静态构建通过。Python 源文件减至 232 个，旧 REST 接口仍剩 17 个。[旧库回归](../../backend/internal/mediasync/legacy_read_test.go)
+
 2026-12-02 文件转移缓存已迁入 Go。旧 REST 接口 `POST /api/v1/organization/cache/empty`、网页命令 `truncate_blacklist` 和 React「服务 → 文件转移缓存」均使用同一事务清理转移路径和目录同步路径两组去重记录。管理员确认后才会从 React 发起清理。整理历史页面单独清理历史时沿用旧规则：有历史才一并清理转移路径，目录同步路径仍然保留。已删除两组缓存的 Python 数据模型及读写实现。旧文件整理、同步和消息分发器通过 Go 助手访问同一份数据。独立 Go 聊天接收器对 `/tbl` 的命令分发仍待迁移。[缓存实现](../../backend/internal/transfercache/cache.go)
 
 Go 识别整理在提交媒体历史的同一事务写入已处理路径。目录同步预览、创建及执行均核对旧去重记录，清理后可重新选中相应文件和配套字幕。临时数据库验证了重复写入、单路径移除和两组记录清理失败时整批回滚。隔离 Chrome 通过 React 服务页取消一次、确认一次，纯 Go 服务重启后两份去重记录均已清理，测试影片、整理历史和未识别记录仍在。1131 个顶层 HTTP 回归用例、整理及缓存模块竞态测试、361 个前端用例、前端生产构建和 Linux amd64 静态构建已通过。165 个旧 REST 接口中已有 148 个在 Go 注册，剩余 17 个，分布在 9 个领域。[接口回归](../../backend/internal/httpserver/transfer_cache_test.go)

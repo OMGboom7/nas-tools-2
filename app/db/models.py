@@ -3,7 +3,6 @@ from sqlalchemy import Column, Float, Index, Integer, Text, text, Sequence
 from sqlalchemy.ext.declarative import declarative_base
 
 Base = declarative_base()
-BaseMedia = declarative_base()
 
 
 class CONFIGFILTERGROUP(Base):
@@ -550,35 +549,3 @@ class PLUGINHISTORY(Base):
     KEY = Column(Text, index=True)
     VALUE = Column(Text)
     DATE = Column(Text)
-
-
-class MEDIASYNCITEMS(BaseMedia):
-    __tablename__ = 'MEDIASYNC_ITEMS'
-    __table_args__ = (
-        Index('INDX_MEDIASYNC_ITEMS_SL', 'SERVER', 'LIBRARY'),
-    )
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    SERVER = Column(Text)
-    LIBRARY = Column(Text)
-    ITEM_ID = Column(Text, index=True)
-    ITEM_TYPE = Column(Text)
-    TITLE = Column(Text, index=True)
-    ORGIN_TITLE = Column(Text, index=True)
-    YEAR = Column(Text)
-    TMDBID = Column(Text, index=True)
-    IMDBID = Column(Text)
-    PATH = Column(Text)
-    NOTE = Column(Text)
-    JSON = Column(Text)
-
-
-class MEDIASYNCSTATISTIC(BaseMedia):
-    __tablename__ = 'MEDIASYNC_STATISTICS'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    SERVER = Column(Text, index=True)
-    TOTAL_COUNT = Column(Text)
-    MOVIE_COUNT = Column(Text)
-    TV_COUNT = Column(Text)
-    UPDATE_TIME = Column(Text)

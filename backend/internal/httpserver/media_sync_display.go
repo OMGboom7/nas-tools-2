@@ -58,7 +58,7 @@ func (api mediaSyncAPI) compatSyncStatus(w http.ResponseWriter, r *http.Request)
 	if _, ok := api.authorizeCompat(w, r); !ok {
 		return
 	}
-	_, kind, _, digest, err := api.connection()
+	kind, digest, err := api.displayIdentity()
 	if err != nil {
 		writeAPIError(w, 503, 503, "media configuration unavailable")
 		return
@@ -69,11 +69,27 @@ func (api mediaSyncAPI) compatSyncStatus(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	message := "未同步"
-	if view.Generation != "" {
-		message = "电影：" + strconv.Itoa(view.Movies) + "，电视剧：" + strconv.Itoa(view.Series) + "，同步时间：" + view.Updated + "（展示快照，非实时）"
-		if view.ConfigDigest != digest {
-			message += "；配置已变化，此快照不代表当前媒体库"
+	if stats := view.LegacyStatistics; stats != nil {
+		value := func(s *string) string {
+			if s == nil {
+				return "None"
+			}
+			return *s
 		}
+		message = "电影：" + value(stats.Movies) + "，电视剧：" + value(stats.Series) + "，同步时间：" + value(stats.Updated)
+	}
+	if view.Generation != "" {
+		message = "电影：" + strconv.Itoa(view.Movies) + "，电视剧：" + strconv.Itoa(view.Series) + "，同步时间：" + view.Updated
+		if r.URL.Path != "/do" {
+			message += "（展示快照，非实时）"
+			if view.ConfigDigest != digest {
+				message += "；配置已变化，此快照不代表当前媒体库"
+			}
+		}
+	}
+	if r.URL.Path == "/do" {
+		writeJSON(w, 200, map[string]any{"code": 0, "text": message})
+		return
 	}
 	writeJSON(w, 200, map[string]any{"code": 0, "text": message, "displayOnly": true, "current": view.ConfigDigest == digest, "generation": view.Generation})
 }

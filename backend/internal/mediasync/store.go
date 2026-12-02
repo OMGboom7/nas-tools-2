@@ -21,17 +21,18 @@ var ErrSnapshot = errors.New("invalid media snapshot")
 
 type Store struct{ db *sql.DB }
 type Snapshot struct {
-	Server       string                 `json:"server"`
-	Generation   string                 `json:"generation"`
-	ConfigDigest string                 `json:"configDigest"`
-	Libraries    []string               `json:"libraries"`
-	Actor        string                 `json:"actor"`
-	Updated      string                 `json:"updated"`
-	Total        int                    `json:"total"`
-	Movies       int                    `json:"movies"`
-	Series       int                    `json:"series"`
-	Page         int                    `json:"page"`
-	Items        []mediaserver.SyncItem `json:"items"`
+	LegacyStatistics *LegacyStatistics      `json:"legacyStatistics,omitempty"`
+	Server           string                 `json:"server"`
+	Generation       string                 `json:"generation"`
+	ConfigDigest     string                 `json:"configDigest"`
+	Libraries        []string               `json:"libraries"`
+	Actor            string                 `json:"actor"`
+	Updated          string                 `json:"updated"`
+	Total            int                    `json:"total"`
+	Movies           int                    `json:"movies"`
+	Series           int                    `json:"series"`
+	Page             int                    `json:"page"`
+	Items            []mediaserver.SyncItem `json:"items"`
 }
 
 func Open(path string) (*Store, error) {
@@ -205,7 +206,8 @@ func (s *Store) View(ctx context.Context, server string, page int) (Snapshot, er
 	var document string
 	err = tx.QueryRowContext(ctx, `SELECT DOCUMENT FROM GO_MEDIASYNC_SNAPSHOTS WHERE SERVER=?`, server).Scan(&document)
 	if errors.Is(err, sql.ErrNoRows) {
-		return result, nil
+		result.LegacyStatistics, err = readLegacyStatistics(ctx, tx, server)
+		return result, err
 	}
 	if err != nil {
 		return result, err

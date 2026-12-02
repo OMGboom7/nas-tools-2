@@ -1030,6 +1030,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	if nativeAuth != nil || cfg.DisableLegacy {
 		mux.HandleFunc("POST /api/v1/library/sync/start", mediaSync.compatSyncStart)
 		commandHandlers["start_mediasync"] = mediaSync.compatSyncStart
+		commandHandlers["mediasync_state"] = mediaSync.compatSyncStatus
 	}
 	if nativeAuth != nil {
 		clearTransferRecords := func(history bool) http.HandlerFunc {

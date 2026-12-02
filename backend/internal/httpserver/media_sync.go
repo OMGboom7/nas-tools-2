@@ -78,19 +78,39 @@ func (api mediaSyncAPI) connectionFromSnapshot(snapshot map[string]any) (*medias
 	if err != nil {
 		return nil, "", "", "", err
 	}
+	digest, err := mediaSettingsDigest(kind, settings)
+	return client, kind, text(settings["username"]), digest, err
+}
+
+func mediaSettingsDigest(kind string, settings map[string]any) (string, error) {
 	raw, err := json.Marshal(map[string]any{"kind": kind, "settings": settings})
 	if err != nil {
-		return nil, "", "", "", err
+		return "", err
 	}
 	digest := sha256.Sum256(raw)
-	return client, kind, text(settings["username"]), hex.EncodeToString(digest[:]), nil
+	return hex.EncodeToString(digest[:]), nil
 }
-func configuredMediaClient(snapshot map[string]any, transport http.RoundTripper) (*mediaserver.Client, string, map[string]any, error) {
+
+func mediaSettings(snapshot map[string]any) (string, map[string]any) {
 	kind := strings.ToLower(strings.TrimSpace(text(objectValue(snapshot["media"])["media_server"])))
 	if kind == "" {
 		kind = "emby"
 	}
-	settings := objectValue(snapshot[kind])
+	return kind, objectValue(snapshot[kind])
+}
+
+func (api mediaSyncAPI) displayIdentity() (string, string, error) {
+	snapshot, err := api.config.Snapshot()
+	if err != nil {
+		return "", "", err
+	}
+	kind, settings := mediaSettings(snapshot)
+	digest, err := mediaSettingsDigest(kind, settings)
+	return kind, digest, err
+}
+
+func configuredMediaClient(snapshot map[string]any, transport http.RoundTripper) (*mediaserver.Client, string, map[string]any, error) {
+	kind, settings := mediaSettings(snapshot)
 	credential := text(settings["api_key"])
 	if kind == "plex" {
 		credential = text(settings["token"])
@@ -103,7 +123,7 @@ func (api mediaSyncAPI) status(w http.ResponseWriter, r *http.Request) {
 	if _, ok := api.authorize(w, r); !ok {
 		return
 	}
-	_, kind, _, digest, err := api.connection()
+	kind, digest, err := api.displayIdentity()
 	if err != nil {
 		writeAPIError(w, 503, 503, "media server configuration unavailable")
 		return

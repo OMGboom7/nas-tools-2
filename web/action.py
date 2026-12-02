@@ -3991,15 +3991,11 @@ class WebAction:
         seasons = MediaHandler.get_tmdb_tv_seasons(media_info.tmdb_info)
         # 查询季是否存在
         if seasons:
-            for season in seasons:
-                season.update({
-                    "state": True if MediaServerHandler.check_item_exists(
-                        mtype=mtype,
-                        title=media_info.title,
-                        year=media_info.year,
-                        tmdbid=media_info.tmdb_id,
-                        season=season.get("season_number")) else False
-                })
+            ids = MediaServerHandler.cached_item_ids(
+                mtype, media_info.title, media_info.year, media_info.tmdb_id,
+                [(season.get("season_number"), None) for season in seasons])
+            for season, item_id in zip(seasons, ids):
+                season["state"] = bool(item_id)
         return {
             "code": 0,
             "data": {
@@ -4203,16 +4199,11 @@ class WebAction:
         episodes = Media().get_tmdb_season_episodes(tmdbid=tmdbid,
                                                     season=season)
         MediaServerHandler = MediaServer()
-        for episode in episodes:
-            episode.update({
-                "state": True if MediaServerHandler.check_item_exists(
-                    mtype=MediaType.TV,
-                    title=title,
-                    year=year,
-                    tmdbid=tmdbid,
-                    season=season,
-                    episode=episode.get("episode_number")) else False
-            })
+        ids = MediaServerHandler.cached_item_ids(
+            MediaType.TV, title, year, tmdbid,
+            [(season, episode.get("episode_number")) for episode in episodes])
+        for episode, item_id in zip(episodes, ids):
+            episode["state"] = bool(item_id)
         return {
             "code": 0,
             "episodes": episodes

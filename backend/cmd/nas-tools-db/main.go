@@ -16,6 +16,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/externalindexer"
 	"github.com/0xforee/nas-tools/backend/internal/filterconfig"
 	"github.com/0xforee/nas-tools/backend/internal/httpserver"
+	"github.com/0xforee/nas-tools/backend/internal/mediasync"
 	"github.com/0xforee/nas-tools/backend/internal/notificationtemplate"
 	"github.com/0xforee/nas-tools/backend/internal/pluginpage"
 	"github.com/0xforee/nas-tools/backend/internal/recognitioncache"
@@ -59,6 +60,13 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "removal-task-scheduler" {
 		if err := httpserver.RemovalTimerCommand(config.ApplicationPath(), os.Stdin); err != nil {
 			slog.Error("automatic torrent removal scheduler unavailable")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "media-cache" {
+		if err := mediasync.LegacyReadCommand(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin, os.Stdout); err != nil {
+			slog.Error("media index unavailable")
 			os.Exit(1)
 		}
 		return

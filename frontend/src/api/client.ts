@@ -104,7 +104,7 @@ export async function setIntakeScraperEnabled(token: string, enabled: boolean, c
 
 export type MediaSyncLibrary = { id: string; name: string; type: "movie" | "show" };
 export type MediaSyncCatalog = { server: string; fingerprint: string; libraries: MediaSyncLibrary[] };
-export type MediaSyncSnapshot = { server: string; generation: string; configDigest: string; libraries: string[]; actor: string; updated: string; total: number; movies: number; series: number; page: number; items: { id: string; library: string; title: string; type: string; year?: string; tmdbid?: string; episodes: { season_num: number; episode_num: number }[] }[] };
+export type MediaSyncSnapshot = { legacyStatistics?: { movie_count: string | null; tv_count: string | null; time: string | null }; server: string; generation: string; configDigest: string; libraries: string[]; actor: string; updated: string; total: number; movies: number; series: number; page: number; items: { id: string; library: string; title: string; type: string; year?: string; tmdbid?: string; episodes: { season_num: number; episode_num: number }[] }[] };
 export type MediaSyncStatus = { snapshot: MediaSyncSnapshot; current: boolean; displayOnly: true };
 export type MediaCachePresence = { state: "present" | "not-recorded" | "unavailable"; seasons: number; episodes: number };
 export type MediaCacheSummary = { state: "ready" | "unsynced" | "scope-changed" | "unavailable"; server: string; generation: string; updated: string; libraries: string[]; displayOnly: true };

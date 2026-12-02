@@ -1,7 +1,6 @@
 import log
 from .main_db import MainDb
 from .main_db import DbPersist
-from .media_db import MediaDb
 
 
 def init_data():

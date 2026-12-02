@@ -58,7 +58,9 @@ export function MediaSync({ token, onSessionExpired }: { token: string; onSessio
       <button type="button" disabled={!confirm || !legacyStopped || !selected.length} onClick={() => void operate("sync")}>开始手动同步</button>
     </fieldset>}
     {status && <div>
-      {!status.snapshot.generation ? <p>暂无 Go 同步快照；旧 Python 登记簿尚未替换。</p> : <>
+      {!status.snapshot.generation ? <p>{status.snapshot.legacyStatistics
+        ? `上次同步（旧登记簿） · ${status.snapshot.server} · 电影 ${status.snapshot.legacyStatistics.movie_count ?? "未知"} 部 / 剧集 ${status.snapshot.legacyStatistics.tv_count ?? "未知"} 部 · ${status.snapshot.legacyStatistics.time ?? "时间未知"}`
+        : "暂无媒体库同步记录"}</p> : <>
         <p>{status.snapshot.server} · {status.snapshot.updated} · 电影 {status.snapshot.movies} 部 / 剧集 {status.snapshot.series} 部 · 操作人 {status.snapshot.actor}</p>
         <p>{status.current ? "配置匹配，但内容仅代表上次同步时的状态。" : "服务器配置已变化，此快照属于旧配置，不代表当前媒体库。"}</p>
         <ul>{status.snapshot.items.map((item) => <li key={item.id}>{item.title} {item.year} · {item.type === "movie" ? "电影" : `${item.episodes?.length || 0} 集`} · {item.library}</li>)}</ul>

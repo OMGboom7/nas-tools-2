@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -174,5 +175,36 @@ func TestDiscoveryDisplaysCachedPresenceWithoutChangingSubscriptionControls(t *t
 	}
 	if strings.Contains(w.Body.String(), "private-media-key") || strings.Contains(w.Body.String(), "tmdb-private-key") {
 		t.Fatal("secret leaked")
+	}
+}
+
+func TestMediaSyncOriginalStatisticsWithOfflineServer(t *testing.T) {
+	h, token, path := nativeServicesFixture(t, "media:\n  media_server: plex\n", nil, nil)
+	db, err := sql.Open("sqlite", filepath.Join(filepath.Dir(path), "media.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO MEDIASYNC_STATISTICS(SERVER,MOVIE_COUNT,TV_COUNT,UPDATE_TIME) VALUES('plex','4','17','2024-03-11'),('emby','18','41','other')`); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"cmd":"mediasync_state","data":{}}`
+	for _, route := range []string{"/do", "/api/v1/library/sync/status"} {
+		w := nativeJSONRequest(h, "POST", route, token, body)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "电影：4，电视剧：17，同步时间：2024-03-11") {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		w = nativeJSONRequest(h, "POST", route, "invalid", body)
+		if w.Code != 401 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	pure, err := newHandler(config.Config{ApplicationConfigPath: filepath.Join(filepath.Dir(path), "config.yaml"), DisableLegacy: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := nativeJSONRequest(pure, "GET", "/api/v1/library/sync", token, "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"legacyStatistics":{"movie_count":"4","tv_count":"17","time":"2024-03-11"}`) || !strings.Contains(w.Body.String(), `"current":false`) || !strings.Contains(w.Body.String(), `"generation":""`) {
+		t.Fatal(w.Code, w.Body.String())
 	}
 }

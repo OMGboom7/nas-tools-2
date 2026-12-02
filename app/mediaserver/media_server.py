@@ -3,14 +3,13 @@ import subprocess
 import threading
 
 import log
-from app.db import MediaDb
 from app.helper import ProgressHelper, SubmoduleHelper
 from app.media import Media
 from app.message import Message
 from app.utils import ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaServerType, MovieTypes, ProgressKey
-from config import Config, go_helper_path
+from config import Config, go_helper_path, run_go_helper
 
 lock = threading.Lock()
 server_lock = threading.Lock()
@@ -22,7 +21,6 @@ class MediaServer:
 
     _server_type = None
     _server = None
-    mediadb = None
     progress = None
     message = None
     media = None
@@ -36,7 +34,6 @@ class MediaServer:
         self.init_config()
 
     def init_config(self):
-        self.mediadb = MediaDb()
         self.message = Message()
         self.progress = ProgressHelper()
         self.media = Media()
@@ -227,56 +224,29 @@ class MediaServer:
             finally:
                 self.progress.end(ProgressKey.MediaSync)
 
-    def check_item_exists(self,
-                          mtype,
-                          title=None,
-                          year=None,
-                          tmdbid=None,
-                          season=None,
-                          episode=None):
-        """
-        检查媒体库是否已存在某项目，非实时同步数据，仅用于展示
-        :param mtype: 媒体类型
-        :param title: 标题
-        :param year: 年份
-        :param tmdbid: TMDB ID
-        :param season: 季号
-        :param episode: 集号
-        :return: 媒体服务器中的ITEMID
-        """
-        media = self.mediadb.query(server_type=self._server_type,
-                                   title=title,
-                                   year=year,
-                                   tmdbid=tmdbid)
-        if not media:
-            return None
+    def cached_item_ids(self, mtype, title, year, tmdbid, selections):
+        """从上次同步记录批量查询同一影片或剧集的媒体库 ID。"""
+        if not selections:
+            return []
+        query = {
+            "server": self._server_type, "movie": mtype in MovieTypes,
+            "title": title or "", "year": str(year) if year else "",
+            "tmdbid": str(tmdbid) if tmdbid else "",
+            "selections": [{"season": int(season) if season else None,
+                            "episode": int(episode) if episode else None}
+                           for season, episode in selections],
+        }
+        ids = json.loads(run_go_helper("media-cache", "items", payload=json.dumps(query).encode()))
+        if len(ids) != len(selections):
+            raise ValueError("媒体库查询结果不完整")
+        return ids
 
-        # 剧集没有季时默认为第1季
-        if mtype not in MovieTypes:
-            if not season:
-                season = 1
-        if season:
-            # 匹配剧集是否存在
-            seasoninfos = json.loads(media.JSON or "[]")
-            for seasoninfo in seasoninfos:
-                if seasoninfo.get("season_num") == int(season):
-                    if not episode:
-                        return media.ITEM_ID
-                    elif seasoninfo.get("episode_num") == int(episode):
-                        return media.ITEM_ID
-            return None
-        else:
-            return media.ITEM_ID
+    def check_item_exists(self, mtype, title=None, year=None, tmdbid=None, season=None, episode=None):
+        return self.cached_item_ids(mtype, title, year, tmdbid, [(season, episode)])[0]
 
     def get_mediasync_status(self):
-        """
-        获取当前媒体库同步状态
-        """
-        status = self.mediadb.get_statistics(server_type=self._server_type)
-        if not status:
-            return {}
-        else:
-            return {"movie_count": status.MOVIE_COUNT, "tv_count": status.TV_COUNT, "time": status.UPDATE_TIME}
+        query = json.dumps({"server": self._server_type}).encode()
+        return json.loads(run_go_helper("media-cache", "statistics", payload=query))
 
     def get_iteminfo(self, itemid):
         """
