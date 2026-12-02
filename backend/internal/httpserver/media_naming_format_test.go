@@ -13,6 +13,7 @@ func TestLibraryStringFormatting(t *testing.T) {
 		{"{season:*^4}", "*1**"}, {"{season:字<3}", "1字字"}, {"{title:.2s}", "你好"},
 		{"{title:>5.2}", "   你好"}, {"{title!s:.3}", "你好W"}, {"{{{season}}}", "{1}"},
 		{"{season:0>{width}}", "0001"}, {"{season:0>{width:1}}", "0001"},
+		{"{title[0]}", "你"}, {"{title!r}", "'你好World'"}, {"{title!a}", `'\u4f60\u597dWorld'`},
 		{"A - {missing}B", "A - \tB"}, {"{title:.0}", ""},
 	} {
 		got, err := renderLocalTemplate(test.template, values, 0)
@@ -20,7 +21,7 @@ func TestLibraryStringFormatting(t *testing.T) {
 			t.Errorf("%q=%q want=%q err=%v", test.template, got, test.want, err)
 		}
 	}
-	for _, template := range []string{"{season:02d}", "{title!r}", "{title!a}", "{title:=8}", "{title:+5}", "{title:,}", "{title:.}", "{title:.s}", "{title:4097}", "{title:9999999999999999999}", "{title:0>{width:{season}}}", "{title.__class__}", "{unknown}", "{title", "title}", "{}"} {
+	for _, template := range []string{"{season:02d}", "{title[99]}", "{title[-1]}", "{title!x}", "{title:=8}", "{title:+5}", "{title:,}", "{title:.}", "{title:.s}", "{title:4097}", "{title:9999999999999999999}", "{title:0>{width:{season}}}", "{title.__class__}", "{unknown}", "{title", "title}", "{}"} {
 		if got, err := renderLocalTemplate(template, values, 0); err == nil {
 			t.Errorf("unsupported %q returned %q", template, got)
 		}

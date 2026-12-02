@@ -37,20 +37,25 @@ func TMDBDetailCommand(ctx context.Context, configPath string, in io.Reader, out
 	if err != nil {
 		return err
 	}
+	detail, err := configuredTMDBDetail(ctx, settings, q)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(detail)
+}
+
+func configuredTMDBDetail(ctx context.Context, settings map[string]any, q tmdbDetailQuery) (map[string]any, error) {
+	var err error
 	var transport http.RoundTripper
 	proxies := objectValue(objectValue(settings["app"])["proxies"])
 	if text(proxies["https"]) != "" {
 		transport, err = siteProxyTransport(nil, proxies, "https")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer (&http.Client{Transport: transport}).CloseIdleConnections()
 	}
-	detail, err := fullTMDBDetail(ctx, settings, transport, q)
-	if err != nil {
-		return err
-	}
-	return json.NewEncoder(out).Encode(detail)
+	return fullTMDBDetail(ctx, settings, transport, q)
 }
 
 // Keep the provider's complete object so plugins can read credits, images and

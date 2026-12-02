@@ -17,11 +17,10 @@ from app.helper import ThreadHelper
 from app.media import Media, Category, Scraper
 from app.message import Message
 from app.plugins import EventManager
-from app.utils import PathUtils, StringUtils, SystemUtils, ExceptionUtils, NumberUtils
+from app.utils import PathUtils, SystemUtils, ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType, SyncType, RmtMode, EventType, ProgressKey, MovieTypes
-from config import RMT_MEDIAEXT, RMT_FAVTYPE, DEFAULT_MOVIE_FORMAT, \
-    DEFAULT_TV_FORMAT, Config, run_go_helper
+from config import RMT_MEDIAEXT, Config, run_go_helper
 
 lock = Lock()
 
@@ -39,19 +38,11 @@ class FileTransfer:
     eventmanager = None
 
     _default_rmt_mode = None
-    _movie_path = None
-    _tv_path = None
-    _anime_path = None
-    _movie_category_flag = None
-    _tv_category_flag = None
-    _anime_category_flag = None
-    _unknown_path = None
+    _movie_category_flag = False
+    _tv_category_flag = False
+    _anime_category_flag = False
     _filesize_cover = False
-    _movie_dir_rmt_format = ""
-    _movie_file_rmt_format = ""
-    _tv_dir_rmt_format = ""
-    _tv_season_rmt_format = ""
-    _tv_file_rmt_format = ""
+
     _simplify_library_notification = False
 
     def __init__(self):
@@ -71,63 +62,11 @@ class FileTransfer:
         if laboratory:
             self._simplify_library_notification = laboratory.get("simplify_library_notification", False) or False
 
-        media = Config().get_config('media')
-        if media:
-            # 电影目录
-            self._movie_path = media.get('movie_path')
-            if not isinstance(self._movie_path, list):
-                if self._movie_path:
-                    self._movie_path = [self._movie_path]
-                else:
-                    self._movie_path = []
-            # 电影分类
-            self._movie_category_flag = self.category.movie_category_flag
-            # 电视剧目录
-            self._tv_path = media.get('tv_path')
-            if not isinstance(self._tv_path, list):
-                if self._tv_path:
-                    self._tv_path = [self._tv_path]
-                else:
-                    self._tv_path = []
-            # 电视剧分类
-            self._tv_category_flag = self.category.tv_category_flag
-            # 动漫目录
-            self._anime_path = media.get('anime_path')
-            if not isinstance(self._anime_path, list):
-                if self._anime_path:
-                    self._anime_path = [self._anime_path]
-                else:
-                    self._anime_path = []
-            # 动漫分类
-            self._anime_category_flag = self.category.anime_category_flag
-            # 没有动漫目漫切换为电视剧目录和分类
-            if not self._anime_path:
-                self._anime_path = self._tv_path
-                self._anime_category_flag = self._tv_category_flag
-            # 未识别目录
-            self._unknown_path = media.get('unknown_path')
-            if not isinstance(self._unknown_path, list):
-                if self._unknown_path:
-                    self._unknown_path = [self._unknown_path]
-                else:
-                    self._unknown_path = []
-            # 高质量文件覆盖
-            self._filesize_cover = media.get('filesize_cover')
-            # 电影重命名格式
-            movie_name_format = media.get('movie_name_format') or DEFAULT_MOVIE_FORMAT
-            movie_formats = movie_name_format.rsplit('/', 1)
-            if movie_formats:
-                self._movie_dir_rmt_format = movie_formats[0]
-                if len(movie_formats) > 1:
-                    self._movie_file_rmt_format = movie_formats[-1]
-            # 电视剧重命名格式
-            tv_name_format = media.get('tv_name_format') or DEFAULT_TV_FORMAT
-            tv_formats = tv_name_format.rsplit('/', 2)
-            if tv_formats:
-                self._tv_dir_rmt_format = tv_formats[0]
-                if len(tv_formats) > 2:
-                    self._tv_season_rmt_format = tv_formats[-2]
-                    self._tv_file_rmt_format = tv_formats[-1]
+        media = Config().get_config("media") or {}
+        self._movie_category_flag = self.category.movie_category_flag
+        self._tv_category_flag = self.category.tv_category_flag
+        self._anime_category_flag = self.category.anime_category_flag if media.get("anime_path") else self._tv_category_flag
+        self._filesize_cover = media.get("filesize_cover")
         self._default_rmt_mode = ModuleConf.RMT_MODES.get(Config().get_config('pt').get('rmt_mode', 'copy'),
                                                           RmtMode.COPY)
 
@@ -187,19 +126,7 @@ class FileTransfer:
         """
         if not path:
             return False
-        for tv_path in self._tv_path:
-            if PathUtils.is_path_in_path(tv_path, path):
-                return True
-        for movie_path in self._movie_path:
-            if PathUtils.is_path_in_path(movie_path, path):
-                return True
-        for anime_path in self._anime_path:
-            if PathUtils.is_path_in_path(anime_path, path):
-                return True
-        for unknown_path in self._unknown_path:
-            if PathUtils.is_path_in_path(unknown_path, path):
-                return True
-        return False
+        return self._target_query("contains", source=os.fspath(path))
 
     def __transfer_dir_files(self, src_dir, target_dir, rmt_mode, bludir=False):
         """
@@ -459,14 +386,12 @@ class FileTransfer:
                     if unknown_dir:
                         log.warn("【Rmt】%s 按原文件名转移到未识别目录：%s" % (file_name, unknown_dir))
                         self.__transfer_origin_file(file_item=file_item, target_dir=unknown_dir, rmt_mode=rmt_mode)
-                    elif self._unknown_path:
-                        unknown_path = self.__get_best_unknown_path(in_path)
+                    else:
+                        unknown_path = self._target_query("root", kind="unknown", source=os.fspath(in_path))
                         if not unknown_path:
                             continue
                         log.warn("【Rmt】%s 按原文件名转移到未识别目录：%s" % (file_name, unknown_path))
                         self.__transfer_origin_file(file_item=file_item, target_dir=unknown_path, rmt_mode=rmt_mode)
-                    else:
-                        log.error("【Rmt】%s 无法识别媒体信息！" % file_name)
                     continue
                 # 当前文件大小
                 media.size = 0
@@ -699,6 +624,13 @@ class FileTransfer:
             except Exception as err:
                 ExceptionUtils.exception_traceback(err)
                 log.error("【Rmt】文件转移时发生错误：%s - %s" % (str(err), traceback.format_exc()))
+                success_flag = False
+                error_message = "文件整理失败：%s" % file_item
+                if udf_flag:
+                    return __finish_transfer(False, error_message)
+                failed_count += 1
+                alert_count += 1
+                alert_messages.append(error_message)
         # 循环结束
         # 统计完成情况，发送通知
         if message_medias:
@@ -762,106 +694,41 @@ class FileTransfer:
             if not ret:
                 print("【Rmt】%s 处理失败：%s" % (path, ret_msg))
 
-    def __is_media_exists(self,
-                          media_dest,
-                          media):
-        """
-        判断媒体文件是否忆存在
-        :param media_dest: 媒体文件所在目录
-        :param media: 已识别的媒体信息
-        :return: 目录是否存在，目录路径，文件是否存在，文件路径
-        """
-        # 返回变量
-        dir_exist_flag = False
-        file_exist_flag = False
-        ret_dir_path = None
-        ret_file_path = None
-        # 电影
-        if media.type == MediaType.MOVIE:
-            # 目录名称
-            dir_name, file_name = self.get_moive_dest_path(media)
-            # 默认目录路径
-            file_path = os.path.join(media_dest, dir_name)
-            # 开启分类时目录路径
-            if self._movie_category_flag:
-                file_path = os.path.join(media_dest, media.category, dir_name)
-                for m_type in [RMT_FAVTYPE, media.category]:
-                    type_path = os.path.join(media_dest, m_type, dir_name)
-                    # 目录是否存在
-                    if os.path.exists(type_path):
-                        file_path = type_path
-                        break
-            # 返回路径
-            ret_dir_path = file_path
-            # 路径存在标志
-            if os.path.exists(file_path):
-                dir_exist_flag = True
-            # 文件路径
-            file_dest = os.path.join(file_path, file_name)
-            # 返回文件路径
-            ret_file_path = file_dest
-            # 文件是否存在
-            for ext in RMT_MEDIAEXT:
-                ext_dest = "%s%s" % (file_dest, ext)
-                if os.path.exists(ext_dest):
-                    file_exist_flag = True
-                    ret_file_path = ext_dest
-                    break
-        # 电视剧或者动漫
-        else:
-            # 目录名称
-            dir_name, season_name, file_name = self.get_tv_dest_path(media)
-            # 剧集目录
-            if (media.type == MediaType.TV and self._tv_category_flag) or (
-                    media.type == MediaType.ANIME and self._anime_category_flag):
-                media_path = os.path.join(media_dest, media.category, dir_name)
-            else:
-                media_path = os.path.join(media_dest, dir_name)
-            # 季
-            if media.get_season_list():
-                # 季路径
-                season_dir = os.path.join(media_path, season_name)
-                # 返回目录路径
-                ret_dir_path = season_dir
-                # 目录是否存在
-                if os.path.exists(season_dir):
-                    dir_exist_flag = True
-                # 处理集
-                episodes = media.get_episode_list()
-                if episodes:
-                    # 集文件路径
-                    file_path = os.path.join(season_dir, file_name)
-                    # 返回文件路径
-                    ret_file_path = file_path
-                    # 文件存在标志
-                    for ext in RMT_MEDIAEXT:
-                        ext_dest = "%s%s" % (file_path, ext)
-                        if os.path.exists(ext_dest):
-                            file_exist_flag = True
-                            ret_file_path = ext_dest
-                            break
-        return dir_exist_flag, ret_dir_path, file_exist_flag, ret_file_path
+    @staticmethod
+    def _target_query(action, **params):
+        request = {"action": action, **params}
+        return json.loads(run_go_helper("organization-target", payload=json.dumps(request).encode(), timeout=60))
+
+    def _media_target(self, action, media, dest=None, kind=None):
+        kind = kind or media.type.name.lower()
+        categorized = self._movie_category_flag if kind == "movie" else (
+            self._anime_category_flag if kind == "anime" else self._tv_category_flag)
+        # The historical directory fallback used the TV category switch for anime.
+        if action == "directory" and kind == "anime":
+            categorized = self._tv_category_flag
+        fields = {
+            "title": media.title,
+            "original_name": media.org_string, "rev_name": media.rev_string,
+            "original_title": media.original_title, "name": media.get_name(), "year": media.year,
+            "edition": media.get_edtion_string(), "videoFormat": media.resource_pix,
+            "releaseGroup": media.resource_team, "customization": media.customization,
+            "effect": media.resource_effect, "videoCodec": media.video_encode, "audioCodec": media.audio_encode,
+            "tmdbid": media.tmdb_id, "imdbid": media.imdb_id, "rating": media.vote_average,
+            "season": media.get_season_seq(), "episode": media.get_episode_seqs(),
+            "season_episode": media.get_season_item() + media.get_episode_items(), "part": media.part,
+        }
+        return self._target_query(action, kind=kind, root=os.fspath(dest) if dest else "",
+                                  category=media.category or "", categorized=bool(categorized), fields=fields,
+                                  beginEpisode=media.begin_episode or 0, hasSeason=bool(media.get_season_list()),
+                                  hasEpisode=bool(media.get_episode_list()))
+
+    def __is_media_exists(self, media_dest, media):
+        target = self._media_target("lookup", media, media_dest)
+        return target["directoryExists"], target["directory"] or None, target["fileExists"], target["file"] or None
 
     def get_dest_path_by_info(self, dest, meta_info):
-        """
-        拼装转移重命名后的新文件地址
-        :param dest: 目的目录
-        :param meta_info: 媒体信息
-        """
-        if not dest or not meta_info:
-            return None
-        if meta_info.type == MediaType.MOVIE:
-            dir_name, _ = self.get_moive_dest_path(meta_info)
-            if self._movie_category_flag:
-                return os.path.join(dest, meta_info.category, dir_name)
-            else:
-                return os.path.join(dest, dir_name)
-        else:
-            dir_name, season_name, _ = self.get_tv_dest_path(meta_info)
-            if self._tv_category_flag:
-                return os.path.join(dest, meta_info.category, dir_name, season_name)
-            else:
-                return os.path.join(dest, dir_name, season_name)
+        if dest and meta_info:
+            return self._media_target("directory", meta_info, dest)["directory"] or None
 
     def library_inventory_query(self, media, totals=None, local_season=None, local_only=False):
         movie = media.type == MediaType.MOVIE
@@ -880,12 +747,13 @@ class FileTransfer:
                               "effect": media.resource_effect, "videoCodec": media.video_encode,
                               "audioCodec": media.audio_encode, "episodes": bounds},
                  "totals": {str(k): int(v) for k, v in (totals or {}).items() if v}}
-        directory = (self._movie_dir_rmt_format or "") if movie else (
-            (self._tv_dir_rmt_format or "") + "/" + (self._tv_season_rmt_format or ""))
+        media_config = Config().get_config("media") or {}
+        template = media_config.get("movie_name_format" if movie else "tv_name_format") or ""
+        directory = template.rpartition("/")[0]
         extras = ("original_name", "rev_name", "edition", "part", "episode", "season_episode",
                   "episode_title", "rating", "rating_short", "rating_long")
-        if any("{" + field + suffix in directory for field in extras for suffix in ("}", ":", "!")):
-            fields = self.get_format_dict(media)
+        if any("{" + field + suffix in directory for field in extras for suffix in ("}", ":", "!", "[")):
+            fields = self._media_target("inventory-values", media)
             query["naming"] = {key: str(fields[key]).strip() for key in extras}
         return query
 
@@ -927,121 +795,18 @@ class FileTransfer:
         """
         if not mtype:
             return None
-        if mtype == MediaType.MOVIE:
-            dest_paths = self._movie_path
-        elif mtype == MediaType.TV:
-            dest_paths = self._tv_path
-        else:
-            dest_paths = self._anime_path
-        if not dest_paths:
-            return None
-        if not isinstance(dest_paths, list):
-            return dest_paths
-        if isinstance(dest_paths, list) and len(dest_paths) == 1:
-            return dest_paths[0]
-        # 有输入路径的，匹配有共同上级路径的
-        if in_path:
-            # 先用自定义规则匹配 找同级目录最多的路径
-            max_return_path = None
-            max_path_len = 0
-            for dest_path in dest_paths:
-                try:
-                    path_len = len(os.path.commonpath([in_path, dest_path]))
-                    if path_len > max_path_len:
-                        max_path_len = path_len
-                        max_return_path = dest_path
-                except Exception as err:
-                    ExceptionUtils.exception_traceback(err)
-                    continue
-            if max_return_path:
-                return max_return_path
-        # 有输入大小的，匹配第1个满足空间存储要求的
-        if size:
-            for path in dest_paths:
-                if SystemUtils.get_free_space(path) > NumberUtils.get_size_gb(size):
-                    return path
-        # 默认返回第1个
-        return dest_paths[0]
-
-    def __get_best_unknown_path(self, in_path):
-        """
-        查找最合适的unknown目录
-        :param in_path: 源目录
-        """
-        if not self._unknown_path:
-            return None
-        for unknown_path in self._unknown_path:
-            if os.path.commonpath([in_path, unknown_path]) not in ["/", "\\"]:
-                return unknown_path
-        return self._unknown_path[0]
+        kind = "movie" if mtype == MediaType.MOVIE else "tv" if mtype == MediaType.TV else "anime"
+        return self._target_query("root", kind=kind, source=os.fspath(in_path) if in_path else "",
+                                  size=int(size or 0)) or None
 
     def get_format_dict(self, media):
-        """
-        根据媒体信息，返回Format字典
-        """
-        if not media:
-            return {}
-        # 当前语种标题
-        episode_title = self.media.get_episode_title(media)
-        # 英文标题
-        en_title = self.media.get_tmdb_en_title(media)
-        try:
-            decade = (int(media.year) // 10) * 10
-        except:
-            decade = 0
-        media_format_dict = {
-            "title": StringUtils.clear_file_name(media.title),
-            "en_title": StringUtils.clear_file_name(en_title),
-            "original_name": StringUtils.clear_file_name(os.path.splitext(media.org_string or "")[0]),
-            "rev_name": StringUtils.clear_file_name(os.path.splitext(media.rev_string or "")[0]),
-            "original_title": StringUtils.clear_file_name(media.original_title),
-            "name": StringUtils.clear_file_name(media.get_name()),
-            "year": media.year,
-            "decade_short": "%ds" % (decade),
-            "decade_long": "%d-%d" % (decade, decade + 9),
-            "edition": media.get_edtion_string() or None,
-            "videoFormat": media.resource_pix,
-            "releaseGroup": media.resource_team,
-            "customization": media.customization,
-            "effect": media.resource_effect,
-            "videoCodec": media.video_encode,
-            "audioCodec": media.audio_encode,
-            "tmdbid": media.tmdb_id,
-            "imdbid": media.imdb_id,
-            "rating": media.vote_average,
-            "rating_short": int(media.vote_average),
-            "rating_long": "%d-%d" % (int(media.vote_average), int(media.vote_average) + 1),
-            "season": media.get_season_seq(),
-            "episode": media.get_episode_seqs(),
-            "episode_title": StringUtils.clear_file_name(episode_title),
-            "season_episode": "%s%s" % (media.get_season_item(), media.get_episode_items()),
-            "part": media.part
-        }
-        for i in media_format_dict.keys():
-            if not media_format_dict[i]:
-                media_format_dict[i] = '\t'
-        return media_format_dict
+        return self._media_target("values", media) if media else {}
 
     def get_moive_dest_path(self, media_info):
-        """
-        计算电影文件路径
-        :return: 电影目录、电影名称
-        """
-        format_dict = self.get_format_dict(media_info)
-        dir_name = re.sub(r"[-_\s.]*\t", "", self._movie_dir_rmt_format.format(**format_dict))
-        file_name = re.sub(r"[-_\s.]*\t", "", self._movie_file_rmt_format.format(**format_dict))
-        return dir_name, file_name
+        return tuple(self._media_target("names", media_info, kind="movie"))
 
     def get_tv_dest_path(self, media_info):
-        """
-        计算电视剧文件路径
-        :return: 电视剧目录、季目录、集名称
-        """
-        format_dict = self.get_format_dict(media_info)
-        dir_name = re.sub(r"[-_\s.]*\t", "", self._tv_dir_rmt_format.format(**format_dict))
-        season_name = re.sub(r"[-_\s.]*\t", "", self._tv_season_rmt_format.format(**format_dict))
-        file_name = re.sub(r"[-_\s.]*\t", "", self._tv_file_rmt_format.format(**format_dict))
-        return dir_name, season_name, file_name
+        return tuple(self._media_target("names", media_info, kind="tv"))
 
     def get_transfer_info_by(self, tmdbid, season=None, season_episode=None):
         """

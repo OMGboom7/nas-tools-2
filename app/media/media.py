@@ -949,24 +949,6 @@ class Media:
             return en_info.get("title") if media_info.type == MediaType.MOVIE else en_info.get("name")
         return None
 
-    def get_episode_title(self, media_info, language=None):
-        """
-        获取剧集的标题
-        """
-        if media_info.type == MediaType.MOVIE:
-            return None
-        # 设置语言
-        self.__set_language(language)
-        if media_info.tmdb_id:
-            if not media_info.begin_episode:
-                return None
-            episodes = self.get_tmdb_season_episodes(tmdbid=media_info.tmdb_id,
-                                                     season=int(media_info.get_season_seq()))
-            for episode in episodes:
-                if episode.get("episode_number") == media_info.begin_episode:
-                    return episode.get("name")
-        return None
-
     def get_movie_similar(self, tmdbid, page=1):
         """
         查询类似电影

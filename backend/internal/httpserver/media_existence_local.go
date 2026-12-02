@@ -14,12 +14,12 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/mediaserver"
 )
 
+var localMediaExtensionOrder = strings.Fields(".mp4 .mkv .ts .iso .rmvb .avi .mov .mpeg .mpg .wmv .3gp .asf .m4v .flv .m2ts .strm .tp .f4v")
 var localMediaExtensions = map[string]bool{}
 var localMissingValue = regexp.MustCompile(`[-_\s.]*\t`)
-var localNameWhitespace = regexp.MustCompile(`\s+`)
 
 func init() {
-	for _, extension := range strings.Fields(".mp4 .mkv .ts .iso .rmvb .avi .mov .mpeg .mpg .wmv .3gp .asf .m4v .flv .m2ts .strm .tp .f4v") {
+	for _, extension := range localMediaExtensionOrder {
 		localMediaExtensions[extension] = true
 	}
 }
@@ -110,7 +110,7 @@ func libraryTemplateUsesField(format, field string) bool {
 			continue
 		}
 		rest := format[index+1:]
-		if strings.HasPrefix(rest, field) && len(rest) > len(field) && strings.ContainsRune("!:}", rune(rest[len(field)])) {
+		if strings.HasPrefix(rest, field) && len(rest) > len(field) && strings.ContainsRune("!:[}", rune(rest[len(field)])) {
 			return true
 		}
 	}
@@ -294,19 +294,22 @@ func localMediaInventory(ctx context.Context, media map[string]any, meta mediame
 
 func localLibraryName(value string, media map[string]any) string {
 	value = strings.Map(func(char rune) rune {
-		if strings.ContainsRune("*?\\/\"<>|,", char) || media["filename_keep_punctuation"] != true && strings.ContainsRune("~，？", char) {
+		if strings.ContainsRune("*?\\/\"<>|,", char) {
 			return -1
 		}
 		return char
 	}, value)
-	value = strings.TrimSpace(localNameWhitespace.ReplaceAllString(value, " "))
+	value = strings.Join(strings.Fields(value), " ")
+	if media["filename_keep_punctuation"] != true {
+		value = strings.TrimSpace(strings.NewReplacer("~", "", "，", "", "？", "").Replace(value))
+	}
 	if media["filename_prefer_barre"] == true {
 		return strings.NewReplacer(":", " - ", "：", " - ").Replace(value)
 	}
 	return strings.ReplaceAll(value, ":", "：")
 }
 
-func renderLocalDirectory(template string, values map[string]string) (string, error) {
+func renderLocalDirectory[V any](template string, values map[string]V) (string, error) {
 	rendered, err := renderLocalTemplate(template, values, 0)
 	if err != nil {
 		return "", err
