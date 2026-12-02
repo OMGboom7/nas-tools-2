@@ -14,36 +14,37 @@ import (
 // Candidate holds one release before projection into the shared classic search
 // list. Existing indexers can supply text, numbers or null for database fields.
 type Candidate struct {
-	Kind           string `json:"kind"`
-	Original       any    `json:"org_string"`
-	Enclosure      any    `json:"enclosure"`
-	Description    any    `json:"description"`
-	Title          any    `json:"title"`
-	Year           any    `json:"year"`
-	Vote           any    `json:"vote_average"`
-	Season         any    `json:"begin_season"`
-	EndSeason      any    `json:"end_season"`
-	Episode        any    `json:"begin_episode"`
-	EndEpisode     any    `json:"end_episode"`
-	Image          any    `json:"image"`
-	Poster         any    `json:"poster"`
-	TMDBID         any    `json:"tmdb_id"`
-	Overview       any    `json:"overview"`
-	Pixels         any    `json:"resource_pix"`
-	Quality        any    `json:"resource_type"`
-	Effect         any    `json:"resource_effect"`
-	Video          any    `json:"video_encode"`
-	ResourceOrder  any    `json:"res_order"`
-	SiteOrder      any    `json:"site_order"`
-	Seeders        any    `json:"seeders"`
-	Peers          any    `json:"peers"`
-	Size           int64  `json:"size"`
-	Site           any    `json:"site"`
-	PageURL        any    `json:"page_url"`
-	Team           any    `json:"resource_team"`
-	UploadFactor   any    `json:"upload_volume_factor"`
-	DownloadFactor any    `json:"download_volume_factor"`
-	Labels         any    `json:"labels"`
+	Source         *Source `json:"-"`
+	Kind           string  `json:"kind"`
+	Original       any     `json:"org_string"`
+	Enclosure      any     `json:"enclosure"`
+	Description    any     `json:"description"`
+	Title          any     `json:"title"`
+	Year           any     `json:"year"`
+	Vote           any     `json:"vote_average"`
+	Season         any     `json:"begin_season"`
+	EndSeason      any     `json:"end_season"`
+	Episode        any     `json:"begin_episode"`
+	EndEpisode     any     `json:"end_episode"`
+	Image          any     `json:"image"`
+	Poster         any     `json:"poster"`
+	TMDBID         any     `json:"tmdb_id"`
+	Overview       any     `json:"overview"`
+	Pixels         any     `json:"resource_pix"`
+	Quality        any     `json:"resource_type"`
+	Effect         any     `json:"resource_effect"`
+	Video          any     `json:"video_encode"`
+	ResourceOrder  any     `json:"res_order"`
+	SiteOrder      any     `json:"site_order"`
+	Seeders        any     `json:"seeders"`
+	Peers          any     `json:"peers"`
+	Size           int64   `json:"size"`
+	Site           any     `json:"site"`
+	PageURL        any     `json:"page_url"`
+	Team           any     `json:"resource_team"`
+	UploadFactor   any     `json:"upload_volume_factor"`
+	DownloadFactor any     `json:"download_volume_factor"`
+	Labels         any     `json:"labels"`
 }
 
 type Publication struct {
@@ -183,15 +184,17 @@ func Publish(ctx context.Context, path string, p Publication) ([]int, error) {
 		sort.SliceStable(order, func(i, j int) bool { return keys[order[i]] > keys[order[j]] })
 	}
 	rows := make([]row, len(order))
+	sources := make([]*Source, len(order))
 	for i, src := range order {
 		r, err := p.Candidates[src].record(p)
 		if err != nil {
 			return nil, err
 		}
 		rows[i] = r
+		sources[i] = p.Candidates[src].Source
 	}
 	err := withResultsDB(ctx, path, "rw", func(ctx context.Context, db *sql.DB) error {
-		return writeRows(ctx, db, rows, p.Mode != "append")
+		return writeRowsWithSources(ctx, db, rows, p.Mode != "append", sources)
 	})
 	if err != nil {
 		return nil, err

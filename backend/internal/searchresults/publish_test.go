@@ -82,3 +82,38 @@ func TestPublishFailuresPreserveSavedResults(t *testing.T) {
 		t.Fatal("empty snapshot not committed")
 	}
 }
+
+func TestDownloadItemPreservesSourceAcrossSortingAndLegacyUpdates(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.db.Exec("INSERT INTO SEARCH_RESULT_INFO(ID,TORRENT_NAME,ENCLOSURE) VALUES (12,'Legacy','legacy')"); err != nil {
+		t.Fatal(err)
+	}
+	item, err := DownloadByID(t.Context(), f.path, 12)
+	if err != nil || item.Title != "Legacy" || item.Source.IndexerID != "" {
+		t.Fatal(item, err)
+	}
+	a := Candidate{Kind: "电影", Original: "Low", ResourceOrder: 1, Enclosure: "shared", Source: &Source{IndexerID: "low"}}
+	ratio := 1.5
+	b := Candidate{Kind: "电影", Original: "High", ResourceOrder: 2, Enclosure: "shared", Source: &Source{IndexerID: "high", MinimumRatio: &ratio}}
+	if _, err = Publish(t.Context(), f.path, Publication{Mode: "web", Candidates: []Candidate{a, b}}); err != nil {
+		t.Fatal(err)
+	}
+	item, err = DownloadByID(t.Context(), f.path, 13)
+	if err != nil || item.Source.MinimumRatio == nil || *item.Source.MinimumRatio != ratio || item.Title != "High" {
+		t.Fatal(item, err)
+	}
+	if _, err = f.db.Exec("UPDATE SEARCH_RESULT_INFO SET SEEDERS=42 WHERE ID=13"); err != nil {
+		t.Fatal(err)
+	}
+	sources, err := SourcesByEnclosure(t.Context(), f.path, "shared")
+	if err != nil || len(sources) != 2 || sources[0].IndexerID != "high" || sources[1].IndexerID != "low" {
+		t.Fatal(sources, err)
+	}
+	if _, err = f.db.Exec("INSERT OR REPLACE INTO SEARCH_RESULT_INFO(ID,ENCLOSURE) VALUES(13,'changed'); DELETE FROM SEARCH_RESULT_INFO WHERE ID=14"); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = f.db.QueryRow("SELECT COUNT(*) FROM GO_SEARCH_RESULT_SOURCE").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+}

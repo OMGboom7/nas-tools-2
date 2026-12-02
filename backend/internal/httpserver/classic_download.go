@@ -118,17 +118,9 @@ func submitClassicDownload(ctx context.Context, dbPath string, in io.Reader, out
 	}
 	service := downloadService{client: client, downloaders: store}
 	if item.Type == "qbittorrent" {
-		var identity torrentmeta.TransferMetadata
-		if q.Torrent != nil {
-			identity, err = torrentmeta.ClassicIdentity(q.Torrent)
-		} else {
-			u, _ := url.Parse(q.Magnet)
-			identity.V1Hash, identity.V2Hash, err = torrentmeta.MagnetTopics(u.Query()["xt"])
-		}
-		if err != nil {
+		if err := classicQBIdentity(&q.History, q.Magnet, q.Torrent); err != nil {
 			return err
 		}
-		q.History.V1Hash, q.History.V2Hash = identity.V1Hash, identity.V2Hash
 	}
 	if organization.CopySupported {
 		guards, err := organization.OpenStore(dbPath)
@@ -213,6 +205,22 @@ func submitClassicDownload(ctx context.Context, dbPath string, in io.Reader, out
 		}
 	}
 	return json.NewEncoder(out).Encode(reply)
+}
+
+func classicQBIdentity(h *downloaderconfig.ClassicAcknowledgement, magnet string, torrent []byte) error {
+	var err error
+	var identity torrentmeta.TransferMetadata
+	if torrent != nil {
+		identity, err = torrentmeta.ClassicIdentity(torrent)
+	} else {
+		u, _ := url.Parse(magnet)
+		identity.V1Hash, identity.V2Hash, err = torrentmeta.MagnetTopics(u.Query()["xt"])
+	}
+	if err != nil {
+		return err
+	}
+	h.V1Hash, h.V2Hash = identity.V1Hash, identity.V2Hash
+	return nil
 }
 
 // Preserve all tracker parameters and both advertised identities for clients

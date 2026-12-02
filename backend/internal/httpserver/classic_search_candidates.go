@@ -199,7 +199,8 @@ func (b *classicSearchBatch) candidate(ctx context.Context, r externalindexer.Re
 		return nil, nil
 	}
 	row := &searchresults.Candidate{
-		Kind: kind, Original: r.Title, Enclosure: r.DownloadURL, PageURL: r.PageURL,
+		Source: &searchresults.Source{IndexerID: r.IndexerID, MinimumSeedTime: r.MinimumSeedTime, MinimumRatio: r.MinimumRatio, HitAndRun: r.HitAndRun},
+		Kind:   kind, Original: r.Title, Enclosure: r.DownloadURL, PageURL: r.PageURL,
 		Description: r.Description, Labels: brushOptionalText(r.Labels), Size: r.Size,
 		Site: r.Indexer, SiteOrder: order, ResourceOrder: decision.Order,
 		Seeders: classicScalar(r.Seeders), Peers: classicScalar(r.Peers),

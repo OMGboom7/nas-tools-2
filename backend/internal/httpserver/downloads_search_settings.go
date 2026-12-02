@@ -16,6 +16,11 @@ var errSearchDownloadSelection = errors.New("invalid search download selection")
 // Resolve current server-side settings, never client-provided downloader IDs or
 // arbitrary paths. An empty directory keeps the downloader's own default.
 func (service downloadService) searchDownloadSettings(ctx context.Context, siteName string, input addResourceRequest) (downloaderconfig.Downloader, downloadAddOptions, error) {
+	return service.resolveSearchSettings(ctx, siteName, input, nil)
+}
+
+// A classic client supplies its remote save directory and receives the preset name for the notice.
+func (service downloadService) resolveSearchSettings(ctx context.Context, siteName string, input addResourceRequest, classicName *string) (downloaderconfig.Downloader, downloadAddOptions, error) {
 	var downloader downloaderconfig.Downloader
 	options := downloadAddOptions{}
 	if service.downloaders == nil || service.systemConfig == nil || service.sites == nil {
@@ -52,7 +57,11 @@ func (service downloadService) searchDownloadSettings(ctx context.Context, siteN
 		}
 		if settingID == "" {
 			if raw, exists := note["download_setting"]; exists && json.Unmarshal(raw, &settingID) != nil {
-				return downloader, options, errors.New("invalid site download setting")
+				var n int64
+				if json.Unmarshal(raw, &n) != nil || n == 0 {
+					return downloader, options, errors.New("invalid site download setting")
+				}
+				settingID = strconv.FormatInt(n, 10)
 			}
 			settingID = strings.TrimSpace(settingID)
 		}
@@ -127,6 +136,30 @@ func (service downloadService) searchDownloadSettings(ctx context.Context, siteN
 	}
 	if siteTags != "" {
 		options.Tags = append(options.Tags, strings.Split(siteTags, ";")...)
+	}
+	if classicName != nil {
+		switch id {
+		case -1:
+			*classicName = "预设"
+		case -2:
+			*classicName = ""
+		default:
+			*classicName = setting.Name
+		}
+		options.SavePath = directory
+		options.ApplyTransmissionLimits = downloader.Type == "transmission"
+		if (downloader.Type == "transmission" || downloader.Type == "qbittorrent") && options.Tags == nil {
+			options.Tags = []string{}
+		}
+		if downloader.Type != "qbittorrent" {
+			options.Category = ""
+		}
+		if downloader.Type != "qbittorrent" && downloader.Type != "transmission" {
+			options.Tags = nil
+			options.SeedingTimeLimit = 0
+			options.RatioLimit = 0
+		}
+		return downloader, options, nil
 	}
 	if directory != "" {
 		var rules []struct {

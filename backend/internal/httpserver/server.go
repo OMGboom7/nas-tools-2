@@ -1083,6 +1083,15 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		classicSearch := classicSearchAPI{catalog: titleCatalog, search: search.native, path: cfg.ApplicationConfigPath}
 		mux.HandleFunc("POST /api/v1/search/keyword", classicSearch.serve)
 		commandHandlers["search"] = classicSearch.serve
+		classicWeb := classicWebDownloads{downloads, organizer.recognition, cfg.ApplicationConfigPath}
+		for _, entry := range []struct {
+			path, command string
+			byID          bool
+		}{{"search", "download", true}, {"item", "download_link", false}} {
+			handler := classicWeb.handler(entry.byID)
+			mux.HandleFunc("POST /api/v1/download/"+entry.path, handler)
+			commandHandlers[entry.command] = handler
+		}
 		services := manualServiceAPI{auth: nativeAuth, search: subscriptionRunner, jobs: mediaSync.manualJobs, configPath: cfg.ApplicationConfigPath}
 		mux.HandleFunc("POST /api/v1/service/run", services.serve)
 		commandHandlers["sch"] = services.serve

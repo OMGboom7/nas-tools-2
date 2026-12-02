@@ -46,26 +46,8 @@ func (a classicSearchAPI) serve(w http.ResponseWriter, r *http.Request) {
 	if !allowClassicSearch(w, r, a.search.auth) {
 		return
 	}
-	var err error
 	web := r.URL.Path == "/do"
-	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
-	fields := map[string]any{}
-	if web {
-		fields, err = decodeBrushFields(r.Body)
-	} else {
-		mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if mt == "multipart/form-data" {
-			err = r.ParseMultipartForm(256 << 10)
-			if r.MultipartForm != nil {
-				defer r.MultipartForm.RemoveAll()
-			}
-		} else {
-			err = r.ParseForm()
-		}
-		for k := range r.PostForm {
-			fields[k] = r.PostForm.Get(k)
-		}
-	}
+	fields, err := classicFormFields(w, r)
 	if _, ok := fields["search_word"]; !ok || err != nil {
 		writeAPIError(w, 400, 400, "搜索请求缺少有效关键词")
 		return
@@ -91,6 +73,29 @@ func (a classicSearchAPI) serve(w http.ResponseWriter, r *http.Request) {
 	} else {
 		writeJSON(w, 200, map[string]any{"code": code, "success": code == 0, "message": message, "data": map[string]any{}})
 	}
+}
+
+func classicFormFields(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
+	var err error
+	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
+	fields := map[string]any{}
+	if r.URL.Path == "/do" {
+		fields, err = decodeBrushFields(r.Body)
+	} else {
+		mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if mt == "multipart/form-data" {
+			err = r.ParseMultipartForm(256 << 10)
+			if r.MultipartForm != nil {
+				defer r.MultipartForm.RemoveAll()
+			}
+		} else {
+			err = r.ParseForm()
+		}
+		for k := range r.PostForm {
+			fields[k] = r.PostForm.Get(k)
+		}
+	}
+	return fields, err
 }
 
 func (a classicSearchAPI) run(ctx context.Context, fields map[string]any, quick bool) (int, string) {

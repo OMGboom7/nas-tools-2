@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 独立 Go 服务接管旧客户端按搜索结果编号下载（`POST /api/v1/download/search`）、按链接下载（`POST /api/v1/download/item`），以及网页命令 `download`、`download_link`。两个入口共用下载权限、站点及下载器设置、媒体识别、目录选择和持久回执。新搜索结果保存索引器报告的最低做种时间、分享率及 HR 标记，同一链接的当前结果均参与校验。旧编号可继续读取，搜索结果被替换后原编号过期。管理员可显式选择远端保存路径，普通下载账户限于已配置的下载目录，站点字幕只写入已匹配的本地目录。[下载入口](../../backend/internal/httpserver/classic_web_download.go) · [入口回归](../../backend/internal/httpserver/classic_web_download_test.go)
+
+在临时数据目录和空可执行文件搜索路径下，独立 Go 程序从本机模拟私有索引器取得种子，按编号提交到模拟 aria2。重启后，以同一种子的磁力链接和两个网页命令再次提交，下载器只收到一次任务，数据库只有一份成功回执和一条开始通知。另一组使用开启字幕的模拟站点，确认字幕写入映射目录且重复提交没有再次抓取。旧 REST 接口已有 162/165 由独立 Go 完整处理，剩余手动运行服务、单目录同步、全部目录同步 3 个部分接管入口。混合部署的旧下载网页仍使用原入口。仓库保留 225 个 Python 文件；真实下载器与站点、NAS、存量升级和无 Python 候选容器仍待验收。
+
 2026-12-03 下载成功后的站点字幕附件已迁到 Go，原 `app/sites/site_subtitle.py` 已删除。旧下载器把站点编号、详情页和已选的本地目录交给 Go。Go 从当前配置读取站点凭据、检查字幕开关与访问限额，再下载普通字幕或 ZIP 内的 SRT、ASS 和 SSA 文件。保留原字幕命名规则和已经存在的文件。详情页使用已配置站点的会话，外部字幕主机只接受公网地址，跨站请求会移除 Cookie 和来源页。[站点字幕](../../backend/internal/httpserver/classic_site_subtitles.go)
 
 两个发行入口均通过旧下载函数、模拟下载回执和本机 HTTP 站点验证了普通字幕、嵌套 ZIP、目录映射和重试保留本地修改。相关竞态测试、Go 静态检查和 Linux amd64 构建通过。按编号和按链接下载的旧接口仍由 Python 编排，独立 Go 完整接管数维持 160/165。仓库保留 225 个 Python 文件，真实站点、NAS 和容器验收仍待完成。[回归用例](../../backend/internal/httpserver/classic_site_subtitles_test.go)

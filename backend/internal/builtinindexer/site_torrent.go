@@ -42,6 +42,10 @@ func cacheSiteTorrent(dir string, file siteTorrentFile) (result SiteTorrent, err
 	if err != nil {
 		return result, err
 	}
+	if dir == "" {
+		result.Content = file.content
+		return
+	}
 	if !safeTorrentBasename(file.filename) {
 		file.filename = result.Folder
 		if file.filename == "" {
@@ -146,10 +150,19 @@ func siteTorrentName(header string, address *url.URL) string {
 }
 
 func FetchSiteTorrent(ctx context.Context, q SiteTorrentRequest, transport http.RoundTripper) (SiteTorrent, error) {
-	var empty SiteTorrent
 	if !filepath.IsAbs(q.Directory) {
-		return empty, ErrConfig
+		return SiteTorrent{}, ErrConfig
 	}
+	return fetchSiteTorrent(ctx, q, transport)
+}
+
+// ReadSiteTorrent validates the same redirects, confirmation form and file layout without caching a file.
+func ReadSiteTorrent(ctx context.Context, q SiteTorrentRequest, transport http.RoundTripper) (SiteTorrent, error) {
+	q.Directory = ""
+	return fetchSiteTorrent(ctx, q, transport)
+}
+func fetchSiteTorrent(ctx context.Context, q SiteTorrentRequest, transport http.RoundTripper) (SiteTorrent, error) {
+	var empty SiteTorrent
 	if validTorrentMagnet(q.URL) {
 		return SiteTorrent{Magnet: q.URL}, nil
 	}

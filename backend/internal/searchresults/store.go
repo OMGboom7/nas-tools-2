@@ -151,6 +151,10 @@ func (r row) arguments(id int64) ([]any, error) {
 }
 
 func writeRows(ctx context.Context, db *sql.DB, rows []row, replace bool) error {
+	return writeRowsWithSources(ctx, db, rows, replace, nil)
+}
+
+func writeRowsWithSources(ctx context.Context, db *sql.DB, rows []row, replace bool, sources []*Source) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -183,6 +187,12 @@ func writeRows(ctx context.Context, db *sql.DB, rows []row, replace bool) error 
 	if int64(len(rows)) > math.MaxInt64-high {
 		return errInput
 	}
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS GO_SEARCH_RESULT_SOURCE(ID INTEGER PRIMARY KEY,DOCUMENT TEXT NOT NULL);
+	CREATE TRIGGER IF NOT EXISTS GO_SEARCH_SOURCE_INSERT AFTER INSERT ON SEARCH_RESULT_INFO BEGIN DELETE FROM GO_SEARCH_RESULT_SOURCE WHERE ID=NEW.ID; END;
+	CREATE TRIGGER IF NOT EXISTS GO_SEARCH_SOURCE_DELETE AFTER DELETE ON SEARCH_RESULT_INFO BEGIN DELETE FROM GO_SEARCH_RESULT_SOURCE WHERE ID=OLD.ID; END;
+	CREATE TRIGGER IF NOT EXISTS GO_SEARCH_SOURCE_UPDATE AFTER UPDATE OF ID,ENCLOSURE ON SEARCH_RESULT_INFO WHEN OLD.ID != NEW.ID OR OLD.ENCLOSURE IS NOT NEW.ENCLOSURE BEGIN DELETE FROM GO_SEARCH_RESULT_SOURCE WHERE ID=OLD.ID; END`); err != nil {
+		return err
+	}
 	if replace {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM SEARCH_RESULT_INFO"); err != nil {
 			return err
@@ -194,7 +204,7 @@ func writeRows(ctx context.Context, db *sql.DB, rows []row, replace bool) error 
 			return err
 		}
 		defer stmt.Close()
-		for _, r := range rows {
+		for i, r := range rows {
 			high++
 			args, err := r.arguments(high)
 			if err != nil {
@@ -202,6 +212,15 @@ func writeRows(ctx context.Context, db *sql.DB, rows []row, replace bool) error 
 			}
 			if _, err := stmt.ExecContext(ctx, args...); err != nil {
 				return err
+			}
+			if len(sources) > 0 && sources[i] != nil {
+				raw, err := json.Marshal(sources[i])
+				if err != nil {
+					return err
+				}
+				if _, err = tx.ExecContext(ctx, "INSERT INTO GO_SEARCH_RESULT_SOURCE(ID,DOCUMENT) VALUES(?,?)", high, string(raw)); err != nil {
+					return err
+				}
 			}
 		}
 	}
