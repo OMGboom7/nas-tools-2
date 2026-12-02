@@ -12,7 +12,7 @@ from app.indexer.indexerConf import catalog_resources
 from app.indexer.client._plugins import PluginsSpider
 from app.sites import Sites
 from app.utils import MteamUtils, StringUtils
-from app.utils.types import SearchType, IndexerType, ProgressKey, SystemConfigKey, MediaType
+from app.utils.types import SearchType, IndexerType, ProgressKey, SystemConfigKey
 from config import Config, run_go_helper
 from web.backend.pro_user import ProUser
 
@@ -199,8 +199,7 @@ class BuiltinIndexer(_IIndexClient):
         self.progress.update(ptype=ProgressKey.Search, text=f"{indexer.name} 返回 {len(result_array)} 条数据")
         filter_results = self.filter_search_results
         if self.quick_search and in_from == SearchType.WEB and match_media:
-            filter_results = (self.filter_search_results_local if match_media.type == MediaType.MOVIE
-                              else self.filter_search_results_local_for_tv)
+            filter_results = self.filter_search_results_local
         with resource_filter_batch():
             return filter_results(result_array=result_array, order_seq=order_seq, indexer=indexer,
                                   filter_args=_filter_args, match_media=match_media, start_time=start_time)

@@ -16,10 +16,11 @@ import (
 )
 
 type resourceRequest struct {
-	Op     string
-	Filter resourceFilter
-	Scope  releaseScope
-	Group  int64
+	Op         string
+	LocalTitle LocalTitleMatch
+	Filter     resourceFilter
+	Scope      releaseScope
+	Group      int64
 }
 
 func loadResourceGroups(ctx context.Context, path string) ([]GroupInfo, error) {
@@ -42,6 +43,9 @@ type resourceSession struct {
 }
 
 func (session *resourceSession) evaluate(ctx context.Context, request resourceRequest) (any, error) {
+	if request.Op == "localTitle" {
+		return request.LocalTitle.Decide(), nil
+	}
 	if request.Op == "scope" {
 		return request.Scope.matches(), nil
 	}

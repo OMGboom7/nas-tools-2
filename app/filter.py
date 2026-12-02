@@ -57,6 +57,40 @@ def _filter_call(op, **query):
         raise ResourceFilterUnavailable("资源筛选暂不可用，请检查过滤规则后重试") from err
 
 
+class LocalTitleMatcher:
+    def __init__(self, media, catalog):
+        info = media.tmdb_info or {}
+        movie = media.type == MediaType.MOVIE
+        movie_details = info.get("media_type") == MediaType.MOVIE
+        alternatives = info.get("alternative_titles") or {}
+        self.target = {
+            "movie": movie, "id": str(info.get("id") or ""), "original": media.original_title,
+            "input": media.org_string, "year": str(media.year or ""),
+            "catalogName": info.get("title" if movie_details else "name"),
+            "aliases": [{"country": item.get("iso_3166_1"), "title": item.get("title")}
+                        for item in alternatives.get("titles" if movie_details else "results") or []],
+            "seasons": info.get("number_of_seasons") or 0,
+            "airDates": [s.get("air_date") or "" for s in info.get("seasons") or []],
+        }
+        self.catalog = catalog
+        self.kind = media.type
+        self.choices = None
+
+    def matches(self, meta, release, description):
+        query = {"target": self.target, "name": meta.get_name(), "release": release, "description": description,
+                 "year": str(meta.year or ""), "season": meta.begin_season, "endSeason": meta.end_season,
+                 "choices": self.choices}
+        decision = _filter_call("localTitle", localTitle=query)
+        if decision.get("lookup"):
+            candidates = self.catalog.get_tmdb_infos(title=decision["lookup"], mtype=self.kind, page=1)
+            self.choices = [{"id": str(c.get("id") or ""), "title": c.get("title"),
+                             "originalName": c.get("original_name"), "name": c.get("name")}
+                            for c in candidates or []]
+            query["choices"] = self.choices
+            decision = _filter_call("localTitle", localTitle=query)
+        return decision["match"]
+
+
 def _group_id(value):
     try:
         return int(value or 0)
