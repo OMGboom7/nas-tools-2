@@ -9,17 +9,31 @@ import (
 )
 
 func (service subscriptionService) fetchNativeDoubanIdentity(ctx context.Context, rawID, kind string) (original, localized, year string, err error) {
-	id, err := strconv.ParseInt(strings.TrimSpace(rawID), 10, 64)
-	if err != nil || id <= 0 || service.client == nil {
-		return "", "", "", errInvalidSubscriptionSelector
-	}
 	mediaKind := "movie"
 	if kind == "TV" {
 		mediaKind = "tv"
 	}
-	subject, err := (douban.Client{Transport: service.client.Transport}).Subject(ctx, mediaKind, strconv.FormatInt(id, 10))
-	if err != nil {
-		return "", "", "", err
+	subject, err := service.classicDoubanSubject(ctx, rawID, mediaKind)
+	return subject.Original, subject.Title, subject.Year, err
+}
+
+// A classic selector with no declared kind tries the film catalogue first.
+func (service subscriptionService) classicDoubanSubject(ctx context.Context, rawID, kind string) (douban.Subject, error) {
+	id, err := strconv.ParseInt(strings.TrimSpace(rawID), 10, 64)
+	if err != nil || id <= 0 || service.client == nil {
+		return douban.Subject{}, errInvalidSubscriptionSelector
 	}
-	return subject.Original, subject.Title, subject.Year, nil
+	client := douban.Client{Transport: service.client.Transport}
+	key := strconv.FormatInt(id, 10)
+	if kind != "" {
+		if kind != "movie" {
+			kind = "tv"
+		}
+		return client.Subject(ctx, kind, key)
+	}
+	subject, err := client.Subject(ctx, "movie", key)
+	if err != nil && ctx.Err() == nil {
+		return client.Subject(ctx, "tv", key)
+	}
+	return subject, err
 }

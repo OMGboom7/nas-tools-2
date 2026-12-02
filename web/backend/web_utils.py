@@ -3,10 +3,9 @@ from functools import lru_cache
 import json
 import subprocess
 
-from app.media import Media, Bangumi
-from app.media.douban import get_douban_detail
+from app.media.tmdbv3api.as_obj import AsObj
 from app.media.meta import MetaInfo
-from app.utils import StringUtils, ExceptionUtils, SystemUtils, RequestUtils, IpUtils
+from app.utils import ExceptionUtils, SystemUtils, RequestUtils, IpUtils
 from app.utils.types import MediaType
 from config import Config, run_go_helper
 from app.media.tmdbv3api import TMDbException
@@ -80,39 +79,34 @@ class WebUtils:
         """
         if not mediaid:
             return None
-        selector = str(mediaid)
-        if selector.startswith("DB:"):
-            info = get_douban_detail(selector[3:], mtype=mtype, wait=wait)
-            if not info:
-                return None
-            titles = (info.get("original_title"), info.get("title"))
-            year = info.get("year") or ""
-            if not mtype:
-                mtype = MediaType.TV if info.get("episodes_count") or info.get("type") == "tv" else MediaType.MOVIE
-        elif selector.startswith("BG:"):
-            info = Bangumi().detail(bid=selector[3:])
-            if not info:
-                return None
-            titles = (info.get("name"), info.get("name_cn"))
-            year = (info.get("date") or "")[:4]
-            mtype = MediaType.TV
-        else:
-            info = Media().get_tmdb_info(tmdbid=mediaid, mtype=mtype, append_to_response="all")
-            if not info:
-                return None
-            media = MetaInfo(title=info.get("title") if mtype == MediaType.MOVIE else info.get("name"))
-            media.set_tmdb_info(info)
-            return media
+        try:
+            return WebUtils.search_identity("media-selector", mtype, mediaid, wait=wait)[1]
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
 
-        resolver = Media()
-        for title in dict.fromkeys(titles):
-            if title:
-                media = resolver.get_media_info(title=f"{title} {year}".strip(), mtype=mtype, append_to_response="all")
-                if media and media.tmdb_info:
-                    if selector.startswith("DB:"):
-                        media.douban_id = selector[3:]
-                    return media
-        return None
+    @staticmethod
+    def search_identity(operation, mtype=None, mediaid=None, **fields):
+        query = dict(fields, kind=mtype.name.lower() if mtype else "", id=str(mediaid or ""))
+        payload = json.dumps(query, ensure_ascii=False).encode()
+        reply = json.loads(run_go_helper("search-titles", operation, payload=payload, timeout=240))
+        match = reply["media"]
+        if not match:
+            return reply["keyword"], None
+        media = MetaInfo(title=match["original"])
+        info = AsObj(**match["tmdb"])
+        info["media_type"] = MediaType.MOVIE if info["media_type"] == "movie" else MediaType.TV
+        media.set_tmdb_info(info)
+        if match["title"]:
+            media.title = match["title"]
+        if match["year"]:
+            media.year = match["year"]
+        if media.begin_season is None:
+            media.set_season(match.get("season"))
+        if media.begin_episode is None:
+            media.set_episode(match.get("episode"))
+        if "douban_id" in match:
+            media.douban_id = match["douban_id"]
+        return reply["keyword"], media
 
     @staticmethod
     def search_media_infos(keyword, source=None, page=1, *, chat=False):

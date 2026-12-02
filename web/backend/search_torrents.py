@@ -17,7 +17,7 @@ from app.message import Message
 from app.searcher import Searcher
 from app.sites import Sites
 from app.subscribe import Subscribe
-from app.utils import StringUtils, Torrent
+from app.utils import Torrent
 from app.utils.types import SearchType, ProgressKey, RssType, MediaType
 from config import Config, run_go_helper
 from web.backend.web_utils import WebUtils
@@ -91,37 +91,23 @@ def search_medias_for_web(content, ident_flag=True, filters=None, tmdbid=None, m
     :param media_type: 媒体类型，配合tmdbid传入
     :return: 错误码，错误原因，成功时直接插入数据库
     """
-    mtype, key_word, season_num, episode_num, year, content = StringUtils.get_keyword_from_string(content)
-    if not key_word:
-        log.info("【Web】%s 搜索关键字有误！" % content)
-        return -1, "%s 未识别到搜索关键字！" % content
-    # 类型
-    if media_type:
-        mtype = media_type
-    # 开始进度
-    _searcher = Searcher()
     _process = ProgressHelper()
     _process.start(ProgressKey.Search)
     try:
-        media_info = None
-        if ident_flag:
-            if tmdbid:
-                media_info = WebUtils.get_mediainfo_from_id(mtype=mtype, mediaid=tmdbid)
-            else:
-                media_info = Media().get_media_info(mtype=mtype, title=content)
-            if not media_info or not media_info.tmdb_info:
-                log.info(f"【Web】{content} 未从TMDB匹配到媒体信息，将使用快速搜索...")
-                media_info = None
-        ident_flag = media_info is not None
-        keyword = {"title": key_word, "season": season_num, "episode": episode_num, "year": year}
+        keyword, media_info = WebUtils.search_identity("web-keyword", media_type, tmdbid,
+                                                      content=content, quick=not ident_flag)
+        content = keyword["content"]
+        if not keyword["title"]:
+            return -1, f"{content} 未识别到搜索关键字！"
+        if ident_flag and media_info is None:
+            log.info(f"【Web】{content} 未从TMDB匹配到媒体信息，将使用快速搜索...")
+        _searcher = Searcher()
         media_list = _searcher.search_resources(media_info, SearchType.WEB, keyword=keyword, filters=filters)
-    except ResourceFilterUnavailable as err:
-        _process.end(ProgressKey.Search)
+        _searcher.replace_search_results(media_list, title=content, ident_flag=media_info is not None, order="web")
+    except (ResourceFilterUnavailable, SearchResultsUnavailable) as err:
         return -1, str(err)
-    try:
-        _searcher.replace_search_results(media_list, title=content, ident_flag=ident_flag, order="web")
-    except SearchResultsUnavailable as err:
-        return -1, str(err)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return -1, "搜索服务暂不可用"
     finally:
         _process.end(ProgressKey.Search)
     if not media_list:

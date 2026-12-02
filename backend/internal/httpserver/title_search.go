@@ -37,6 +37,9 @@ func SearchTitlesCommand(ctx context.Context, configPath, provider string, in io
 	if provider == "recommendations" {
 		return recommendationCommand(ctx, configPath, in, out)
 	}
+	if provider == "web-keyword" || provider == "media-selector" {
+		return classicKeywordCommand(ctx, configPath, provider, in, out)
+	}
 	if provider == "media-info" {
 		return classicMediaInfoCommand(ctx, configPath, in, out)
 	}

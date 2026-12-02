@@ -189,8 +189,10 @@ func classicInfoSubscriptionID(ctx context.Context, db *sql.DB, table, title, id
 }
 
 type classicInfoMatch struct {
-	row         map[string]any
-	title, year any
+	original        string
+	season, episode []int
+	row             map[string]any
+	title, year     any
 }
 
 func (api mediaTitleCatalog) classicInfoIdentity(ctx context.Context, snapshot map[string]any, kind, id, title, year string) (classicInfoMatch, error) {
@@ -217,11 +219,14 @@ func (api mediaTitleCatalog) classicInfoIdentity(ctx context.Context, snapshot m
 			kind = "tv"
 			original, local, year, err = api.service.fetchNativeBangumiIdentity(ctx, id[3:])
 		} else {
-			code := "MOV"
-			if kind == "tv" {
-				code = "TV"
+			subject, lookupErr := api.service.classicDoubanSubject(ctx, id[3:], kind)
+			if lookupErr != nil {
+				return empty, nil
 			}
-			original, local, year, err = api.service.fetchNativeDoubanIdentity(ctx, id[3:], code)
+			original, local, year = subject.Original, subject.Title, subject.Year
+			if kind == "" {
+				kind = subject.Kind
+			}
 		}
 		if err != nil {
 			return empty, nil
@@ -235,11 +240,16 @@ func (api mediaTitleCatalog) classicInfoIdentity(ctx context.Context, snapshot m
 		if err != nil || n <= 0 {
 			return empty, nil
 		}
+		if kind != "movie" {
+			kind = "tv"
+		}
 		row, err := detail(kind, strconv.FormatInt(n, 10))
 		if err != nil {
 			return empty, nil
 		}
-		return classicMatchedInfo(row, "", nil), nil
+		match := classicMatchedInfo(row, "", nil)
+		match.original = text(match.title)
+		return match, nil
 	}
 	for _, candidate := range titles {
 		if strings.TrimSpace(candidate) == "" {
@@ -263,7 +273,14 @@ func (api mediaTitleCatalog) classicInfoIdentity(ctx context.Context, snapshot m
 		if meta.Title == "" {
 			continue
 		}
-		key := recognitionKey(meta, kind)
+		lookupKind := kind
+		if lookupKind == "" {
+			lookupKind = "movie"
+			if meta.Episodes.TV {
+				lookupKind = "tv"
+			}
+		}
+		key := recognitionKey(meta, lookupKind)
 		expire := recognitioncache.ExpireEnabled(snapshot)
 		stored, err := recognitioncache.Run(ctx, api.service.databasePath, "get", recognitioncache.Request{Key: key}, expire)
 		cached, _ := stored.(recognitioncache.Entry)
@@ -282,13 +299,15 @@ func (api mediaTitleCatalog) classicInfoIdentity(ctx context.Context, snapshot m
 			if err != nil {
 				continue
 			}
-			return classicMatchedInfo(row, meta.Year, cached), nil
+			match := classicMatchedInfo(row, meta.Year, cached)
+			match.original = raw
+			return match, nil
 		}
 		season := 0
 		if meta.Episodes.Season != nil {
 			season = *meta.Episodes.Season
 		}
-		match, err := lookupParsedMedia(ctx, snapshot, api.service.client.Transport, recognitionLookup{Title: meta.Title, Raw: raw, Kind: kind, Mode: "title", Year: meta.Year, Season: season, Localize: true, Append: appendFields})
+		match, err := lookupParsedMedia(ctx, snapshot, api.service.client.Transport, recognitionLookup{Title: meta.Title, Raw: raw, Kind: lookupKind, Mode: "title", Year: meta.Year, Season: season, Localize: true, Append: appendFields})
 		if err != nil {
 			continue
 		} // Only confirmed misses enter the negative cache.
@@ -306,6 +325,10 @@ func (api mediaTitleCatalog) classicInfoIdentity(ctx context.Context, snapshot m
 			return empty, err
 		}
 		if value.row != nil {
+			value.original = raw
+			if match.TV {
+				value.season, value.episode = match.Season, match.Episode
+			}
 			return value, nil
 		}
 	}
