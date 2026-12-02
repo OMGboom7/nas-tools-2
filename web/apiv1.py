@@ -5,7 +5,7 @@ import subprocess
 from flask import Blueprint, request
 from flask_restx import Api, reqparse, Resource
 
-from app.brushtask import BrushTask
+from app.brushtask import manage_brush_tasks
 from app.conf import ModuleConf
 from app.mediaserver import MediaServer
 from app.plugins import PluginManager
@@ -1811,7 +1811,7 @@ class BrushTaskList(ClientResource):
             "code": 0,
             "success": True,
             "data": {
-                "tasks": BrushTask().get_brushtask_info()
+                "tasks": manage_brush_tasks("brushtask_list")["tasks"]
             }
         }
 

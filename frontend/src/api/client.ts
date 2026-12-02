@@ -1869,3 +1869,29 @@ async function recognitionCacheRequest<T>(token: string, op: string, input: obje
   if (!result.success || result.code !== 0) throw new ApiError(result.message || "识别缓存请求失败", result.code);
   return result.data as T;
 }
+
+export type BrushSchedule = {
+  id: string;
+  name: string;
+  site: string;
+  downloader: string;
+  interval: string;
+  state: string;
+};
+
+export async function getBrushSchedules(token: string): Promise<BrushSchedule[]> {
+  const response = await fetch("/api/v1/brush-tasks", { headers: { Authorization: token } });
+  const result = await readResponse<BrushSchedule[]>(response);
+  if (!result.success || !Array.isArray(result.data)) throw new ApiError(result.message || "无法读取刷流任务", result.code);
+  return result.data;
+}
+
+export async function saveBrushSchedule(token: string, previous: BrushSchedule, interval: string, state: string) {
+  const response = await fetch(`/api/v1/brush-tasks/${encodeURIComponent(previous.id)}/schedule`, {
+    method: "PATCH",
+    headers: { Authorization: token, "Content-Type": "application/json" },
+    body: JSON.stringify({ interval, state, previousInterval: previous.interval, previousState: previous.state }),
+  });
+  const result = await readResponse(response);
+  if (!result.success) throw new ApiError(result.message || "无法保存刷流周期", result.code);
+}

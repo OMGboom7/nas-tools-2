@@ -81,7 +81,19 @@ func (s pluginService) legacyCommandRoutes(reads map[string]http.HandlerFunc, br
 			writeAPIError(w, 410, 410, "旧文件名恢复入口已迁移，请在服务页上传 ZIP 并按提示离线恢复")
 			return
 		}
-		if envelope.Cmd == "run_brushtask" && brush != nil {
+		if brush != nil && brushManagementAction(envelope.Cmd) {
+			if !(configurationAPI{authentication: brush.auth}).requireAdministrator(w, r) {
+				return
+			}
+			fields, err := decodeBrushFields(bytes.NewReader(envelope.Data))
+			if err != nil {
+				writeAPIError(w, 400, 400, errBrushTaskInput.Error())
+				return
+			}
+			brush.taskResponse(w, r, envelope.Cmd, fields, false)
+			return
+		}
+		if envelope.Cmd == "run_brushtask" && brush != nil && brush.words != nil {
 			brush.manual(w, r, envelope.Data)
 			return
 		}

@@ -22,7 +22,9 @@ from flask_login import logout_user, current_user
 from werkzeug.security import generate_password_hash
 
 import log
-from app.brushtask import BrushTask
+from functools import partial
+
+from app.brushtask import BrushTask, manage_brush_tasks
 from app.conf import SystemConfig, ModuleConf
 from app.downloader import Downloader
 from app.filetransfer import FileTransfer
@@ -105,11 +107,11 @@ class WebAction:
             "rss_detail": self.__rss_detail,
             "truncate_blacklist": self.truncate_blacklist,
             "truncate_rsshistory": self.truncate_rsshistory,
-            "add_brushtask": self.__add_brushtask,
-            "del_brushtask": self.__del_brushtask,
-            "brushtask_enable": self.__brushtask_enable,
-            "brushtask_detail": self.__brushtask_detail,
-            "update_brushtask_state": self.__update_brushtask_state,
+            "add_brushtask": partial(manage_brush_tasks, "add_brushtask"),
+            "del_brushtask": partial(manage_brush_tasks, "del_brushtask"),
+            "brushtask_enable": partial(manage_brush_tasks, "brushtask_enable"),
+            "brushtask_detail": partial(manage_brush_tasks, "brushtask_detail"),
+            "update_brushtask_state": partial(manage_brush_tasks, "update_brushtask_state"),
             "name_test": self.__name_test,
             "rule_test": self.__rule_test,
             "net_test": self.__net_test,
@@ -207,7 +209,7 @@ class WebAction:
             "delete_torrent_remove_task": self.__delete_torrent_remove_task,
             "get_remove_torrents": self.__get_remove_torrents,
             "auto_remove_torrents": self.__auto_remove_torrents,
-            "list_brushtask_torrents": self.__list_brushtask_torrents,
+            "list_brushtask_torrents": partial(manage_brush_tasks, "list_brushtask_torrents"),
             "set_system_config": self.__set_system_config,
             "get_site_user_statistics": self.get_site_user_statistics,
             "get_user_ranking_status": self.get_user_ranking_status,
@@ -1938,156 +1940,6 @@ class WebAction:
         """
         RssHelper.clear_subscription_cache()
         return {"code": 0}
-
-    @staticmethod
-    def __add_brushtask(data):
-        """
-        新增刷流任务
-        """
-        # 输入值
-        brushtask_id = data.get("brushtask_id")
-        brushtask_name = data.get("brushtask_name")
-        brushtask_site = data.get("brushtask_site")
-        brushtask_interval = data.get("brushtask_interval")
-        brushtask_downloader = data.get("brushtask_downloader")
-        brushtask_totalsize = data.get("brushtask_totalsize")
-        brushtask_state = data.get("brushtask_state")
-        brushtask_rssurl = data.get("brushtask_rssurl")
-        brushtask_label = data.get("brushtask_label")
-        brushtask_up_limit = data.get("brushtask_up_limit")
-        brushtask_dl_limit = data.get("brushtask_dl_limit")
-        brushtask_savepath = data.get("brushtask_savepath")
-        brushtask_transfer = 'Y' if data.get("brushtask_transfer") else 'N'
-        brushtask_free_limit_speed = 'Y' if data.get("brushtask_free_limit_speed") else 'N'
-        brushtask_free_ddl_delete = 'Y' if data.get("brushtask_free_ddl_delete") else 'N'
-        brushtask_sendmessage = 'Y' if data.get(
-            "brushtask_sendmessage") else 'N'
-        brushtask_free = data.get("brushtask_free")
-        brushtask_hr = data.get("brushtask_hr")
-        brushtask_torrent_size = data.get("brushtask_torrent_size")
-        brushtask_include = data.get("brushtask_include")
-        brushtask_exclude = data.get("brushtask_exclude")
-        brushtask_dlcount = data.get("brushtask_dlcount")
-        brushtask_current_site_count = data.get("brushtask_current_site_count")
-        brushtask_current_site_dlcount = data.get("brushtask_current_site_dlcount")
-        brushtask_peercount = data.get("brushtask_peercount")
-        brushtask_seedtime = data.get("brushtask_seedtime")
-        brushtask_seedratio = data.get("brushtask_seedratio")
-        brushtask_seedsize = data.get("brushtask_seedsize")
-        brushtask_dltime = data.get("brushtask_dltime")
-        brushtask_avg_upspeed = data.get("brushtask_avg_upspeed")
-        brushtask_iatime = data.get("brushtask_iatime")
-        brushtask_pubdate = data.get("brushtask_pubdate")
-        brushtask_upspeed = data.get("brushtask_upspeed")
-        brushtask_downspeed = data.get("brushtask_downspeed")
-        frac_before_range = data.get("frac_before_range")
-        frac_before_percent = data.get("frac_before_percent")
-        frac_after_range = data.get("frac_after_range")
-        # 选种规则
-        rss_rule = {
-            "free": brushtask_free,
-            "hr": brushtask_hr,
-            "size": brushtask_torrent_size,
-            "include": brushtask_include,
-            "exclude": brushtask_exclude,
-            "dlcount": brushtask_dlcount,
-            "current_site_count": brushtask_current_site_count,
-            "current_site_dlcount": brushtask_current_site_dlcount,
-            "peercount": brushtask_peercount,
-            "pubdate": brushtask_pubdate,
-            "upspeed": brushtask_upspeed,
-            "downspeed": brushtask_downspeed
-        }
-        # 删除规则
-        remove_rule = {
-            "time": brushtask_seedtime,
-            "ratio": brushtask_seedratio,
-            "uploadsize": brushtask_seedsize,
-            "dltime": brushtask_dltime,
-            "avg_upspeed": brushtask_avg_upspeed,
-            "iatime": brushtask_iatime
-        }
-        # 部分下载规则
-        fraction_rule = {
-            "frac_before_range": frac_before_range,
-            "frac_before_percent": frac_before_percent,
-            "frac_after_range": frac_after_range
-        }
-        # 添加记录
-        item = {
-            "name": brushtask_name,
-            "site": brushtask_site,
-            "free": brushtask_free,
-            "rssurl": brushtask_rssurl,
-            "interval": brushtask_interval,
-            "downloader": brushtask_downloader,
-            "seed_size": brushtask_totalsize,
-            "label": brushtask_label,
-            "up_limit": brushtask_up_limit,
-            "dl_limit": brushtask_dl_limit,
-            "savepath": brushtask_savepath,
-            "transfer": brushtask_transfer,
-            "brushtask_free_limit_speed": brushtask_free_limit_speed,
-            "brushtask_free_ddl_delete": brushtask_free_ddl_delete,
-            "state": brushtask_state,
-            "rss_rule": rss_rule,
-            "remove_rule": remove_rule,
-            "fraction_rule": fraction_rule,
-            "sendmessage": brushtask_sendmessage
-        }
-        BrushTask().update_brushtask(brushtask_id, item)
-        return {"code": 0}
-
-    @staticmethod
-    def __del_brushtask(data):
-        """
-        删除刷流任务
-        """
-        brush_id = data.get("id")
-        if brush_id:
-            BrushTask().delete_brushtask(brush_id)
-            return {"code": 0}
-        return {"code": 1}
-
-    @staticmethod
-    def __brushtask_detail(data):
-        """
-        查询刷流任务详情
-        """
-        brush_id = data.get("id")
-        brushtask = BrushTask().get_brushtask_info(brush_id)
-        if not brushtask:
-            return {"code": 1, "task": {}}
-
-        return {"code": 0, "task": brushtask}
-
-    @staticmethod
-    def __update_brushtask_state(data):
-        """
-        批量暂停/开始刷流任务
-        """
-        try:
-            state = data.get("state")
-            task_ids = data.get("ids")
-            _brushtask = BrushTask()
-            if state is not None:
-                if task_ids:
-                    for tid in task_ids:
-                        _brushtask.update_brushtask_state(state=state, brushtask_id=tid)
-                else:
-                    _brushtask.update_brushtask_state(state=state)
-            return {"code": 0, "msg": ""}
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            return {"code": 1, "msg": "刷流任务设置失败"}
-
-    @staticmethod
-    def __brushtask_enable():
-        """
-        刷流任务可用状态
-        """
-        isBeyondOneMonth = SiteUserInfo().is_min_join_date_beyond_one_month()
-        return {"code": 0, "isBeyondOneMonth": isBeyondOneMonth}
 
     def __name_test(self, data):
         """
@@ -4380,20 +4232,6 @@ class WebAction:
         """
         sitename = data.get("name")
         return {"code": 0, "icon": Sites().get_site_favicon(site_name=sitename)}
-
-    @staticmethod
-    def __list_brushtask_torrents(data):
-        """
-        获取刷流任务的种子明细
-        """
-        results = BrushTask().get_brushtask_torrents(brush_id=data.get("id"),
-                                                     active=False)
-        if not results:
-            return {"code": 1, "msg": "未下载种子或未获取到种子明细"}
-        # 返回最多300个，优化页面性能
-        if len(results) > 0:
-            results = results[0: min(300, len(results))]
-        return {"code": 0, "data": [item.as_dict() for item in results]}
 
     @staticmethod
     def __set_system_config(data):

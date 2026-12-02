@@ -578,8 +578,20 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		download:    rssItemDownloadAPI{tasks: nativeRSSTasks, downloaders: nativeDownloaders, system: nativeSystemConfig, sites: nativeSites, config: nativeConfig, service: downloads},
 		recognition: mediaNameAPI{service: subscriptions, categories: mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}},
 	}
-	if cfg.DisableLegacy && nativeAuth != nil && nativeWords != nil && nativeSystemConfig != nil {
-		rssRunner.brush = &nativeBrushRunner{path: cfg.ApplicationConfigPath, catalog: cfg.SiteCatalogPath, generation: rand.Text(), words: nativeWords, settings: nativeSystemConfig, auth: nativeAuth}
+	var brushAdmin *nativeBrushRunner
+	if nativeAuth != nil && nativeWords != nil && nativeSystemConfig != nil {
+		brushAdmin = &nativeBrushRunner{path: cfg.ApplicationConfigPath, auth: nativeAuth}
+		if cfg.DisableLegacy {
+			brushAdmin.catalog, brushAdmin.generation, brushAdmin.words, brushAdmin.settings = cfg.SiteCatalogPath, rand.Text(), nativeWords, nativeSystemConfig
+			rssRunner.brush = brushAdmin
+		}
+		for endpoint, action := range brushForms {
+			if action != "run_brushtask" || cfg.DisableLegacy {
+				mux.HandleFunc("POST /api/v1/brushtask/"+endpoint, brushAdmin.taskForm(action))
+			}
+		}
+		mux.HandleFunc("GET /api/v1/brush-tasks", brushAdmin.schedules)
+		mux.HandleFunc("PATCH /api/v1/brush-tasks/{id}/schedule", brushAdmin.schedules)
 	}
 	mux.HandleFunc("POST /api/v1/rss/run", rssRunner.serveHTTP)
 	mux.HandleFunc("POST /api/v1/subscriptions/search/plan", (subscriptionSearchPlanner{runner: rssRunner, search: search.native}).serveHTTP)
@@ -976,7 +988,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	}
 	mux.HandleFunc("POST /api/v1/plugin/page", plugins.legacyPage)
 	mux.HandleFunc("/api/v1/plugin/page/action", plugins.legacyPageAction)
-	mux.HandleFunc("/do", plugins.legacyCommandRoutes(pluginReads, rssRunner.brush, nativeSiteLogin.legacyAction(nativeStats.legacyAction(nativeSubtitles.legacyAction(nativeLibrary.serveLegacyScrape)))))
+	mux.HandleFunc("/do", plugins.legacyCommandRoutes(pluginReads, brushAdmin, nativeSiteLogin.legacyAction(nativeStats.legacyAction(nativeSubtitles.legacyAction(nativeLibrary.serveLegacyScrape)))))
 	mux.HandleFunc("GET /api/v1/plugins", plugins.serveList)
 	mux.HandleFunc("POST /api/v1/plugins/{id}/install", plugins.install)
 	mux.HandleFunc("GET /api/v1/plugins/{id}/page", plugins.servePage)

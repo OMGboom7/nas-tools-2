@@ -1,4 +1,3 @@
-from ast import literal_eval
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -9,25 +8,23 @@ from uuid import uuid4
 
 import log
 from app.downloader import Downloader
-from app.helper import DbHelper
 from app.helper.db_helper import download_history_media
 from app.media.meta import MetaInfo
-from app.sites import Sites
-from app.utils import StringUtils, ExceptionUtils
+from app.utils import ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import EventType
-from config import Config, go_helper_path
+from config import Config, go_helper_path, run_go_helper
+
+
+def manage_brush_tasks(action, data=None):
+    payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()
+    return json.loads(run_go_helper("brush-tasks", action, payload=payload, timeout=30))
 
 
 @singleton
 class BrushTask(object):
-    sites = None
-    dbhelper = None
     downloader = None
     _rss_thread = None
-    _brush_tasks = {}
-    _qb_client = "qbittorrent"
-    _tr_client = "transmission"
 
     def __init__(self):
         self._lifecycle_lock = RLock()
@@ -36,8 +33,6 @@ class BrushTask(object):
     def init_config(self):
         with self._lifecycle_lock:
             self.stop_service()
-            self.dbhelper = DbHelper()
-            self.sites = Sites()
             self.downloader = Downloader()
             self._scan_generation = uuid4().hex
             self._rss_stopping = Event()
@@ -73,70 +68,6 @@ class BrushTask(object):
                 if not stopping.is_set():
                     log.warn("【Brush】五秒后重新启动刷流定时器")
                     stopping.wait(5)
-
-    def load_brushtasks(self):
-        """
-        从数据库加载刷流任务
-        """
-        self._brush_tasks = {}
-        brushtasks = self.dbhelper.get_brushtasks()
-        if not brushtasks:
-            return
-        # 加载任务到内存
-        for task in brushtasks:
-            site_info = self.sites.get_sites(siteid=task.SITE)
-            if site_info:
-                site_url = StringUtils.get_base_url(site_info.get("signurl") or site_info.get("rssurl"))
-            else:
-                site_url = ""
-            downloader_info = self.downloader.get_downloader_conf(task.DOWNLOADER)
-            total_size = round(int(self.dbhelper.get_brushtask_totalsize(task.ID)) / (1024 ** 3), 1)
-            self._brush_tasks[str(task.ID)] = {
-                "id": task.ID,
-                "name": task.NAME,
-                "site": site_info.get("name"),
-                "site_id": task.SITE,
-                "interval": task.INTEVAL,
-                "label": task.LABEL,
-                "up_limit": task.UP_LIMIT,
-                "dl_limit": task.DL_LIMIT,
-                "savepath": task.SAVEPATH,
-                "state": task.STATE,
-                "downloader": task.DOWNLOADER,
-                "downloader_name": downloader_info.get("name") if downloader_info else None,
-                "transfer": True if task.TRANSFER == "Y" else False,
-                "brushtask_free_limit_speed": True if task.BRUSHTASK_FREE_LIMIT_SPEED == "Y" else False,
-                "brushtask_free_ddl_delete": True if task.BRUSHTASK_FREE_DDL_DELETE == "Y" else False,
-                "sendmessage": True if task.SENDMESSAGE == "Y" else False,
-                "free": task.FREELEECH,
-                "rss_rule": literal_eval(task.RSS_RULE),
-                "rss_rule_source": task.RSS_RULE or "",
-                "remove_rule": literal_eval(task.REMOVE_RULE),
-                "fraction_rule_source": task.FRACTION_RULE or "",
-                "fraction_rule": literal_eval(task.FRACTION_RULE) if task.FRACTION_RULE else "",
-                "seed_size": task.SEED_SIZE,
-                "total_size": total_size,
-                "rss_url": task.RSSURL if task.RSSURL else site_info.get("rssurl"),
-                "rss_url_show": task.RSSURL,
-                "cookie": site_info.get("cookie"),
-                "ua": site_info.get("ua"),
-                "download_count": task.DOWNLOAD_COUNT,
-                "remove_count": task.REMOVE_COUNT,
-                "download_size": StringUtils.str_filesize(task.DOWNLOAD_SIZE),
-                "upload_size": StringUtils.str_filesize(task.UPLOAD_SIZE),
-                "lst_mod_date": task.LST_MOD_DATE,
-                "site_url": site_url
-            }
-
-    def get_brushtask_info(self, taskid=None):
-        """
-        读取刷流任务列表
-        """
-        self.load_brushtasks()
-        if taskid:
-            return self._brush_tasks.get(str(taskid)) or {}
-        else:
-            return self._brush_tasks if isinstance(self._brush_tasks, dict) else {}
 
     def check_task_rss(self, taskid, schedule=None):
         if not taskid:
@@ -208,33 +139,3 @@ class BrushTask(object):
                 self._rss_lifetime.close()
                 self._rss_thread.join()
                 self._rss_thread = None
-
-    def update_brushtask(self, brushtask_id, item):
-        """
-        新增刷种任务
-        """
-        ret = self.dbhelper.update_brushtask(brushtask_id, item)
-        self.init_config()
-        return ret
-
-    def delete_brushtask(self, brushtask_id):
-        """
-        删除刷种任务
-        """
-        ret = self.dbhelper.delete_brushtask(brushtask_id)
-        self.init_config()
-        return ret
-
-    def update_brushtask_state(self, state, brushtask_id=None):
-        """
-        更新刷种任务状态
-        """
-        ret = self.dbhelper.update_brushtask_state(tid=brushtask_id, state=state)
-        self.init_config()
-        return ret
-
-    def get_brushtask_torrents(self, brush_id, active=True):
-        """
-        获取刷种任务的种子列表
-        """
-        return self.dbhelper.get_brushtask_torrents(brush_id, active)

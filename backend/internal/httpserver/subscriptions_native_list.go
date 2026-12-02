@@ -121,6 +121,10 @@ func querySubscriptionRows(ctx context.Context, database subscriptionRowReader, 
 		return nil, err
 	}
 	defer rows.Close()
+	return scanDatabaseRows(rows)
+}
+
+func scanDatabaseRows(rows *sql.Rows) ([]map[string]any, error) {
 	columns, err := rows.Columns()
 	if err != nil {
 		return nil, err

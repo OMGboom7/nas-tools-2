@@ -29,7 +29,7 @@ from simple_websocket import ConnectionClosed
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import log
-from app.brushtask import BrushTask
+from app.brushtask import manage_brush_tasks
 from app.conf import ModuleConf, SystemConfig
 from app.downloader import Downloader
 from app.filter import Filter
@@ -691,7 +691,7 @@ def brushtask():
     # 下载器列表
     Downloaders = Downloader().get_downloader_conf_simple()
     # 任务列表
-    Tasks = BrushTask().get_brushtask_info().values()
+    Tasks = manage_brush_tasks("brushtask_list")["tasks"].values()
     return render_template("site/brushtask.html",
                            Count=len(Tasks),
                            Sites=CfgSites,

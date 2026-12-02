@@ -1015,3 +1015,13 @@ a.nav-item:hover { color: #d9e5f2; background: #101e31; }
 .notification-receipt-panel li { margin: 10px 0; line-height: 1.7; }
 .notification-receipt-panel :focus-visible { outline: 2px solid #55d6b4; outline-offset: 3px; }
 @media (max-width: 650px) { .notification-receipt-panel { padding: 16px; } .notification-receipt-panel label { align-items: flex-start; flex-wrap: wrap; } }
+
+.brush-schedules { border: 1px solid #30445d; border-radius: 14px; padding: 20px; }
+.brush-schedules > header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.brush-schedules h2, .brush-schedules h3, .brush-schedules__row p { margin: 0; }
+.brush-schedules__row { display: grid; grid-template-columns: minmax(8rem,1fr) minmax(12rem,1fr) minmax(9rem,auto) auto; gap: 12px; align-items: end; padding: 14px 0; border-top: 1px solid #30445d; }
+.brush-schedules__row label { display: grid; gap: 4px; }
+.brush-schedules__row input, .brush-schedules__row select { width: 100%; min-width: 0; padding: 8px; border: 1px solid #40526a; border-radius: 6px; color: inherit; background: #0d192a; }
+.sites-heading__actions { flex-wrap: wrap; }
+@media (max-width: 900px) { .brush-schedules__row { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 540px) { .brush-schedules__row { grid-template-columns: minmax(0,1fr); } }

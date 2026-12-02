@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, deleteSite, getSites, testSiteConnection, type AuthSession, type SiteSummary, type SiteTestResult, type SitesData } from "../api/client";
 import { WorkspaceLayout } from "../components/WorkspaceLayout";
+import { BrushSchedules } from "../components/BrushSchedules";
 import { SiteEditor } from "../components/SiteEditor";
 import { SiteLoginPanel } from "../components/SiteLoginPanel";
 import { SiteSigninManager } from "../components/SiteSigninManager";
@@ -23,6 +24,7 @@ type TestState = SiteTestResult | { id: string; pending: true };
 
 export function SitesPage({ session, currentPath, onNavigate, onLogout, onSessionExpired }: SitesPageProps) {
   const [state, setState] = useState<PageState>({ kind: "loading" });
+  const [brushOpen, setBrushOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [capability, setCapability] = useState("all");
   const [tests, setTests] = useState<Record<string, TestState>>({});
@@ -145,13 +147,14 @@ export function SitesPage({ session, currentPath, onNavigate, onLogout, onSessio
       <div className="sites-page">
         <header className="sites-heading">
           <div><p className="eyebrow">SITE DIRECTORY</p><h1>站点管理</h1><p className="summary">集中查看站点用途并按需测试连接。敏感凭据只保留在服务端。</p></div>
-          <div className="sites-heading__actions"><button className="secondary-button" type="button" onClick={() => void load(true)} disabled={state.kind === "loading"}>刷新</button><button className="secondary-button" type="button" onClick={() => void testVisibleSites()} disabled={batchTesting || filtered.length === 0}>{batchTesting ? "测试中…" : "测试当前列表"}</button><button className="secondary-button" type="button" onClick={()=>setLoggingIn(filtered)}>站点登录与回执</button><button className="primary-button" type="button" onClick={() => setEditing(null)}>新增站点</button></div>
+          <div className="sites-heading__actions">{String(session.user.userid) === "0" && <button type="button" className="secondary-button" aria-expanded={brushOpen} onClick={() => setBrushOpen(!brushOpen)}>刷流任务</button>}<button className="secondary-button" type="button" onClick={() => void load(true)} disabled={state.kind === "loading"}>刷新</button><button className="secondary-button" type="button" onClick={() => void testVisibleSites()} disabled={batchTesting || filtered.length === 0}>{batchTesting ? "测试中…" : "测试当前列表"}</button><button className="secondary-button" type="button" onClick={()=>setLoggingIn(filtered)}>站点登录与回执</button><button className="primary-button" type="button" onClick={() => setEditing(null)}>新增站点</button></div>
         </header>
 
         {actionError && <div className="data-warning" role="alert">{actionError}</div>}
         {actionMessage && <div className="data-success" role="status">{actionMessage}</div>}
 		<div className="sites-heading__actions"><button type="button" className="secondary-button" onClick={()=>setSigningIn(v=>!v)}>签到设置与历史</button><button type="button" className="secondary-button" onClick={()=>setStatistics(v=>!v)}>用户统计与历史</button></div>
-		{statistics&&<SiteStatisticsPanel key={session.token} session={session} onSessionExpired={onSessionExpired} onClose={()=>setStatistics(false)}/>}
+		{brushOpen && <BrushSchedules key={session.token} token={session.token} onSessionExpired={onSessionExpired} />}
+        {statistics&&<SiteStatisticsPanel key={session.token} session={session} onSessionExpired={onSessionExpired} onClose={()=>setStatistics(false)}/>}
 		{signingIn&&<SiteSigninManager key={session.token} session={session} onSessionExpired={onSessionExpired} onClose={()=>setSigningIn(false)}/>}
         {state.kind === "loading" && <div className="site-skeleton"><span /><span /><span /></div>}
         {state.kind === "error" && <section className="empty-state"><span className="empty-state__mark">!</span><h2>站点数据暂时不可用</h2><p>{state.message}</p><button className="secondary-button" type="button" onClick={() => void load()}>重新加载</button></section>}
