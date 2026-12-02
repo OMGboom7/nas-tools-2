@@ -1046,3 +1046,8 @@ a.nav-item:hover { color: #d9e5f2; background: #101e31; }
 .subscription-calendar time, .subscription-calendar small { display: block; font-size: .8rem; }
 .subscription-calendar article { margin-top: .5rem; overflow-wrap: anywhere; }
 @media (max-width: 700px) { .release-grid { grid-template-columns: 1fr; } .release-grid > section { min-height: auto; } }
+
+.media-activity-list { list-style: none; margin: 0; padding: 0; }
+.media-activity-list li { display: flex; align-items: baseline; flex-wrap: wrap; gap: .65rem; padding: .6rem 0; border-bottom: 1px solid var(--line, #d8dee6); }
+.media-activity-list strong { flex: 1 1 14rem; overflow-wrap: anywhere; }
+.media-activity-list time, .media-activity-list span { font-size: .85rem; }

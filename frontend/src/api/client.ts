@@ -948,6 +948,17 @@ export async function logout(token: string): Promise<void> {
   }
 }
 
+export type MediaActivity = { type: "LG" | "PL"; event: string; date: string };
+
+export async function getMediaActivity(token: string, signal: AbortSignal): Promise<MediaActivity[]> {
+  const response = await fetch("/api/v1/dashboard/activity", { headers: { Authorization: token }, signal });
+  const result = await readResponse<{result: MediaActivity[]}>(response);
+  if (!result.success || !Array.isArray(result.data?.result)) {
+    throw new ApiError(result.message || "无法读取播放记录", result.code);
+  }
+  return result.data.result;
+}
+
 export async function getDashboard(token: string): Promise<DashboardData> {
   const response = await fetch("/api/v1/dashboard", {
     headers: { Authorization: token },

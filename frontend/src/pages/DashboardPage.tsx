@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, getDashboard, type AuthSession, type DashboardData, type ResumeItem } from "../api/client";
 import { WorkspaceLayout } from "../components/WorkspaceLayout";
+import { MediaActivityPanel } from "../components/MediaActivityPanel";
 import { MediaSync } from "../components/MediaSync";
 import { MediaSyncSchedule } from "../components/MediaSyncSchedule";
 
@@ -63,6 +64,7 @@ export function DashboardPage({ session, currentPath, onNavigate, onLogout, onSe
             </section>
           )}
           {state.kind === "ready" && <DashboardContent data={state.data} />}
+          <MediaActivityPanel key={session.token} token={session.token} onSessionExpired={onSessionExpired} />
           <MediaSync token={session.token} onSessionExpired={onSessionExpired} />
           <MediaSyncSchedule token={session.token} onSessionExpired={onSessionExpired} />
       </div>

@@ -35,6 +35,12 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 媒体库播放记录已迁入 Go。旧 REST 接口、页面命令和原首页继续返回最近 30 条范围内的记录。Emby 在活动列表中过滤登录、播放和停止播放后取 30 条；Jellyfin 先请求最近 30 条活动，再识别其会话及播放事件。两者的 UTC 时间按原界面的 UTC+8 显示。Plex 按最后播放时间读取电影和剧集，支持 JSON 和 XML，沿用服务进程的本地时区。React 首页展开「播放记录」才发起请求，并分别显示连接失败和空记录。旧客户端保留连接失败时返回空列表的行为。[Go 实现](../../backend/internal/mediaserver/activity.go) · [PlexAPI 查询实现](https://python-plexapi.readthedocs.io/en/stable/_modules/plexapi/library.html#Library.search)
+
+隔离 Chrome 连接实际 Go 服务和模拟 Jellyfin，验证登录记录、跨日时间、刷新失败、空列表及收起。两个 Go 发行程序和旧 Python 适配函数读回相同记录，服务在没有可执行程序的 PATH 中重启后，旧表单仍返回相同结果。三种协议的过滤、Plex 排序与时间、请求认证、未登录拦截及响应字段均有模块测试覆盖。真实媒体服务器、存量 NAS 与生产容器仍待验收。[协议测试](../../backend/internal/mediaserver/activity_test.go) · [接口测试](../../backend/internal/httpserver/media_activity_test.go)
+
+165 个旧 REST 接口中，146 个已在 Go 注册，剩余 19 个。媒体库领域剩余旧客户端的手动启动同步接口。
+
 2026-12-02 文件硬链接查询、同步目录对应关系、批量文件查询和旧文件树的同步标记已接入 Go。原文件和目录两个 REST 接口保留原响应格式。React「媒体整理 → 硬链接查询」支持在对应同步目录查找文件、反查目录以及在指定目录批量查找。规则按原源目录顺序匹配，包括停用监控的硬链接配置。目录查询返回配置中的另一端根目录。文件查询核对文件身份，符号链接条目与内容相同的副本不会计入结果。Windows 未指定搜索目录时使用系统的卷内硬链接枚举接口。[文件查找](../../backend/internal/hardlinks/lookup.go) · [旧接口](../../backend/internal/httpserver/hardlink_lookup.go)
 
 本机在临时目录中创建真实硬链接、同内容副本和符号链接，隔离 Chrome 从 React 完成三种查询，原页面的两段查询脚本也正确展示了带引号的中文文件名。旧 Python 适配函数及两个 Go 发行入口读回同一硬链接；纯 Go 服务重启后结果一致，进程 PATH 中没有可执行程序。Go 模块竞态回归、静态检查、361 项前端测试和生产构建通过。Linux amd64 服务和 Windows amd64 查询测试程序完成交叉编译；真实 Windows 卷、NAS 与候选容器仍待运行验收。[文件系统回归](../../backend/internal/hardlinks/lookup_test.go) · [接口回归](../../backend/internal/httpserver/hardlink_lookup_test.go)

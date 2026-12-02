@@ -42,13 +42,6 @@ class _IMediaClient(metaclass=ABCMeta):
         pass
 
     @abstractmethod
-    def get_activity_log(self, num):
-        """
-        获取Emby活动记录
-        """
-        pass
-
-    @abstractmethod
     def get_medias_count(self):
         """
         获得电影、电视剧、动漫媒体数量

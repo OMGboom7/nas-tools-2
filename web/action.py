@@ -3177,7 +3177,7 @@ class WebAction:
         """
         查询媒体库播放记录
         """
-        return {"code": 0, "result": MediaServer().get_activity_log(30)}
+        return json.loads(run_go_helper("media-activity", timeout=30))
 
     def get_search_result(self):
         try:

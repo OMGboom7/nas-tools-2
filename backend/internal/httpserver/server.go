@@ -375,6 +375,8 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	}
 	mux.HandleFunc("GET /api/v1/dashboard", dashboard.serveHTTP)
 	if nativeConfig != nil {
+		mux.HandleFunc("POST /api/v1/library/mediaserver/playhistory", dashboard.serveActivity)
+		mux.HandleFunc("GET /api/v1/dashboard/activity", dashboard.serveActivity)
 		mux.HandleFunc("POST /api/v1/library/space", dashboard.serveCompatSpace)
 		mux.HandleFunc("POST /api/v1/library/mediaserver/statistics", dashboard.serveCompatStatistics)
 		mux.HandleFunc("POST /api/v1/library/mediaserver/latest", dashboard.serveCompatLatest)
@@ -999,6 +1001,9 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
 	pluginReads := map[string]http.HandlerFunc{}
+	if nativeAuth != nil {
+		pluginReads["get_library_playhistory"] = dashboard.serveActivity
+	}
 	if nativeSystemConfig != nil {
 		mux.HandleFunc("POST /api/v1/plugin/apps", plugins.serveNativeLegacyPluginApps)
 		for _, action := range []string{"install", "uninstall", "config", "status"} {

@@ -41,20 +41,6 @@ class SystemUtils:
             return OsType.LINUX
 
     @staticmethod
-    def get_local_time(utc_time_str):
-        """
-        通过UTC的时间字符串获取时间
-        """
-        try:
-            utc_date = datetime.datetime.strptime(utc_time_str.replace('0000', ''), '%Y-%m-%dT%H:%M:%S.%fZ')
-            local_date = utc_date + datetime.timedelta(hours=8)
-            local_date_str = datetime.datetime.strftime(local_date, '%Y-%m-%d %H:%M:%S')
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            return utc_time_str
-        return local_date_str
-
-    @staticmethod
     def check_process(pname):
         """
         检查进程序是否存在

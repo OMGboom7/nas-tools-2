@@ -71,15 +71,6 @@ class MediaServer:
         """
         return self.server.get_type()
 
-    def get_activity_log(self, limit):
-        """
-        获取媒体服务器的活动日志
-        :param limit: 条数限制
-        """
-        if not self.server:
-            return []
-        return self.server.get_activity_log(limit)
-
     def get_user_count(self):
         """
         获取媒体服务器的总用户数

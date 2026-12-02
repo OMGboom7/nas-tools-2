@@ -56,16 +56,7 @@ func (api mediaSyncAPI) connection() (*mediaserver.Client, string, string, strin
 }
 
 func (api mediaSyncAPI) connectionFromSnapshot(snapshot map[string]any) (*mediaserver.Client, string, string, string, error) {
-	kind := strings.ToLower(strings.TrimSpace(text(objectValue(snapshot["media"])["media_server"])))
-	if kind == "" {
-		kind = "emby"
-	}
-	settings := objectValue(snapshot[kind])
-	credential := text(settings["api_key"])
-	if kind == "plex" {
-		credential = text(settings["token"])
-	}
-	client, err := mediaserver.New(kind, text(settings["host"]), credential, api.transport)
+	client, kind, settings, err := configuredMediaClient(snapshot, api.transport)
 	if err != nil {
 		return nil, "", "", "", err
 	}
@@ -76,6 +67,20 @@ func (api mediaSyncAPI) connectionFromSnapshot(snapshot map[string]any) (*medias
 	digest := sha256.Sum256(raw)
 	return client, kind, text(settings["username"]), hex.EncodeToString(digest[:]), nil
 }
+func configuredMediaClient(snapshot map[string]any, transport http.RoundTripper) (*mediaserver.Client, string, map[string]any, error) {
+	kind := strings.ToLower(strings.TrimSpace(text(objectValue(snapshot["media"])["media_server"])))
+	if kind == "" {
+		kind = "emby"
+	}
+	settings := objectValue(snapshot[kind])
+	credential := text(settings["api_key"])
+	if kind == "plex" {
+		credential = text(settings["token"])
+	}
+	client, err := mediaserver.New(kind, text(settings["host"]), credential, transport)
+	return client, kind, settings, err
+}
+
 func (api mediaSyncAPI) status(w http.ResponseWriter, r *http.Request) {
 	if _, ok := api.authorize(w, r); !ok {
 		return
