@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 刷流维护现在由 Go 直接向 qBittorrent 和 Transmission 读取种子状态、执行限免限速与带数据的删种请求，并复核任务消失后记账。每次仅查询该刷流任务拥有的种子。qBittorrent 沿用客户端的已完成和下载中过滤，Transmission 支持两代 RPC。限速沿用两个下载器各自的单位，Transmission 同时启用单种下载限制。收到不确定的删除结果时，下轮扫描核对远端状态；仍然存在的种子继续等待核对。Python 定时器目前负责触发检查并投递返回的通知。[维护执行](../../backend/internal/httpserver/brush_worker.go) · [中断恢复测试](../../backend/internal/httpserver/brush_worker_test.go)
+
+隔离验收以旧定时回调调用两个发行程序，使用临时数据库和本机模拟的 qBittorrent、Transmission 旧版及新版协议。每组均验证一次限速、一次带数据的删除请求、两条通知、暂停种子保留、缺失记录清理及第二轮计数稳定。真实 NAS 下载器和无 Python 生产容器仍待验证。
+
 2026-11-27 刷流维护的流量和删除次数已由 Go 记账。发送删除请求前，Go 复核下载器、任务规则和种子归属，在数据库登记本次允许删除的编号。旧定时器从下载器确认任务消失后，Go 在同一事务中更新种子历史、上传量、下载量和删除次数。进程中断后可用原记录补记一次。如果已登记请求的种子仍在下载器中，后续扫描保留记录供核对。[记账实现](../../backend/internal/httpserver/brush_account.go) · [中断恢复测试](../../backend/internal/httpserver/brush_account_test.go)
 
 两个发行程序均通过原定时入口、临时 SQLite 数据库和模拟 qBittorrent／Transmission 验收。测试在删除请求发出后阻断数据库写入，切换发行程序再扫描，核对了删除只发送一次、暂停任务保留，以及后续扫描的流量和次数保持稳定。刷流的调度、状态采集、实际限速和删除、通知仍由 Python 执行。

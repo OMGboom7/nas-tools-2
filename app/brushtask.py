@@ -72,7 +72,6 @@ class BrushTask(object):
     _brush_tasks = {}
     _torrents_cache = set()
     _cache_lock = Lock()
-    _torrents_free_limit_cache = set()
     _qb_client = "qbittorrent"
     _tr_client = "transmission"
 
@@ -371,92 +370,23 @@ class BrushTask(object):
                 task_name = taskinfo.get("name")
                 sendmessage = taskinfo.get("sendmessage")
                 request = dict(taskID=int(taskid), downloader=str(downloader_id))
-
-                def account(operation, **values):
-                    payload = json.dumps({**request, **values}).encode()
-                    return json.loads(run_go_helper("brush-account", operation, payload=payload, timeout=30))
-
-                # 下载器参数
-                downloader_cfg = self.downloader.get_downloader_conf(downloader_id)
-                if not downloader_cfg:
-                    log.warn("【Brush】任务 %s 下载器不存在" % task_name)
-                    continue
-                # 下载器的类型
-                downloader_type = downloader_cfg.get("type")
-                if downloader_type not in ("qbittorrent", "transmission"):
-                    continue
-                scan = account("begin")
-                torrent_ids = scan["IDs"]
-                if not torrent_ids:
-                    continue
-                request["token"] = scan["Token"]
-                delete_ids = []
-                completed = self.downloader.get_completed_torrents(downloader_id=downloader_id, ids=torrent_ids)
-                downloading = self.downloader.get_downloading_torrents(downloader_id=downloader_id, ids=torrent_ids)
-                if completed is None or downloading is None:
-                    continue
-
-                observations = []
-                by_id = {}
-                for complete, group in ((True, completed), (False, downloading)):
-                    for torrent in group:
-                        info = self.__get_torrent_dict(downloader_type, torrent)
-                        tid = info["id"]
-                        name = torrent.get("name") if downloader_type == "qbittorrent" else torrent.name
-                        by_id[tid] = (name, info)
-                        observations.append(dict(id=tid, completed=complete, seedSeconds=info["seeding_time"],
-                                                 ageSeconds=info["dltime"], inactiveSeconds=info["iatime"],
-                                                 averageUpload=info["avg_upspeed"], uploaded=info["uploaded"],
-                                                 downloaded=info["downloaded"], size=info["total_size"], ratio=round(info["ratio"], 2)))
-                decisions = account("plan", items=observations)
-                for tid, (name, info) in by_id.items():
-                    decision = decisions[tid]
-                    uploaded, downloaded = info["uploaded"], info["downloaded"]
-                    if decision["Action"] == "remove":
-                        delete_ids.append(tid)
-                        if sendmessage:
-                            __send_message(task_name, decision["Reason"], name, downloader_cfg.get("name"),
-                                           StringUtils.str_filesize(info["total_size"]), StringUtils.str_filesize(downloaded),
-                                           StringUtils.str_filesize(uploaded), round(info["ratio"], 2), info["add_time"])
-                    elif decision["Action"] == "pending":
-                        log.warn(f"【Brush】{name} 已登记删除请求，仍在下载器中，等待核对")
-                    elif decision["Action"] == "throttle":
-                        key = (downloader_id, taskid, tid, decision["Deadline"])
-                        if key not in self._torrents_free_limit_cache:
-                            self.downloader.set_downloadspeed_limit(downloader_id, tid, 1)
-                            self._torrents_free_limit_cache.add(key)
-                            if sendmessage:
-                                self.message.send_brushtask_remove_message(
-                                    f"【刷流任务 {task_name} 限免结束】",
-                                    f"开启下载限速，限免截止时间：{decision['Deadline']}，种子名称：{name}")
-
-                # 暂停或校验中的任务可能不在上述两个列表。查询全部状态后再清理历史。
-                remove_torrent_ids = set(torrent_ids) - by_id.keys()
-                if remove_torrent_ids:
-                    remaining = self.downloader.get_torrents(downloader_id=downloader_id, ids=list(remove_torrent_ids))
-                    if remaining is None:
-                        remove_torrent_ids.clear()
-                    else:
-                        present = {t.get("hash") if downloader_type == "qbittorrent" else t.hashString
-                                   for t in remaining}
-                        if not present.issubset(remove_torrent_ids):
-                            raise ValueError("下载器返回了范围外的任务，刷流记录待核对")
-                        remove_torrent_ids.difference_update(present)
-
-                if delete_ids:
-                    delete_ids = account("issue")
-                    if not delete_ids:
-                        raise ValueError("刷流任务删除计划已变更")
-                    self.downloader.delete_torrents(downloader_id=downloader_id, ids=delete_ids, delete_file=True)
-                    time.sleep(5)
-                    remaining = self.downloader.get_torrents(downloader_id=downloader_id, ids=delete_ids)
-                    if remaining is not None:
-                        present = {t.get("hash") if downloader_type == "qbittorrent" else t.hashString
-                                   for t in remaining}
-                        if not present.issubset(delete_ids):
-                            raise ValueError("下载器返回了范围外的任务，刷流记录待核对")
-                        remove_torrent_ids.update(set(delete_ids) - present)
-                account("finish", absent=sorted(remove_torrent_ids))
+                notices = json.loads(run_go_helper("brush-account", "run",
+                                                   payload=json.dumps(request).encode(), timeout=130))
+                for notice in notices:
+                    if notice["Action"] == "pending":
+                        log.warn(f"【Brush】{notice['Name']} 已登记删除请求，仍在下载器中，等待核对")
+                    if not sendmessage:
+                        continue
+                    if notice["Action"] == "throttle":
+                        self.message.send_brushtask_remove_message(
+                            f"【刷流任务 {task_name} 限免结束】",
+                            f"开启下载限速，限免截止时间：{notice['Deadline']}，种子名称：{notice['Name']}")
+                    elif notice["Action"] == "remove":
+                        __send_message(task_name, notice["Reason"], notice["Name"], notice["Client"],
+                                       StringUtils.str_filesize(notice["Size"]),
+                                       StringUtils.str_filesize(notice["Downloaded"]),
+                                       StringUtils.str_filesize(notice["Uploaded"]), round(notice["Ratio"], 2),
+                                       time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(notice["Added"])))
             except Exception as e:
                 ExceptionUtils.exception_traceback(e)
 
@@ -565,91 +495,6 @@ class BrushTask(object):
                 return True
 
         return False
-
-    @staticmethod
-    def __get_torrent_dict(downloader_type, torrent):
-
-        # 当前时间戳
-        date_now = int(time.time())
-
-        if downloader_type == "qbittorrent":
-            # ID
-            torrent_id = torrent.get("hash")
-            # 下载时间
-            dltime = date_now - torrent.get("added_on") if (torrent.get("added_on") or 0) > 0 else 0
-            # 做种时间
-            seeding_time = date_now - torrent.get("completion_on") if (torrent.get("completion_on") or 0) > 0 else 0
-            # 分享率
-            ratio = torrent.get("ratio") or 0
-            # 上传量
-            uploaded = torrent.get("uploaded") or 0
-            # 平均上传速度 Byte/s
-            if dltime:
-                avg_upspeed = int(uploaded / dltime)
-            else:
-                avg_upspeed = uploaded
-            # 已未活动 秒
-            iatime = date_now - torrent.get("last_activity") if (torrent.get("last_activity") or 0) > 0 else 0
-            # 下载量
-            downloaded = torrent.get("downloaded")
-            # 种子大小
-            total_size = torrent.get("total_size")
-            # 添加时间
-            add_time = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(torrent.get("added_on") or 0))
-
-            # tag
-            tags = torrent.get("tags")
-        else:
-
-            # ID
-            torrent_id = torrent.hashString
-            # 做种时间
-            if not hasattr(torrent, 'date_done') or not torrent.date_done or torrent.date_done.timestamp() < 1:
-                seeding_time = 0
-            else:
-                seeding_time = date_now - int(torrent.date_done.timestamp())
-            # 下载耗时
-            if not torrent.date_added or torrent.date_added.timestamp() < 1:
-                dltime = 0
-            else:
-                dltime = date_now - int(torrent.date_added.timestamp())
-            # 下载量
-            downloaded = int(torrent.total_size * torrent.progress / 100)
-            # 分享率
-            ratio = torrent.ratio or 0
-            # 上传量
-            uploaded = int(downloaded * torrent.ratio)
-            # 平均上传速度
-            if dltime:
-                avg_upspeed = int(uploaded / dltime)
-            else:
-                avg_upspeed = uploaded
-            # 未活动时间
-            if not torrent.date_active or torrent.date_active.timestamp() < 1:
-                iatime = 0
-            else:
-                iatime = date_now - int(torrent.date_active.timestamp())
-            # 种子大小
-            total_size = torrent.total_size
-            # 添加时间
-            add_time = time.strftime('%Y-%m-%d %H:%M:%S',
-                                     time.localtime(torrent.date_added.timestamp() if torrent.date_added else 0))
-            # tags
-            tags = torrent.labels
-
-        return {
-            "id": torrent_id,
-            "seeding_time": seeding_time,
-            "ratio": ratio,
-            "uploaded": uploaded,
-            "downloaded": downloaded,
-            "avg_upspeed": avg_upspeed,
-            "iatime": iatime,
-            "dltime": dltime,
-            "total_size": total_size,
-            "add_time": add_time,
-            "tags": tags if tags else ""
-        }
 
     def stop_service(self):
         """

@@ -33,8 +33,9 @@ type brushAccountRow struct {
 	Hash, Identity string
 }
 type brushScanStart struct {
-	Token string
-	IDs   []string
+	Token        string
+	IDs          []string
+	clientDigest string
 }
 
 func BrushAccountCommand(ctx context.Context, path, op string, in io.Reader, out io.Writer) error {
@@ -55,7 +56,14 @@ func BrushAccountCommand(ctx context.Context, path, op string, in io.Reader, out
 		return err
 	}
 	defer db.Close()
-	result, err := accountBrushScan(ctx, db, op, q)
+	var result any
+	if op == "run" {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		result, err = runBrushMaintenance(ctx, db, q)
+	} else {
+		result, err = accountBrushScan(ctx, db, op, q)
+	}
 	if err != nil {
 		return err
 	}
@@ -113,7 +121,7 @@ func accountBrushScan(ctx context.Context, db *sql.DB, op string, q brushAccount
 		if err != nil {
 			return nil, err
 		}
-		return brushScanStart{token, ids}, tx.Commit()
+		return brushScanStart{token, ids, client}, tx.Commit()
 	}
 	var phase, saved, choices string
 	err = tx.QueryRowContext(ctx, "SELECT phase,scope,choices FROM GO_BRUSH_SCAN WHERE task=? AND token=?", q.TaskID, q.Token).Scan(&phase, &saved, &choices)
@@ -169,6 +177,11 @@ func accountBrushScan(ctx context.Context, db *sql.DB, op string, q brushAccount
 		choices = string(encoded)
 		result = decisions
 		phase = "planned"
+	case "check":
+		if phase != "planned" {
+			return nil, errBrushDetail
+		}
+		return true, nil
 	case "issue":
 		if phase != "planned" {
 			return nil, errBrushDetail
