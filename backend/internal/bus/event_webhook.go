@@ -119,17 +119,21 @@ func DecodeEventWebhookSpec(raw string) (EventWebhookSpec, error) {
 	if s.Method != "" && s.Method != "post" && s.Method != "get" || s.GetEncoding != "legacy" && s.GetEncoding != "json" {
 		return s, ErrEventWebhook
 	}
-	if s.URL == "" {
-		return s, nil
+	return s, validateEventWebhookURL(s.URL)
+}
+
+func validateEventWebhookURL(address string) error {
+	if address == "" {
+		return nil
 	}
-	u, err := url.Parse(s.URL)
-	if err != nil || len(s.URL) > 16000 || !utf8.ValidString(s.URL) || u.Hostname() == "" || u.Fragment != "" || u.Scheme != "http" && u.Scheme != "https" || strings.ContainsAny(s.URL, "\r\n\x00") {
-		return s, ErrEventWebhook
+	u, err := url.Parse(address)
+	if err != nil || len(address) > 16000 || !utf8.ValidString(address) || u.Hostname() == "" || u.Fragment != "" || u.Scheme != "http" && u.Scheme != "https" || strings.ContainsAny(address, "\r\n\x00") {
+		return ErrEventWebhook
 	}
 	if _, err := url.ParseQuery(u.RawQuery); err != nil {
-		return s, ErrEventWebhook
+		return ErrEventWebhook
 	}
-	return s, nil
+	return nil
 }
 func DecodeEventWebhookControl(raw string) (EventWebhookControl, error) {
 	c := EventWebhookControl{}
@@ -169,27 +173,29 @@ func eventHookSetting(ctx context.Context, r eventHookReader, key string) (strin
 	}
 	return raw, err
 }
-func eventHookSnapshot(ctx context.Context, r eventHookReader) (EventWebhookControl, EventWebhookSpec, bool, error) {
-	c, s := EventWebhookControl{}, EventWebhookSpec{}
+func eventWebhookInstalled(ctx context.Context, r eventHookReader) (bool, error) {
 	raw, err := eventHookSetting(ctx, r, "UserInstalledPlugins")
-	if err != nil {
-		return c, s, false, err
-	}
-	if raw == "" {
-		return c, s, false, nil
+	if err != nil || raw == "" {
+		return false, err
 	}
 	var installed []string
 	if len(raw) > 64<<10 || json.Unmarshal([]byte(raw), &installed) != nil || len(installed) > 1024 {
-		return c, s, false, ErrEventWebhook
+		return false, ErrEventWebhook
 	}
-	found := false
 	for _, id := range installed {
-		found = found || id == EventWebhookPlugin
+		if id == EventWebhookPlugin {
+			return true, nil
+		}
 	}
-	if !found {
-		return c, s, false, nil
+	return false, nil
+}
+func eventHookSnapshot(ctx context.Context, r eventHookReader) (EventWebhookControl, EventWebhookSpec, bool, error) {
+	c, s := EventWebhookControl{}, EventWebhookSpec{}
+	installed, err := eventWebhookInstalled(ctx, r)
+	if err != nil || !installed {
+		return c, s, false, err
 	}
-	raw, err = eventHookSetting(ctx, r, EventWebhookControlKey)
+	raw, err := eventHookSetting(ctx, r, EventWebhookControlKey)
 	if err != nil {
 		return c, s, false, err
 	}
@@ -520,7 +526,11 @@ func SendEventWebhook(ctx context.Context, transport http.RoundTripper, spec Eve
 	if p.State != "intent" || Hash(p.Definition) != p.Fingerprint || Hash(spec) != p.Definition.TargetDigest {
 		return 0, false
 	}
-	raw, err := json.Marshal(p.Definition.Envelope)
+	return sendWebhookEnvelope(ctx, transport, spec, p.Definition.Envelope, p.EventID, nil)
+}
+
+func sendWebhookEnvelope(ctx context.Context, transport http.RoundTripper, spec EventWebhookSpec, envelope EventWebhookEnvelope, eventID string, orderedKeys []string) (int, bool) {
+	raw, err := json.Marshal(envelope)
 	if err != nil {
 		return 0, false
 	}
@@ -528,34 +538,38 @@ func SendEventWebhook(ctx context.Context, transport http.RoundTripper, spec Eve
 	method, body := "POST", io.Reader(bytes.NewReader(raw))
 	if spec.Method == "get" {
 		method, body = "GET", nil
-		query := "type=" + url.QueryEscape(p.Type)
+		var query strings.Builder
+		query.WriteString("type=" + url.QueryEscape(envelope.Type))
 		if spec.GetEncoding == "json" {
-			query += "&data=" + url.QueryEscape(string(p.Definition.Envelope.Data))
+			query.WriteString("&data=" + url.QueryEscape(string(envelope.Data)))
 		} else {
-			var object map[string]json.RawMessage
-			if json.Unmarshal(p.Definition.Envelope.Data, &object) != nil {
-				return 0, false
+			keys := orderedKeys
+			if keys == nil {
+				var object map[string]json.RawMessage
+				if json.Unmarshal(envelope.Data, &object) != nil {
+					return 0, false
+				}
+				keys = make([]string, 0, len(object))
+				for key := range object {
+					keys = append(keys, key)
+				}
+				sort.Strings(keys)
 			}
-			keys := make([]string, 0, len(object))
-			for key := range object {
-				keys = append(keys, key)
-			}
-			sort.Strings(keys)
 			for _, key := range keys {
-				query += "&data=" + url.QueryEscape(key)
+				query.WriteString("&data=" + url.QueryEscape(key))
 			}
 		}
 		if strings.Contains(address, "?") {
-			address += "&" + query
+			address += "&" + query.String()
 		} else {
-			address += "?" + query
+			address += "?" + query.String()
 		}
 	}
 	req, err := http.NewRequestWithContext(ctx, method, address, body)
 	if err != nil {
 		return 0, false
 	}
-	req.Header.Set("X-NASTool-Event-ID", p.EventID)
+	req.Header.Set("X-NASTool-Event-ID", eventID)
 	if method == "POST" {
 		req.Header.Set("Content-Type", "application/json")
 	}

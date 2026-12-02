@@ -37,6 +37,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "classic-webhook" {
+		if err := httpserver.ClassicWebhookCommand(context.Background(), config.ApplicationPath(), os.Stdin, os.Stdout); err != nil {
+			slog.Error("classic event webhook unavailable")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "batch-intersection" {
 		if batchdownload.Intersect(os.Stdin, os.Stdout) != nil {
 			slog.Error("invalid missing episodes")

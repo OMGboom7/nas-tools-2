@@ -1,6 +1,9 @@
+import json
+import subprocess
+
+from config import run_go_helper
 from app.plugins import EventHandler
 from app.plugins.modules._base import _IPluginModule
-from app.utils import RequestUtils
 from app.utils.types import EventType
 
 
@@ -27,14 +30,13 @@ class Webhook(_IPluginModule):
     user_level = 2
 
     # 私有属性
-    _save_tmp_path = None
     _webhook_url = None
     _method = None
 
     def init_config(self, config: dict = None):
-        if config:
-            self._webhook_url = config.get("webhook_url")
-            self._method = config.get('method')
+        config = config or {}
+        self._webhook_url = config.get("webhook_url")
+        self._method = config.get("method")
 
     def get_state(self):
         return self._webhook_url and self._method
@@ -91,18 +93,15 @@ class Webhook(_IPluginModule):
         """
         if not self._webhook_url:
             return
-        event_info = {
-            "type": event.event_type,
-            "data": event.event_data
-        }
-        if self._method == 'post':
-            ret = RequestUtils(content_type="application/json").post_res(self._webhook_url, json=event_info)
-        else:
-            ret = RequestUtils().get_res(self._webhook_url, params=event_info)
-
-        if ret:
-            self.info(f"发送成功：{self._webhook_url}")
-        elif ret is not None:
-            self.error(f"发送失败，状态码：{ret.status_code}，返回信息：{ret.text} {ret.reason}")
-        else:
-            self.error(f"发送失败，未获取到返回信息")
+        try:
+            payload = json.dumps({
+                "id": event.event_id, "type": event.event_type, "data": event.event_data,
+                "webhook_url": self._webhook_url, "method": self._method
+            }, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            state = json.loads(run_go_helper("classic-webhook", payload=payload, timeout=30))
+            if state == "sent":
+                self.info("Webhook 已发送")
+            elif state != "inactive":
+                self.error("Webhook 投递未确认")
+        except (OSError, subprocess.SubprocessError, TypeError, ValueError):
+            self.error("Webhook 投递未确认")

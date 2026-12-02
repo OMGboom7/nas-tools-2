@@ -8,7 +8,7 @@ import traceback
 from enum import Enum
 from threading import Lock
 from time import sleep
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 import log
 from app.conf import ModuleConf
@@ -592,7 +592,7 @@ class FileTransfer:
                     "file": ret_file_path,
                     "file_ext": os.path.splitext(file_item)[-1],
                     "bluray": True if bluray_disk_dir else False
-                })
+                }, event_id=uuid5(UUID(notice_run), f"{total_count}:{EventType.SubtitleDownload.value}").hex)
                 # 解发转移完成事件
                 self.eventmanager.send_event(EventType.TransferFinished, {
                     "in_path": in_path,
@@ -600,7 +600,7 @@ class FileTransfer:
                     "target_path": out_path,
                     "dest": dist_path,
                     "media_info": media.to_dict()
-                })
+                }, event_id=uuid5(UUID(notice_run), f"{total_count}:{EventType.TransferFinished.value}").hex)
 
             except Exception as err:
                 ExceptionUtils.exception_traceback(err)
@@ -629,7 +629,7 @@ class FileTransfer:
                 "path": in_path,
                 "count": alert_count,
                 "reason": reason
-            })
+            }, event_id=uuid5(UUID(notice_run), f"0:{EventType.TransferFail.value}").hex)
             # 发送消息
             try:
                 self._transfer_notice("failure", notice_run, path=os.fspath(in_path), count=alert_count, reason=reason)

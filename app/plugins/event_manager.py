@@ -1,4 +1,5 @@
 from queue import Queue, Empty
+from uuid import uuid4
 
 import log
 from app.utils.commons import singleton
@@ -59,13 +60,13 @@ class EventManager:
         except KeyError:
             pass
 
-    def send_event(self, etype: EventType, data: dict = None):
+    def send_event(self, etype: EventType, data: dict = None, event_id=None):
         """
         发送事件
         """
         if etype not in EventType:
             return
-        event = Event(etype.value)
+        event = Event(etype.value, event_id)
         event.event_data = data or {}
         log.debug(f"发送事件：{etype.value} - {event.event_data}")
         self._eventQueue.put(event)
@@ -95,7 +96,8 @@ class Event(object):
     事件对象
     """
 
-    def __init__(self, event_type=None):
+    def __init__(self, event_type=None, event_id=None):
+        self.event_id = event_id or uuid4().hex
         # 事件类型
         self.event_type = event_type
         # 字典用于保存具体的事件数据
