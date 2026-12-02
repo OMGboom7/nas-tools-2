@@ -110,6 +110,7 @@ class PluginManager:
             self._thread.join()
         # 停止所有插件
         self.__stop_plugins()
+        self.eventmanager.stop_organizer()
 
     @staticmethod
     def _go_indexer(pid):

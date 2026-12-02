@@ -1,11 +1,5 @@
-import json
-import subprocess
-from uuid import uuid4
-
 from app.plugins import EventHandler
 from app.plugins.modules._base import _IPluginModule
-from app.utils.types import EventType
-from config import go_helper_path
 
 
 class LibraryRefresh(_IPluginModule):
@@ -31,12 +25,10 @@ class LibraryRefresh(_IPluginModule):
     auth_level = 2
 
     _settings = None
-    _worker = None
 
     def init_config(self, config: dict = None):
-        self.stop_service()
         self._settings = config or {}
-        self._generation = uuid4().hex
+        EventHandler.configure_organizer("LibraryRefresh", (config or {}) if self.get_state() else None)
 
     def get_state(self):
         return bool(self._settings and self._settings.get("enable"))
@@ -77,51 +69,4 @@ class LibraryRefresh(_IPluginModule):
         ]
 
     def stop_service(self):
-        worker, self._worker = self._worker, None
-        if worker is None:
-            return
-        try:
-            worker.stdin.close()
-        except OSError:
-            pass
-        try:
-            worker.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            worker.kill()
-            worker.wait()
-        finally:
-            worker.stdout.close()
-
-    @EventHandler.register([EventType.TransferFinished, EventType.RefreshMediaServer])
-    def refresh(self, event):
-        if not self.get_state():
-            return
-        data = event.event_data or {}
-        media = data.get("media_info")
-        item = None
-        if media:
-            item = {"title": media.get("title"), "year": str(media.get("year") or ""),
-                    "type": media.get("type"), "category": media.get("category"),
-                    "tmdbid": str(media.get("tmdb_id") or ""), "targetRoot": data.get("dest"),
-                    "targetPath": data.get("target_path")}
-        try:
-            request = {"id": event.event_id, "type": event.event_type,
-                       "settings": self._settings, "item": item}
-            line = json.dumps(request, ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
-            if len(line) > 256 * 1024:
-                raise ValueError("媒体库刷新事件过大")
-            if self._worker is None or self._worker.poll() is not None:
-                self.stop_service()
-                self._worker = subprocess.Popen([go_helper_path(), "classic-media-refresh", self._generation],
-                                                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-            self._worker.stdin.write(line)
-            self._worker.stdin.flush()
-            state = json.loads(self._worker.stdout.readline())
-            if state == "queued":
-                self.info("媒体库刷新已加入延迟队列")
-            elif state == "accepted":
-                self.info("媒体服务器已接受刷新请求")
-            elif state not in ("inactive", "unchanged"):
-                self.warn("媒体库刷新未确认")
-        except (OSError, TypeError, ValueError, subprocess.SubprocessError):
-            self.error("媒体库刷新未确认")
+        EventHandler.configure_organizer("LibraryRefresh", None)

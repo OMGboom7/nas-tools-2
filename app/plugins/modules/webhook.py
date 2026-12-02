@@ -5,6 +5,7 @@ from config import run_go_helper
 from app.plugins import EventHandler
 from app.plugins.modules._base import _IPluginModule
 from app.utils.types import EventType
+from app.plugins.event_manager import ORGANIZER_EVENTS
 
 
 class Webhook(_IPluginModule):
@@ -37,6 +38,7 @@ class Webhook(_IPluginModule):
         config = config or {}
         self._webhook_url = config.get("webhook_url")
         self._method = config.get("method")
+        EventHandler.configure_organizer("Webhook", config if self._webhook_url else None)
 
     def get_state(self):
         return self._webhook_url and self._method
@@ -84,9 +86,9 @@ class Webhook(_IPluginModule):
         ]
 
     def stop_service(self):
-        pass
+        EventHandler.configure_organizer("Webhook", None)
 
-    @EventHandler.register(EventType)
+    @EventHandler.register([event for event in EventType if event not in ORGANIZER_EVENTS])
     def send(self, event):
         """
         向第三方Webhook发送请求

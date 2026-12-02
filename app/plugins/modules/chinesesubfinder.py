@@ -1,10 +1,5 @@
-import json
-import subprocess
-
 from app.plugins import EventHandler
 from app.plugins.modules._base import _IPluginModule
-from app.utils.types import EventType
-from config import run_go_helper
 
 
 class ChineseSubFinder(_IPluginModule):
@@ -33,6 +28,7 @@ class ChineseSubFinder(_IPluginModule):
 
     def init_config(self, config: dict = None):
         self._settings = config or {}
+        EventHandler.configure_organizer("ChineseSubFinder", (config or {}) if self.get_state() else None)
 
     def get_state(self):
         return bool(self._settings and self._settings.get("host") and self._settings.get("api_key"))
@@ -129,27 +125,4 @@ class ChineseSubFinder(_IPluginModule):
         ]
 
     def stop_service(self):
-        pass
-
-    @EventHandler.register(EventType.SubtitleDownload)
-    def download(self, event):
-        """
-        调用ChineseSubFinder下载字幕
-        """
-        if not self.get_state() or not event.event_data:
-            return
-        item = event.event_data
-        try:
-            payload = json.dumps({
-                "id": event.event_id, "settings": self._settings,
-                "media_type": (item.get("media_info") or {}).get("type"),
-                "file": item.get("file"), "extension": item.get("file_ext"),
-                "bluray": item.get("bluray", False)
-            }, ensure_ascii=False, allow_nan=False).encode("utf-8")
-            state = json.loads(run_go_helper("classic-subtitle", payload=payload, timeout=30))
-            if state == "sent":
-                self.info("ChineseSubFinder 已接收字幕任务")
-            elif state not in ("duplicate", "inactive"):
-                self.error("ChineseSubFinder 字幕任务未确认")
-        except (ValueError, TypeError, OSError, subprocess.SubprocessError):
-            self.error("ChineseSubFinder 字幕任务未确认")
+        EventHandler.configure_organizer("ChineseSubFinder", None)

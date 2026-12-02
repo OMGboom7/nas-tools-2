@@ -8,7 +8,7 @@ import traceback
 from enum import Enum
 from threading import Lock
 from time import sleep
-from uuid import UUID, uuid4, uuid5
+from uuid import uuid4
 
 import log
 from app.conf import ModuleConf
@@ -18,7 +18,7 @@ from app.media import Media, Category, Scraper
 from app.plugins import EventManager
 from app.utils import PathUtils, SystemUtils, ExceptionUtils
 from app.utils.commons import singleton
-from app.utils.types import MediaType, SyncType, RmtMode, EventType, ProgressKey, MovieTypes
+from app.utils.types import MediaType, SyncType, RmtMode, ProgressKey, MovieTypes
 from config import RMT_MEDIAEXT, Config, run_go_helper
 
 lock = Lock()
@@ -586,21 +586,10 @@ class FileTransfer:
                 if rmt_mode == RmtMode.MOVE:
                     sleep(round(random.uniform(0, 1), 1))
 
-                # 解发字幕下载事件
-                self.eventmanager.send_event(EventType.SubtitleDownload, {
-                    "media_info": media.to_dict(),
-                    "file": ret_file_path,
-                    "file_ext": os.path.splitext(file_item)[-1],
-                    "bluray": True if bluray_disk_dir else False
-                }, event_id=uuid5(UUID(notice_run), f"{total_count}:{EventType.SubtitleDownload.value}").hex)
-                # 解发转移完成事件
-                self.eventmanager.send_event(EventType.TransferFinished, {
-                    "in_path": in_path,
-                    "file": file_item,
-                    "target_path": out_path,
-                    "dest": dist_path,
-                    "media_info": media.to_dict()
-                }, event_id=uuid5(UUID(notice_run), f"{total_count}:{EventType.TransferFinished.value}").hex)
+                self.eventmanager.publish_organizer(
+                    "item", run=notice_run, ordinal=total_count, source=in_path, file=file_item,
+                    target=out_path, dest=dist_path, stem=ret_file_path, extension=file_ext,
+                    bluray=bool(bluray_disk_dir), media=media.to_dict())
 
             except Exception as err:
                 ExceptionUtils.exception_traceback(err)
@@ -624,12 +613,8 @@ class FileTransfer:
         log.info("【Rmt】%s 处理完成，总数：%s，失败：%s" % (in_path, total_count, failed_count))
         if alert_count > 0:
             reason = "、".join(alert_messages)
-            # 解发事件
-            self.eventmanager.send_event(EventType.TransferFail, {
-                "path": in_path,
-                "count": alert_count,
-                "reason": reason
-            }, event_id=uuid5(UUID(notice_run), f"0:{EventType.TransferFail.value}").hex)
+            self.eventmanager.publish_organizer("failure", run=notice_run, source=in_path,
+                                                count=alert_count, reason=reason)
             # 发送消息
             try:
                 self._transfer_notice("failure", notice_run, path=os.fspath(in_path), count=alert_count, reason=reason)

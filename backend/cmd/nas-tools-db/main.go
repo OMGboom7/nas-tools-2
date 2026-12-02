@@ -32,6 +32,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "organizer-events" {
+		if err := httpserver.OrganizerEventsCommand(context.Background(), config.ApplicationPath(), os.Stdin, os.Stdout); err != nil {
+			slog.Error("organizer event dispatcher unavailable")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "classic-media-refresh" {
 		if err := httpserver.ClassicMediaRefreshCommand(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin, os.Stdout); err != nil {
 			slog.Error("classic media refresh unavailable")

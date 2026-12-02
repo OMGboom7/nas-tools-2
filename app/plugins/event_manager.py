@@ -1,9 +1,17 @@
+import json
+import subprocess
+from threading import RLock
 from queue import Queue, Empty
 from uuid import uuid4
 
 import log
 from app.utils.commons import singleton
 from app.utils.types import EventType
+from config import go_helper_path
+
+
+ORGANIZER_EVENTS = (EventType.SubtitleDownload, EventType.TransferFinished,
+                    EventType.TransferFail, EventType.RefreshMediaServer)
 
 
 @singleton
@@ -20,6 +28,9 @@ class EventManager:
     def __init__(self):
         # 事件队列
         self._eventQueue = Queue()
+        self._organizer_lock = RLock()
+        self._organizer_worker = None
+        self._organizer_settings = {}
         # 事件响应函数字典
         self._handlers = {}
 
@@ -60,11 +71,94 @@ class EventManager:
         except KeyError:
             pass
 
+    def _organizer_call(self, message):
+        line = json.dumps(message, ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
+        if len(line) > 8 << 20:
+            raise ValueError("整理事件超过大小限制")
+        worker = self._organizer_worker
+        worker.stdin.write(line)
+        worker.stdin.flush()
+        response = json.loads(worker.stdout.readline())
+        if not response.get("ok"):
+            raise ValueError("整理事件未受理")
+        return response.get("events") or []
+
+    def _close_organizer(self):
+        worker, self._organizer_worker = self._organizer_worker, None
+        if worker is not None:
+            try:
+                worker.stdin.close()
+            except OSError:
+                pass
+            try:
+                worker.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                worker.kill()
+                worker.wait()
+            finally:
+                worker.stdout.close()
+
+    def configure_organizer(self, plugin, settings):
+        with self._organizer_lock:
+            message = {"operation": "configure", "plugin": plugin, "settings": settings,
+                       "generation": uuid4().hex}
+            if settings is None:
+                self._organizer_settings.pop(plugin, None)
+            else:
+                self._organizer_settings[plugin] = message
+            if self._organizer_worker is not None and self._organizer_worker.poll() is not None:
+                self._close_organizer()
+            if self._organizer_worker is not None:
+                try:
+                    self._organizer_call(message)
+                except (OSError, ValueError):
+                    self._close_organizer()
+                    log.warn("整理事件服务已退出，后续事件将使用当前配置重新启动")
+                if not self._organizer_settings:
+                    self._close_organizer()
+
+    def stop_organizer(self):
+        with self._organizer_lock:
+            self._close_organizer()
+
+    def publish_organizer(self, operation, **facts):
+        # File publication and its history have already been committed.
+        try:
+            self._publish_organizer(operation, facts)
+        except (OSError, TypeError, ValueError, subprocess.SubprocessError):
+            log.warn("整理事件分发未确认，请核对插件回执")
+
+    def _publish_organizer(self, operation, facts):
+        with self._organizer_lock:
+            # Remaining registered listeners belong to extensions. Built-in
+            # organizers consume this stream directly inside the Go worker.
+            extensions = any(self._handlers.get(kind.value) for kind in ORGANIZER_EVENTS)
+            if not extensions and not self._organizer_settings:
+                return
+            if self._organizer_worker is None or self._organizer_worker.poll() is not None:
+                self._close_organizer()
+                self._organizer_worker = subprocess.Popen([go_helper_path(), "organizer-events"],
+                                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                try:
+                    for message in self._organizer_settings.values():
+                        self._organizer_call(message)
+                except (OSError, ValueError):
+                    self._close_organizer()
+                    raise
+            for entry in self._organizer_call({"operation": operation, "extensions": extensions, **facts}):
+                if self._handlers.get(entry["type"]):
+                    event = Event(entry["type"], entry["id"])
+                    event.event_data = entry["data"]
+                    self._eventQueue.put(event)
+
     def send_event(self, etype: EventType, data: dict = None, event_id=None):
         """
         发送事件
         """
         if etype not in EventType:
+            return
+        if etype in ORGANIZER_EVENTS:
+            self.publish_organizer("signal", kind=etype.value, id=event_id or uuid4().hex, data=data or {})
             return
         event = Event(etype.value, event_id)
         event.event_data = data or {}
