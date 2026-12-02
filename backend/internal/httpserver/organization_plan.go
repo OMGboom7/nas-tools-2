@@ -539,6 +539,7 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 		if file.Path == "." {
 			title = filepath.Base(sourcePath)
 		}
+		api.recognition.directories = organizationDirectoryNames(sourcePath, file.Path)
 		api.recognition.videoLabels = ""
 		if truthy(media["ffmpeg_video_meta"]) && file.Disc == nil {
 			api.recognition.videoLabels = scannedVideoLabels(ctx, selectionRoot, file)

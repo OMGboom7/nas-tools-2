@@ -21,11 +21,32 @@ class MetaHelper:
 
     def get_meta_data_by_key(self, key):
         entry = _request("get", key=key) if key else None
+        return self._typed_entry(entry)
+
+    @staticmethod
+    def _typed_entry(entry):
         if not entry:
             return {}
         if entry.get("type") in MediaType._value2member_map_:
             entry["type"] = MediaType(entry["type"])
         return entry
+
+    def resolve_file_identity(self, media, parent, grandparent):
+        def fields(item):
+            if item is None:
+                return None
+            return {"cn_name": item.cn_name, "en_name": item.en_name, "year": item.year,
+                    "begin_season": item.begin_season, "type": item.type.value if item.type else ""}
+
+        result = _request("file-identity", file=fields(media), parent=fields(parent), grandparent=fields(grandparent))
+        merged = result["file"]
+        for key in ("cn_name", "en_name"):
+            if merged[key] or getattr(media, key):
+                setattr(media, key, merged[key])
+        media.year, media.begin_season = merged["year"], merged["begin_season"]
+        if merged["type"]:
+            media.type = MediaType(merged["type"])
+        return result["key"], self._typed_entry(result["cache"])
 
     def dump_meta_data(self, search, page, num):
         result = _request("list", search=search or "", page=page, size=num)

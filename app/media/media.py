@@ -13,7 +13,7 @@ from app.helper import MetaHelper
 from app.media.meta.metainfo import MetaInfo
 from app.media.tmdbv3api import TMDb, Movie, TV, Find, TMDbException, Discover, Trending, Episode, Genre
 from app.media.tmdbv3api.as_obj import AsObj
-from app.utils import PathUtils, NumberUtils, StringUtils
+from app.utils import PathUtils, StringUtils
 from app.utils.types import MediaType
 from config import Config, run_go_helper
 
@@ -351,34 +351,15 @@ class Media:
                 if not tmdb_info:
                     # 识别名称
                     meta_info = MetaInfo(title=file_name, filePath=file_path)
-                    # 识别不到则使用上级的名称
+                    parent_info = grandparent_info = None
                     if not meta_info.get_name() or not meta_info.year:
                         parent_info = MetaInfo(parent_name)
                         if not parent_info.get_name() or not parent_info.year:
-                            parent_parent_info = MetaInfo(parent_parent_name)
-                            parent_info.type = parent_parent_info.type if parent_parent_info.type and parent_info.type != MediaType.TV else parent_info.type
-                            parent_info.cn_name = parent_parent_info.cn_name if parent_parent_info.cn_name else parent_info.cn_name
-                            parent_info.en_name = parent_parent_info.en_name if parent_parent_info.en_name else parent_info.en_name
-                            parent_info.year = parent_parent_info.year if parent_parent_info.year else parent_info.year
-                            parent_info.begin_season = NumberUtils.max_ele(parent_info.begin_season,
-                                                                           parent_parent_info.begin_season)
-                        if not meta_info.get_name():
-                            meta_info.cn_name = parent_info.cn_name
-                            meta_info.en_name = parent_info.en_name
-                        if not meta_info.year:
-                            meta_info.year = parent_info.year
-                        if parent_info.type and parent_info.type == MediaType.TV \
-                                and meta_info.type != MediaType.TV:
-                            meta_info.type = parent_info.type
-                        if meta_info.type == MediaType.TV:
-                            meta_info.begin_season = NumberUtils.max_ele(parent_info.begin_season,
-                                                                         meta_info.begin_season)
-                    if not meta_info.get_name() or not meta_info.type:
+                            grandparent_info = MetaInfo(parent_parent_name)
+                    media_key, cache_info = self.meta.resolve_file_identity(meta_info, parent_info, grandparent_info)
+                    if not media_key:
                         log.warn("【Rmt】%s 未识别出有效信息！" % meta_info.org_string)
                         continue
-                    # 区配缓存及TMDB
-                    media_key = self.__make_cache_key(meta_info)
-                    cache_info = self.meta.get_meta_data_by_key(media_key)
                     if not cache_info:
                         file_media_info = self.__lookup_parsed(meta_info, file_path, "file", language, chinese, append_to_response)
                         # 保存到缓存

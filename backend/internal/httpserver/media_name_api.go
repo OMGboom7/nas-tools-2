@@ -43,6 +43,7 @@ func (api mediaNameAPI) verifyDownloadIdentity(ctx context.Context, scope downlo
 }
 
 type mediaNameAPI struct {
+	directories  []string
 	downloadHint *verifiedDownloadIdentity
 	videoLabels  string // Optional stream labels from the currently scanned file.
 	service      subscriptionService
@@ -192,6 +193,11 @@ func (api mediaNameAPI) recognizeMedia(ctx context.Context, title, subtitle, for
 	meta, err := mediameta.ParseWithOptionsAndPart(ctx, processed.Title, processedSubtitle.Title, options, selectedPart)
 	if err != nil {
 		return nil, &recognitionFailure{400, "invalid media metadata"}
+	}
+	if selectedID == "" && len(api.directories) > 0 && (meta.Title == "" || meta.Year == "") {
+		if err := completeFileIdentity(ctx, &meta, api.directories, words, options); err != nil {
+			return nil, &recognitionFailure{400, "invalid directory metadata"}
+		}
 	}
 	if meta.Title == "" && selectedID == "" {
 		return nil, nil

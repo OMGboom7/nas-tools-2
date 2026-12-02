@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/config"
+	"github.com/0xforee/nas-tools/backend/internal/recognitioncache"
 )
 
 func assignmentFor(item organizationPlanItem, kind, id string) organizationMediaAssignment {
@@ -392,5 +393,31 @@ func TestOrganizationSharedRootKeepsUnrelatedHistorySeparate(t *testing.T) {
 		} else if !item.FromDownloadHistory || item.TMDBID != "100" {
 			t.Fatal(item)
 		}
+	}
+}
+
+func TestOrganizationFileIdentityUsesDirectoryCacheBeforeTitleSearch(t *testing.T) {
+	f, source, target, input, paths := manualIdentityFixture(t)
+	input.TargetID = subscriptionResourceKey("target:" + target + ":TV")
+	input.Path = "Known.Show.2020/Season 1/E02.mkv"
+	organizationFile(t, source, input.Path)
+	path := (config.Application{Path: f.path}).UserDatabasePath()
+	_, err := recognitioncache.Run(t.Context(), path, "put", recognitioncache.Request{Entries: map[string]recognitioncache.Entry{
+		"[电视剧]Known Show-2020-1": {"id": 200, "type": "电视剧"},
+	}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, plan, body := organizationPreview(t, f, input)
+	if status != 200 || len(plan.Items) != 1 || plan.Items[0].Status != "available" || plan.Items[0].Target != "Show (2026)/Season 01/Show.S01E02.mkv" {
+		t.Fatal(body)
+	}
+	for _, path := range *paths {
+		if strings.HasPrefix(path, "/3/search/") {
+			t.Fatal("unexpected online title search", path)
+		}
+	}
+	if dirs := organizationDirectoryNames(source, "E02.mkv"); len(dirs) != 1 || dirs[0] != filepath.Base(source) {
+		t.Fatal(dirs)
 	}
 }

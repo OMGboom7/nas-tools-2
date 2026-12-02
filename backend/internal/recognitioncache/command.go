@@ -8,6 +8,7 @@ import (
 
 	"github.com/0xforee/nas-tools/backend/internal/backuprestore"
 	"github.com/0xforee/nas-tools/backend/internal/config"
+	"github.com/0xforee/nas-tools/backend/internal/mediameta"
 )
 
 func ExpireEnabled(snapshot map[string]any) bool {
@@ -31,7 +32,28 @@ func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) 
 	var fields LegacyFields
 	var err error
 	legacy := IsCacheAction(op)
-	if legacy {
+	var identity *mediameta.FileIdentity
+	if op == "file-identity" {
+		var parts struct{ File, Parent, Grandparent *mediameta.FileIdentity }
+		decoder := json.NewDecoder(io.LimitReader(in, 1<<20))
+		decoder.UseNumber()
+		if err := decoder.Decode(&parts); err != nil {
+			return err
+		}
+		if parts.File == nil {
+			return ErrRequest
+		}
+		file, err := parts.File.WithDirectories(parts.Parent, parts.Grandparent)
+		if err != nil {
+			return err
+		}
+		identity = &file
+		request.Key = file.CacheKey()
+		if request.Key == "" {
+			return json.NewEncoder(out).Encode(map[string]any{"file": file, "key": "", "cache": nil})
+		}
+		op = "get"
+	} else if legacy {
 		fields, err = readLegacyFields(in)
 	} else {
 		request, err = ReadRequest(in)
@@ -64,6 +86,9 @@ func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) 
 	result, err := Run(ctx, dbPath, op, request, expire)
 	if err != nil {
 		return err
+	}
+	if identity != nil {
+		return json.NewEncoder(out).Encode(map[string]any{"file": identity, "key": request.Key, "cache": result})
 	}
 	return json.NewEncoder(out).Encode(result)
 }

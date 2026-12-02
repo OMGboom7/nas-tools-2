@@ -211,11 +211,7 @@ func catalogScalar(raw json.RawMessage) any {
 }
 
 func classicLookupName(fields map[string]any) string {
-	title := text(fields["cn_name"])
-	if (title == "" || strings.ContainsFunc(title, func(r rune) bool { return r != ' ' && (r < '一' || r > '鿿') })) && text(fields["en_name"]) != "" {
-		title = text(fields["en_name"])
-	}
-	return title
+	return mediameta.LookupName(text(fields["cn_name"]), text(fields["en_name"]))
 }
 
 func catalogTMDBCandidate(v tmdbTitleChoice, base map[string]any, ep, query mediameta.EpisodeInfo, imageBase string, categories yaml.Node) (catalogCandidate, error) {
