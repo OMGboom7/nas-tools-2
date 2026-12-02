@@ -49,3 +49,15 @@ func nativeDownloaderCheck(ctx context.Context, downloaderType string, configura
 		return false, nil, ""
 	}
 }
+
+// Previously saved Aria2 deployments may use an RPC endpoint without a token.
+func nativeSavedDownloaderCheck(ctx context.Context, kind string, settings map[string]any, transport http.RoundTripper) (bool, error, string) {
+	if kind == "aria2" && text(settings["secret"]) == "" {
+		client, err := aria2.NewClassic(text(settings["host"]), text(settings["port"]), "", transport)
+		if err == nil {
+			err = client.Check(ctx)
+		}
+		return true, err, "Aria2"
+	}
+	return nativeDownloaderCheck(ctx, kind, settings, transport)
+}

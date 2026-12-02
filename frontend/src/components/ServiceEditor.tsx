@@ -226,12 +226,12 @@ function MediaEditor({ session, service, onClose, onSaved, onSessionExpired }: S
     event.preventDefault();
     if (!input || !detail) return;
     setError("");
-    if (!/^https?:\/\//i.test(input.host)) return setError("服务器地址需要以 http:// 或 https:// 开头");
+    if ((id !== "plex" || input.host) && !/^https?:\/\//i.test(input.host)) return setError("服务器地址需要以 http:// 或 https:// 开头");
     if (input.playHost && !/^https?:\/\//i.test(input.playHost)) return setError("播放地址需要以 http:// 或 https:// 开头");
     if (id !== "plex" && !input.apiKey && (!detail.apiKeyConfigured || input.clearApiKey)) return setError("请输入 API Key");
     const hasToken = Boolean(input.token || (detail.tokenConfigured && !input.clearToken));
     const hasAccount = Boolean(input.serverName && (input.username || (detail.usernameConfigured && !input.clearUsername)) && (input.password || (detail.passwordConfigured && !input.clearPassword)));
-    if (id === "plex" && !hasToken && !hasAccount) return setError("请填写 Plex Token，或完整填写服务器名称、账户和密码");
+    if (id === "plex" && !(input.host && hasToken) && !hasAccount) return setError("请填写服务器地址和 Plex Token，或填写服务器名称、账户和密码");
     setSaving(true);
     try {
       await saveMediaConfig(session.token, id, { ...input, host: input.host.trim(), playHost: input.playHost.trim(), serverName: input.serverName.trim(), username: input.username.trim() });
@@ -248,7 +248,7 @@ function MediaEditor({ session, service, onClose, onSaved, onSessionExpired }: S
     <header><div><p className="eyebrow">MEDIA SERVER SETTINGS</p><h2>配置 {service.name}</h2></div><button type="button" aria-label="关闭" onClick={onClose}>×</button></header>
     {!detail || !input ? <>{error && <div className="form-error" role="alert">{error}</div>}<div className="site-editor-loading">正在读取媒体服务器设置…</div></> : <>
       {error && <div className="form-error" role="alert">{error}</div>}
-      <div className="editor-grid"><label className="editor-wide">服务器地址<input required type="url" placeholder={id === "plex" ? "http://127.0.0.1:32400" : "http://127.0.0.1:8096"} value={input.host} onChange={(event) => patch("host", event.target.value)} /></label><label className="editor-wide">媒体播放地址<input type="url" placeholder="可选，留空则使用服务器地址" value={input.playHost} onChange={(event) => patch("playHost", event.target.value)} /></label>{id === "plex" && <label className="editor-wide">Plex 服务器名称<input value={input.serverName} onChange={(event) => patch("serverName", event.target.value)} placeholder="使用 Token 时可留空" /></label>}</div>
+      <div className="editor-grid"><label className="editor-wide">服务器地址<input required={id !== "plex"} type="url" placeholder={id === "plex" ? "http://127.0.0.1:32400" : "http://127.0.0.1:8096"} value={input.host} onChange={(event) => patch("host", event.target.value)} /></label><label className="editor-wide">媒体播放地址<input type="url" placeholder="可选，留空则使用服务器地址" value={input.playHost} onChange={(event) => patch("playHost", event.target.value)} /></label>{id === "plex" && <label className="editor-wide">Plex 服务器名称<input value={input.serverName} onChange={(event) => patch("serverName", event.target.value)} placeholder="使用 Token 时可留空" /></label>}</div>
       <section className="secret-fields" aria-labelledby="media-secret-title"><div className="secret-fields__heading"><div><h3 id="media-secret-title">访问凭据</h3><p>已保存内容不会回显；留空表示保持原值。</p></div><span>只写</span></div>
         {id !== "plex" ? <CredentialField label="API Key" configured={detail.apiKeyConfigured} value={input.apiKey} clear={input.clearApiKey} allowClear={false} placeholder="仅在新增或替换时填写" onValue={(value) => patch("apiKey", value)} onClear={(value) => patch("clearApiKey", value)} /> : <>
           <CredentialField label="X-Plex-Token" configured={detail.tokenConfigured} value={input.token} clear={input.clearToken} placeholder="推荐使用 Token" onValue={(value) => patch("token", value)} onClear={(value) => patch("clearToken", value)} />

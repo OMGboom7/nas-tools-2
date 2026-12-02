@@ -14,7 +14,6 @@ import (
 
 	"github.com/0xforee/nas-tools/backend/internal/config"
 	"github.com/0xforee/nas-tools/backend/internal/downloaderconfig"
-	"github.com/0xforee/nas-tools/backend/internal/mediaserver"
 	"github.com/0xforee/nas-tools/backend/internal/siteconfig"
 	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 )
@@ -222,7 +221,7 @@ func (service serviceOverviewService) test(response http.ResponseWriter, request
 		if err == nil && result == nil {
 			if service.downloaders != nil {
 				configuration, _ := detail["config"].(map[string]any)
-				handled, checkErr, clientName := nativeDownloaderCheck(ctx, text(detail["type"]), configuration, service.client.Transport)
+				handled, checkErr, clientName := nativeSavedDownloaderCheck(ctx, text(detail["type"]), configuration, service.client.Transport)
 				if handled {
 					ok := checkErr == nil
 					message := "连接正常"
@@ -253,18 +252,7 @@ func (service serviceOverviewService) test(response http.ResponseWriter, request
 			return
 		}
 		configuration := objectValue(snapshot[id])
-		credential := text(configuration["api_key"])
-		if id == "plex" {
-			credential = text(configuration["token"])
-			if credential == "" && (text(configuration["username"]) != "" || text(configuration["password"]) != "") {
-				writeAPIError(response, http.StatusNotImplemented, 501, "Plex account discovery is not migrated; configure a server token")
-				return
-			}
-		}
-		client, clientErr := mediaserver.New(id, text(configuration["host"]), credential, service.client.Transport)
-		if clientErr == nil {
-			clientErr = client.Check(ctx)
-		}
+		clientErr := testMediaConnection(ctx, id, configuration, service.client.Transport, false)
 		ok := clientErr == nil
 		message := "连接正常"
 		if !ok {
@@ -386,7 +374,8 @@ func normalizeMediaServers(config, statistics map[string]any) []serviceComponent
 		if isActive {
 			summary = mediaSummary
 		}
-		items = append(items, serviceComponent{ID: item.id, Kind: "media", Name: item.name, Type: item.id, Host: host, Summary: summary, Configured: host != "", Enabled: isActive, Active: isActive, CanTest: host != ""})
+		configured := host != "" || item.id == "plex" && plexAccountConfigured(conf)
+		items = append(items, serviceComponent{ID: item.id, Kind: "media", Name: item.name, Type: item.id, Host: host, Summary: summary, Configured: configured, Enabled: isActive, Active: isActive, CanTest: configured})
 	}
 	return items
 }

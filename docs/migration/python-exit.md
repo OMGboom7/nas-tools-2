@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 旧配置连通性接口 `POST /api/v1/config/test`、网页命令 `test_connection` 和原网页调用方已切到 Go。支持 Emby、Jellyfin、Plex、五类下载器和内建索引器。原入口按文本运行 Python 表达式和动态导入的逻辑已删除。已登录客户端可提交内置名称；网页命令也支持名称数组，未登记的名称返回失败。下载器按已保存的同类型记录选取，存在多条时使用对应的默认记录；缺少该类型的记录时沿用旧配置。Emby 和 Jellyfin 的原客户端现在也通过 Go 获取完整媒体计数文档。Plex 直接连接优先，账户模式按服务器名称选择资源并通过 HTTPS 验证服务器身份。React 服务页可保存和测试仅有账户的 Plex 配置。
+
+混合与纯 Go 接口回归覆盖身份验证、空媒体库、数组短路、未知名称、令牌优先、模拟 Plex 账户和下载器选择。两个发行程序分别通过原网页函数、原媒体客户端以及本机模拟 qBittorrent 与 Transmission 的握手验证。隔离 Chrome 在独立运行的 Go 服务上验证 Emby 测试、无地址 Plex 配置保存与刷新。相关 Go 竞态及静态检查、367 项前端测试及生产构建通过。旧接口覆盖为 157/165，余 5 类共 8 个，仓库仍有 227 个 Python 源文件。真实 NAS 与外部账户、存量升级和候选镜像仍待验收。[配置连通性](../../backend/internal/httpserver/config_connection.go) · [接口回归](../../backend/internal/httpserver/config_connection_test.go)
+
 2026-12-03 推荐列表已迁入 Go。旧接口 `POST /api/v1/recommend/list`、旧网页命令 `get_recommend` 和 React 榜单页共用查询。支持 TMDB 热门、在映、趋势、发现筛选、相似作品、更多推荐及人物作品，以及九个豆瓣榜单、豆瓣标签筛选、Bangumi 每日放送、影视搜索和近期下载。Go 保留各来源的编号、评分格式、分页及订阅和入库标记。React 可从「探索 → 推荐榜单」或原榜单、筛选和近期下载书签进入。已删除 Python 趋势客户端及原推荐列表的拼装、豆瓣榜单和 Bangumi 日历逻辑。
 
 混合与纯 Go 服务在模拟来源上验证旧表单和网页命令、拒绝未登录请求、筛选及订阅标记。两份发行程序经原网页调用方验证临时下载历史、次页和无 TMDB 凭据的空结果。隔离 Chrome 从豆瓣电影书签进入，以虚构榜单验证媒体链接、已订阅标记、第二页、返回、刷新和更改筛选。相关 Go 竞态、静态检查、367 项前端测试及生产构建通过。旧接口覆盖为 156/165，余 6 类共 9 个，仓库仍有 227 个 Python 源文件。真实外部来源、NAS、存量升级和候选镜像仍待验收。[Go 推荐列表](../../backend/internal/httpserver/recommendation_list.go) · [接口回归](../../backend/internal/httpserver/recommendation_list_test.go)

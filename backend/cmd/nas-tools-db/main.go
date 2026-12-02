@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/0xforee/nas-tools/backend/internal/mediaserver"
 	"log/slog"
 	"os"
 
@@ -386,6 +387,20 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "parse-search-keyword" {
 		if err := mediameta.SearchKeywordCommand(os.Stdin, os.Stdout); err != nil {
 			slog.Error("invalid media search keyword")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "media-counts" {
+		if err := mediaserver.MediaCountsCommand(context.Background(), os.Stdin, os.Stdout); err != nil {
+			slog.Error("media counts unavailable")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "config-test" {
+		if err := httpserver.ConfigurationTestCommand(context.Background(), config.ApplicationPath(), os.Stdin, os.Stdout); err != nil {
+			slog.Error("configuration test unavailable")
 			os.Exit(1)
 		}
 		return

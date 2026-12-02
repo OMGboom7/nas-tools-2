@@ -1,6 +1,5 @@
 import base64
 import datetime
-import importlib
 import inspect
 import json
 import os.path
@@ -1574,41 +1573,11 @@ class WebAction:
 
     @staticmethod
     def __test_connection(data):
-        """
-        测试连通性
-        """
-        # 支持两种传入方式：命令数组或单个命令，单个命令时xx|xx模式解析为模块和类，进行动态引入
-        command = data.get("command")
-        ret = None
-        if command:
-            try:
-                module_obj = None
-                if isinstance(command, list):
-                    for cmd_str in command:
-                        ret = eval(cmd_str)
-                        if not ret:
-                            break
-                else:
-                    if command.find("|") != -1:
-                        module = command.split("|")[0]
-                        class_name = command.split("|")[1]
-                        module_obj = getattr(
-                            importlib.import_module(module), class_name)()
-                        if hasattr(module_obj, "init_config"):
-                            module_obj.init_config()
-                        ret = module_obj.get_status()
-                    else:
-                        ret = eval(command)
-                # 重载配置
-                Config().init_config()
-                if module_obj:
-                    if hasattr(module_obj, "init_config"):
-                        module_obj.init_config()
-            except Exception as e:
-                ret = None
-                ExceptionUtils.exception_traceback(e)
-            return {"code": 0 if ret else 1}
-        return {"code": 0}
+        try:
+            ok = json.loads(run_go_helper("config-test", payload=json.dumps(data or {}).encode(), timeout=35))
+            return {"code": 0 if ok else 1}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return {"code": 1}
 
     @staticmethod
     def __user_manager(data):

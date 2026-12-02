@@ -1,7 +1,7 @@
 from urllib.parse import quote
 
 import log
-from app.mediaserver.client._base import _IMediaClient
+from app.mediaserver.client._base import _IMediaClient, media_counts
 from app.utils import RequestUtils, ExceptionUtils, IpUtils
 from app.utils.types import MediaServerType, MediaType
 from config import Config
@@ -148,24 +148,7 @@ class Jellyfin(_IMediaClient):
         return None
 
     def get_medias_count(self):
-        """
-        获得电影、电视剧、动漫媒体数量
-        :return: MovieCount SeriesCount SongCount
-        """
-        if not self._host or not self._apikey:
-            return None
-        req_url = "%sItems/Counts?api_key=%s" % (self._host, self._apikey)
-        try:
-            res = RequestUtils().get_res(req_url)
-            if res:
-                return res.json()
-            else:
-                log.error(f"【{self.client_name}】Items/Counts 未获取到返回数据")
-                return {}
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            log.error(f"【{self.client_name}】连接Items/Counts出错：" + str(e))
-            return {}
+        return media_counts(self.client_id, self._host, self._apikey)
 
     def __get_jellyfin_series_id_by_name(self, name, year):
         """

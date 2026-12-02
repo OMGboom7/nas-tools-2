@@ -470,7 +470,7 @@ func buildDownloaderConfig(input downloaderConfigRequest, current map[string]any
 }
 
 func buildMediaConfig(id string, input mediaConfigRequest, current map[string]any) (map[string]any, string) {
-	if !validHTTPURL(input.Host) {
+	if (id != "plex" || input.Host != "") && !validHTTPURL(input.Host) {
 		return nil, "valid media server address is required"
 	}
 	if input.PlayHost != "" && !validHTTPURL(input.PlayHost) {
@@ -490,8 +490,8 @@ func buildMediaConfig(id string, input mediaConfigRequest, current map[string]an
 		token := mergeSecret(text(current["token"]), input.Token, input.ClearToken)
 		username := mergeSecret(text(current["username"]), input.Username, input.ClearUsername)
 		password := mergeSecret(text(current["password"]), input.Password, input.ClearPassword)
-		if token == "" && (input.ServerName == "" || username == "" || password == "") {
-			return nil, "Plex token or complete account credentials are required"
+		if (host == "" || token == "") && (input.ServerName == "" || username == "" || password == "") {
+			return nil, "Plex requires a server address and token, or complete account credentials"
 		}
 		items["plex.token"], items["plex.servername"] = token, input.ServerName
 		items["plex.username"], items["plex.password"] = username, password

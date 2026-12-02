@@ -830,6 +830,10 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		configStore: nativeConfig, systemConfig: nativeSystemConfig, downloaders: nativeDownloaders,
 		sites: nativeSites, catalogPath: cfg.SiteCatalogPath,
 	}
+	probe := configurationProbe{store: nativeConfig, databasePath: nativeUserDatabasePath, transport: transport}
+	if nativeAuth != nil {
+		mux.HandleFunc("POST /api/v1/config/test", probe.handler(nativeAuth))
+	}
 	mux.HandleFunc("GET /api/v1/services", services.serveList)
 	mux.HandleFunc("POST /api/v1/services/{kind}/{id}/test", services.test)
 	mux.HandleFunc("GET /api/v1/services/downloader/{id}", services.serveDownloaderConfig)
@@ -1062,6 +1066,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		commandHandlers["mediasync_state"] = mediaSync.compatSyncStatus
 	}
 	if nativeAuth != nil {
+		commandHandlers["test_connection"] = probe.handler(nativeAuth)
 		clearTransferRecords := func(history bool) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) {
 				if !(configurationAPI{authentication: nativeAuth}).requireAdministrator(w, r) {

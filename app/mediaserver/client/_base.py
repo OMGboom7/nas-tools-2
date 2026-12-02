@@ -1,7 +1,20 @@
 from abc import ABCMeta, abstractmethod
 from urllib.parse import quote
 
-from config import Config
+import json
+import subprocess
+
+from config import Config, run_go_helper
+
+
+def media_counts(kind, host, api_key):
+    if not host or not api_key:
+        return None if kind == "jellyfin" else {}
+    try:
+        payload = json.dumps({"kind": kind, "host": host, "key": api_key}).encode()
+        return json.loads(run_go_helper("media-counts", payload=payload, timeout=20))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
 
 
 class _IMediaClient(metaclass=ABCMeta):

@@ -120,16 +120,32 @@ func (client *Client) Check(ctx context.Context) error {
 	return nil
 }
 
+func (client *Client) embyBase() url.URL {
+	base := *client.endpoint
+	base.Path = strings.TrimSuffix(base.Path, "/System/Info")
+	return base
+}
+
+// MediaCounts returns the provider's complete counts document. Legacy clients
+// also read fields outside the dashboard summary, such as artist counts.
+func (client *Client) MediaCounts(ctx context.Context) (map[string]json.RawMessage, error) {
+	if client.kind == "plex" {
+		return nil, ErrConfiguration
+	}
+	u := client.embyBase()
+	u.Path += "/Items/Counts"
+	var counts map[string]json.RawMessage
+	if err := client.readJSON(ctx, u.String(), &counts); err != nil {
+		return nil, err
+	}
+	return counts, nil
+}
+
 func (client *Client) Counts(ctx context.Context) (Counts, error) {
 	if client.kind == "plex" {
 		return client.plexCounts(ctx)
 	}
-	base := *client.endpoint
-	if client.kind == "emby" {
-		base.Path = strings.TrimSuffix(base.Path, "/emby/System/Info") + "/emby"
-	} else {
-		base.Path = strings.TrimSuffix(base.Path, "/System/Info")
-	}
+	base := client.embyBase()
 	countsURL := base
 	countsURL.Path += "/Items/Counts"
 	var media struct {
@@ -333,4 +349,24 @@ func (client *Client) readJSON(ctx context.Context, endpoint string, result any)
 		return ErrResponse
 	}
 	return nil
+}
+
+// MediaCountsCommand serves classic clients constructed with their own settings.
+func MediaCountsCommand(ctx context.Context, in io.Reader, out io.Writer) error {
+	input := &io.LimitedReader{R: in, N: 64 << 10}
+	d := json.NewDecoder(input)
+	d.DisallowUnknownFields()
+	var q struct{ Kind, Host, Key string }
+	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || input.N == 0 {
+		return ErrConfiguration
+	}
+	client, err := New(q.Kind, q.Host, q.Key, nil)
+	if err != nil {
+		return err
+	}
+	counts, err := client.MediaCounts(ctx)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(out).Encode(counts)
 }
