@@ -1080,6 +1080,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
 	if cfg.DisableLegacy && nativeAuth != nil {
 		registerSystemMaintenance(mux, commandHandlers, nativeAuth, maintenance)
+		services := manualServiceAPI{auth: nativeAuth, search: subscriptionRunner, jobs: mediaSync.manualJobs, configPath: cfg.ApplicationConfigPath}
+		mux.HandleFunc("POST /api/v1/service/run", services.serve)
+		commandHandlers["sch"] = services.serve
 	}
 	if nativeWords != nil {
 		commandHandlers["media_info"] = titleCatalog.serveClassicInfo

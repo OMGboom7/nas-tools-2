@@ -10,6 +10,7 @@ import (
 )
 
 type subscriptionSearchRunner struct {
+	batchMu sync.Mutex
 	planner subscriptionSearchPlanner
 	mu      sync.Mutex
 	running map[string]bool

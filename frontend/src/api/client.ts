@@ -1935,6 +1935,16 @@ export function changeRecognitionCache(token: string, op: "rename" | "delete", r
   return recognitionCacheRequest(token, op, { key: row.key, expected: { id: String(row.entry.id), title: row.entry.title ?? "" }, title });
 }
 
+export type ManualService = "sync" | "rssdownload" | "subscribe_search_all";
+
+export async function runManualService(token: string, item: ManualService): Promise<void> {
+  const response = await fetch("/api/v1/service/run", {
+    method: "POST", headers: { Authorization: token }, body: new URLSearchParams({ item }),
+  });
+  const result = await readResponse(response);
+  if (!result.success || result.code !== 0) throw new ApiError(result.message || "服务启动失败", result.code);
+}
+
 export async function requestSystemMaintenance(token: string, action: "restart" | "update"): Promise<void> {
   const response = await fetch(`/api/v1/system/${action}`, { method: "POST", headers: { Authorization: token } });
   const result = await readResponse(response);

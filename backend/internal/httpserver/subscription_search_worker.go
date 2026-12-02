@@ -275,25 +275,36 @@ func (api *subscriptionSearchRunner) selectScheduledSubscriptions(ctx context.Co
 }
 
 func (api *subscriptionSearchRunner) executeSearchBatch(ctx context.Context, states []string, interval time.Duration) {
-	readCtx, stop := context.WithTimeout(ctx, 5*time.Second)
-	jobs, err := api.scheduledSubscriptions(readCtx, states)
-	stop()
+	if !api.batchMu.TryLock() {
+		return
+	}
+	defer api.batchMu.Unlock()
+	groups, err := api.searchBatchGroups(ctx, states)
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Warn("native subscription search queue could not be read")
 		}
 		return
 	}
+	api.runSearchGroups(ctx, groups, &interval)
+}
+
+func (api *subscriptionSearchRunner) searchBatchGroups(ctx context.Context, states []string) ([][]scheduledSubscription, error) {
+	readCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	jobs, err := api.scheduledSubscriptions(readCtx, states)
+	if err != nil {
+		return nil, err
+	}
+	return api.groupSeasonJobs(readCtx, jobs)
+}
+
+// A manual request selects R jobs independently of the timer configuration.
+// Both paths recheck each selected subscription before submitting anything.
+func (api *subscriptionSearchRunner) runSearchGroups(ctx context.Context, groups [][]scheduledSubscription, interval *time.Duration) {
 	var executions sync.WaitGroup
 	defer executions.Wait()
 	capacity := make(chan struct{}, 4)
-	groups, err := api.groupSeasonJobs(ctx, jobs)
-	if err != nil {
-		if ctx.Err() == nil {
-			slog.Warn("native subscription season groups could not be read")
-		}
-		return
-	}
 	for _, group := range groups {
 		select {
 		case <-ctx.Done():
@@ -313,7 +324,12 @@ func (api *subscriptionSearchRunner) executeSearchBatch(ctx context.Context, sta
 				if completed[strconv.FormatInt(job.id, 10)] {
 					continue
 				}
-				result := api.executeScheduledSearch(ctx, job, interval)
+				var result subscriptionSearchRunResult
+				if interval != nil {
+					result = api.executeScheduledSearch(ctx, job, *interval)
+				} else {
+					result = api.executeBatchMember(ctx, job)
+				}
 				for _, member := range result.Seasons {
 					completed[member.SubscriptionID] = member.Completed
 				}
@@ -332,6 +348,10 @@ func (api *subscriptionSearchRunner) executeScheduledSearch(ctx context.Context,
 			return subscriptionSearchRunResult{}
 		}
 	}
+	return api.executeBatchMember(ctx, job)
+}
+
+func (api *subscriptionSearchRunner) executeBatchMember(ctx context.Context, job scheduledSubscription) subscriptionSearchRunResult {
 	result, failure := api.executeForState(ctx, job.kind, job.id, job.state)
 	if failure != nil {
 		if ctx.Err() == nil {

@@ -76,29 +76,42 @@ func (api *subscriptionRSSAPI) serveHTTP(w http.ResponseWriter, r *http.Request)
 }
 
 func (api *subscriptionRSSAPI) execute(ctx context.Context) (subscriptionRSSResult, *recognitionFailure) {
-	result := subscriptionRSSResult{}
-	fail := func(status int, message string) (subscriptionRSSResult, *recognitionFailure) {
-		return result, &recognitionFailure{status, message}
+	release, failure := api.acquireScan(ctx)
+	if failure != nil {
+		return subscriptionRSSResult{}, failure
 	}
+	defer release()
+	return api.scan(ctx)
+}
+
+func (api *subscriptionRSSAPI) acquireScan(ctx context.Context) (func(), *recognitionFailure) {
 	if !api.runner.planner.runner.pureGo {
-		return fail(501, "native subscription RSS requires disabled legacy backend")
+		return nil, &recognitionFailure{501, "native subscription RSS requires disabled legacy backend"}
 	}
 	api.mu.Lock()
 	if api.running {
 		api.mu.Unlock()
-		return fail(409, "subscription RSS scan is already running")
+		return nil, &recognitionFailure{409, "subscription RSS scan is already running"}
 	}
 	api.running = true
 	api.mu.Unlock()
-	defer func() { api.mu.Lock(); api.running = false; api.mu.Unlock() }()
+	release := func() { api.mu.Lock(); api.running = false; api.mu.Unlock() }
 	unlock, err := holdRSSScan(ctx, api.runner.planner.runner.recognition.service.databasePath)
 	if err != nil {
+		release()
 		if errors.Is(err, organization.ErrBusy) {
-			return fail(409, "subscription RSS scan is already running")
+			return nil, &recognitionFailure{409, "subscription RSS scan is already running"}
 		}
-		return fail(503, "subscription RSS scan lock is unavailable")
+		return nil, &recognitionFailure{503, "subscription RSS scan lock is unavailable"}
 	}
-	defer unlock()
+	return func() { unlock(); release() }, nil
+}
+
+func (api *subscriptionRSSAPI) scan(ctx context.Context) (subscriptionRSSResult, *recognitionFailure) {
+	result := subscriptionRSSResult{}
+	fail := func(status int, message string) (subscriptionRSSResult, *recognitionFailure) {
+		return result, &recognitionFailure{status, message}
+	}
 	service := api.runner.planner.runner.recognition.service
 	db, err := service.openNativeSubscriptionWriteDatabase()
 	if err != nil {

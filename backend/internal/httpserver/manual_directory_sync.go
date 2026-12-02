@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -34,20 +35,7 @@ func (service siteService) manualDirectorySync(path string, jobs *manualSyncJobs
 			}
 			ids = []int64{id}
 		}
-		jobs.mu.RLock()
-		if jobs.parent.Err() != nil {
-			jobs.mu.RUnlock()
-			writeAPIError(w, 503, 503, "同步服务正在关闭")
-			return
-		}
-		err := organization.StartDirectSyncRun(r.Context(), jobs.parent, path, ids, func(err error) {
-			defer jobs.mu.RUnlock()
-			if err != nil {
-				slog.Error("manual directory synchronization did not finish", "error", err)
-			}
-		})
-		if err != nil {
-			jobs.mu.RUnlock()
+		if err := jobs.startDirectory(r.Context(), path, ids); err != nil {
 			if errors.Is(err, organization.ErrSyncNeedsRecognition) {
 				if legacy == nil {
 					writeAPIError(w, 501, 501, "所选目录需要识别和重命名，当前独立服务尚未接管这类手动同步")
@@ -67,4 +55,22 @@ func (service siteService) manualDirectorySync(path string, jobs *manualSyncJobs
 		}
 		writeJSON(w, 200, map[string]any{"code": 0, "success": true, "message": message, "data": data})
 	}
+}
+
+func (jobs *manualSyncJobs) startDirectory(ctx context.Context, path string, ids []int64) error {
+	jobs.mu.RLock()
+	if jobs.parent.Err() != nil {
+		jobs.mu.RUnlock()
+		return jobs.parent.Err()
+	}
+	err := organization.StartDirectSyncRun(ctx, jobs.parent, path, ids, func(err error) {
+		defer jobs.mu.RUnlock()
+		if err != nil {
+			slog.Error("manual directory synchronization did not finish", "error", err)
+		}
+	})
+	if err != nil {
+		jobs.mu.RUnlock()
+	}
+	return err
 }
