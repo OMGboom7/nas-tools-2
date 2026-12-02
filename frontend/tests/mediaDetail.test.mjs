@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 async function load(path) { const { outputText } = ts.transpileModule(readFileSync(new URL(path, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }); return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`); }
-const { searchMediaTitles, getPeople, getPersonCredits, getMediaDetail, getMediaSeason, getRelatedMedia, getMediaPlayback, subscribeMediaDetail } = await load("../src/api/client.ts");
+const { getSubscriptionMediaInfo, searchMediaTitles, getPeople, getPersonCredits, getMediaDetail, getMediaSeason, getRelatedMedia, getMediaPlayback, subscribeMediaDetail } = await load("../src/api/client.ts");
 const { mediaDetailPath, parseMediaDetailPath, isMediaSeasonSubscribed } = await load("../src/utils/mediaDetail.ts");
 const cache = { displayOnly: true, state: "unavailable", generation: "", libraries: [] };
 const detail = { id: "200", kind: "tv", sourceId: "200", title: "Series", year: "2025", seasons: [{ number: 0 }, { number: 1 }, { number: 2 }], cast: [], crew: [], genres: [], facts: [], warnings: [], subscriptions: [{ id: "1", season: "S01" }], subscribed: true, subscriptionsKnown: true, cache };
@@ -86,4 +86,15 @@ test("catalog search preserves the source, page and mixed library identifiers", 
   });
   const [hit] = await searchMediaTitles("token", "星海 & 第一季", "douban", 2);
   assert.equal(mediaDetailPath(hit.type, hit.id), "/media/tv/DB%3A37");
+});
+
+test("a subscription media summary sends its original selector and handles a missing subscription", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "/api/v1/media/info");
+    assert.equal(options.headers.Authorization, "token");
+    assert.equal(options.body.get("rssid"), "42");
+    assert.equal(options.body.get("id"), "DB:123");
+    return new Response(JSON.stringify({ code: 1, success: false, message: "无法查询到订阅信息", data: {} }));
+  });
+  await assert.rejects(getSubscriptionMediaInfo("token", { type: "TV", id: "42", tmdbId: "DB:123" }), /无法查询到订阅信息/);
 });

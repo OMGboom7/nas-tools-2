@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 媒体资料查询已迁入 Go。旧接口 `POST /api/v1/media/info`、网页命令 `media_info` 和 React 订阅卡片共用查询逻辑。订阅已保存简介及海报时可离线显示，否则按媒体编号或片名补查。回归覆盖豆瓣与 Bangumi 编号、识别缓存、同名不同编号、分季资料和上游失败。隔离 Chrome 验证了登录、展开资料、刷新和重新读取，纯 Go 服务重启后仍能读取原订阅。相关 Go 竞态测试、Go 静态检查、366 项前端测试、前端生产构建和 Linux amd64 静态构建通过。[媒体资料查询](../../backend/internal/httpserver/media_info_legacy.go)
+
+按请求方法和路径统计，Go 已注册 165 个旧 REST 接口中的 155 个。剩余 10 个分布在 7 类：资源搜索、下载、目录同步、任务服务、配置测试、推荐和系统管理。仓库仍有 229 个 Python 文件。内置插件有 30 个，真实 NAS、外部服务、存量数据升级及无 Python 容器仍需验收。
+
 2026-12-02 影视词条搜索的旧 REST 入口 `POST /api/v1/media/search`、网页命令 `search_media_infos`、旧推荐页搜索结果和聊天选片共用 Go 查询。旧 REST 按原配置选择 TMDB 或豆瓣，网页命令和 React 可指定来源。React「探索 → 搜索影视」支持原搜索书签、分页、订阅或入库标记和媒体详情链接。Go 保留豆瓣编号、来源排序、动漫分类、季集、评分和图片回退。旧网页直接读取结果字典，旧聊天接收器从 Go 返回的候选数据恢复媒体对象。[词条查询](../../backend/internal/httpserver/media_title_search.go) · [旧接口和聊天回归](../../backend/internal/httpserver/media_title_search_test.go)
 
 隔离 Chrome 通过纯 Go 服务和本机模拟豆瓣目录验证了从搜索入口选来源、按季集查找、详情链接、订阅标记、下一页、浏览器后退与刷新。混合及纯 Go 模式均验证了未登录拦截和旧响应格式。两个发行程序通过旧 Python 调用方验证了无凭据时的空结果；双来源聊天菜单保存后通过新的命令调用读回原条目。相关 Go 竞态测试、Go 静态检查、365 项前端测试、前端生产构建和 Linux amd64 静态构建通过。165 个旧 REST 入口已注册 154 个，剩余 11 个，分布于 8 个领域。仍有 229 个 Python 文件。真实上游、NAS 和候选镜像仍待验收。

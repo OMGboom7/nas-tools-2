@@ -28,10 +28,7 @@ func openTMDBPeople(store *config.Store, transport http.RoundTripper) (tmdbPeopl
 		return tmdbPeople{}, err
 	}
 	app := objectValue(settings["app"])
-	c := tmdbPeople{settings: settings, transport: transport, imageBase: strings.TrimRight(text(app["tmdb_image_url"]), "/")}
-	if c.imageBase == "" {
-		c.imageBase = "https://image.tmdb.org"
-	}
+	c := tmdbPeople{settings: settings, transport: transport, imageBase: classicImageBase(settings)}
 	proxies := objectValue(app["proxies"])
 	if text(proxies["https"]) != "" {
 		c.transport, err = siteProxyTransport(transport, proxies, "https")

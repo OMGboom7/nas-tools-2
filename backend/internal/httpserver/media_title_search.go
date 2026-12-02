@@ -148,10 +148,7 @@ func (api mediaTitleCatalog) search(ctx context.Context, q catalogQuery, chat bo
 		if err != nil {
 			return nil, err
 		}
-		title := text(lookup["cn_name"])
-		if (title == "" || strings.ContainsFunc(title, func(r rune) bool { return r != ' ' && (r < '一' || r > '鿿') })) && text(lookup["en_name"]) != "" {
-			title = text(lookup["en_name"])
-		}
+		title := classicLookupName(lookup)
 		if title == "" {
 			return rows, nil
 		}
@@ -211,6 +208,14 @@ func catalogScalar(raw json.RawMessage) any {
 		return nil
 	}
 	return value
+}
+
+func classicLookupName(fields map[string]any) string {
+	title := text(fields["cn_name"])
+	if (title == "" || strings.ContainsFunc(title, func(r rune) bool { return r != ' ' && (r < '一' || r > '鿿') })) && text(fields["en_name"]) != "" {
+		title = text(fields["en_name"])
+	}
+	return title
 }
 
 func catalogTMDBCandidate(v tmdbTitleChoice, base map[string]any, ep, query mediameta.EpisodeInfo, imageBase string, categories yaml.Node) (catalogCandidate, error) {
@@ -332,6 +337,16 @@ func mediaCatalogCommand(ctx context.Context, path string, chat bool, in io.Read
 	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || input.N == 0 {
 		return errors.New("invalid catalog query")
 	}
+	return withMediaCatalog(path, func(api mediaTitleCatalog) error {
+		rows, err := api.search(ctx, q, chat)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(rows)
+	})
+}
+
+func withMediaCatalog(path string, run func(mediaTitleCatalog) error) error {
 	release, err := backuprestore.HoldStartup(path)
 	if err != nil {
 		return err
@@ -349,12 +364,8 @@ func mediaCatalogCommand(ctx context.Context, path string, chat bool, in io.Read
 	}
 	defer settings.Close()
 	store := config.NewStore(path)
-	api := mediaTitleCatalog{mediaDetailAPI: mediaDetailAPI{service: subscriptionService{words: words, systemConfig: settings, configStore: store, client: &http.Client{}}}, categories: mediaCategoryAPI{config: store, configPath: path, defaultPath: os.Getenv("NASTOOL_DEFAULT_CATEGORY")}}
-	rows, err := api.search(ctx, q, chat)
-	if err != nil {
-		return err
-	}
-	return json.NewEncoder(out).Encode(rows)
+	api := mediaTitleCatalog{mediaDetailAPI: mediaDetailAPI{service: subscriptionService{databasePath: db, words: words, systemConfig: settings, configStore: store, client: &http.Client{}}}, categories: mediaCategoryAPI{config: store, configPath: path, defaultPath: os.Getenv("NASTOOL_DEFAULT_CATEGORY")}}
+	return run(api)
 }
 
 func (api mediaTitleCatalog) serve(w http.ResponseWriter, r *http.Request) {

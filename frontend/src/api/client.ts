@@ -1994,3 +1994,23 @@ export async function searchMediaTitles(token: string, keyword: string, source: 
   if (!result.success || !Array.isArray(result.data?.result)) throw new ApiError(result.message || "影视词条查询失败", result.code);
   return result.data.result;
 }
+
+export type SubscriptionMediaInfo = {
+  title: string | null;
+  year: string | number | null;
+  overview: string | null;
+  vote_average: string | number | null;
+  release_date: string | null;
+  poster_path: string | null;
+  link_url: string;
+  seasons: { text: string; num: number }[];
+};
+export async function getSubscriptionMediaInfo(token: string, item: Pick<SubscriptionItem, "id" | "type" | "tmdbId">, signal?: AbortSignal): Promise<SubscriptionMediaInfo> {
+  const body = new URLSearchParams({ type: item.type, rssid: item.id });
+  if (item.tmdbId) body.set("id", item.tmdbId);
+  const result = await readResponse<SubscriptionMediaInfo>(await fetch("/api/v1/media/info", {
+    method: "POST", headers: { Authorization: token }, body, signal,
+  }));
+  if (!result.success || !result.data || !Array.isArray(result.data.seasons)) throw new ApiError(result.message || "媒体资料暂不可用", result.code);
+  return result.data;
+}

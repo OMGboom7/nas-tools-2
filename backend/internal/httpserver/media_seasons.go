@@ -68,6 +68,10 @@ func (service subscriptionService) fetchNativeTVSeasons(ctx context.Context, id 
 	if err != nil {
 		return nil, err
 	}
+	return classicTVSeasons(detail), nil
+}
+
+func classicTVSeasons(detail tmdbMediaDetails) []tvSeasonOption {
 	seasons := make([]tvSeasonOption, 0, len(detail.Seasons))
 	for offset := len(detail.Seasons) - 1; offset >= 0; offset-- {
 		number := detail.Seasons[offset].Number
@@ -76,5 +80,5 @@ func (service subscriptionService) fetchNativeTVSeasons(ctx context.Context, id 
 		}
 		seasons = append(seasons, tvSeasonOption{Text: "第" + mediameta.ChineseSeasonNumber(number) + "季", Num: number})
 	}
-	return seasons, nil
+	return seasons
 }

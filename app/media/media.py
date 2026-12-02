@@ -1129,20 +1129,6 @@ class Media:
             print(str(err))
         return None
 
-    @staticmethod
-    def get_detail_url(mtype, tmdbid):
-        """
-        获取TMDB/豆瓣详情页地址
-        """
-        if not tmdbid:
-            return ""
-        if str(tmdbid).startswith("DB:"):
-            return "https://movie.douban.com/subject/%s" % str(tmdbid).replace("DB:", "")
-        elif mtype == MediaType.MOVIE:
-            return "https://www.themoviedb.org/movie/%s" % tmdbid
-        else:
-            return "https://www.themoviedb.org/tv/%s" % tmdbid
-
     def get_episode_images(self, tv_id, season_id, episode_id, orginal=False):
         """
         获取剧集中某一集封面
