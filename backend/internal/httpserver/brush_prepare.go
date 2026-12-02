@@ -210,22 +210,29 @@ func (s *brushFeedScan) submitWithMedia(ctx context.Context, path string, c brus
 	if reply.Media == nil {
 		return false, nil
 	}
+	return s.submitIdentified(ctx, path, c, *reply.Media, func(message string) error {
+		return enc.Encode(map[string]any{"op": "failed", "index": index, "message": message})
+	})
+}
+
+func (s *brushFeedScan) submitIdentified(ctx context.Context, path string, c brushScanCandidate, media brushMediaInput, failed func(string) error) (bool, error) {
 	attempt, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	result, err := s.prepareAndSubmit(attempt, path, c, *reply.Media)
+	result, err := s.prepareAndSubmit(attempt, path, c, media)
 	if err != nil {
-		message := "读取种子或提交下载失败，请核对站点和下载器"
-		var status builtinindexer.MTeamHTTPStatus
-		if errors.As(err, &status) {
-			message = "下载种子出错，状态码：" + strconv.Itoa(int(status))
-		}
-		if err = enc.Encode(map[string]any{"op": "failed", "index": index, "message": message}); err != nil {
-			return false, err
-		}
-		return false, nil
+		return false, failed(brushDownloadFailure(err))
 	}
 	if result.Pending {
 		return false, errors.New("brush download awaiting confirmation")
 	}
 	return result.Task != "", nil
+}
+
+func brushDownloadFailure(err error) string {
+	message := "读取种子或提交下载失败，请核对站点和下载器"
+	var status builtinindexer.MTeamHTTPStatus
+	if errors.As(err, &status) {
+		message = "下载种子出错，状态码：" + strconv.Itoa(int(status))
+	}
+	return message
 }

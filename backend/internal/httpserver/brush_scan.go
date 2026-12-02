@@ -236,6 +236,13 @@ func (s *brushFeedScan) run(ctx context.Context, taskID int64, generation string
 	return count, nil
 }
 
+type brushRSSScanRequest struct {
+	TaskID     int64
+	Generation string
+	Prepare    bool
+	Schedule   *string
+}
+
 func BrushScanCommand(ctx context.Context, path, catalogPath string, in io.Reader, out io.Writer) error {
 	lines := bufio.NewScanner(in)
 	lines.Buffer(make([]byte, 4096), 2<<20)
@@ -245,70 +252,16 @@ func BrushScanCommand(ctx context.Context, path, catalogPath string, in io.Reade
 		}
 		return decodeFuzzyDocument(lines.Text(), dst, 2<<20)
 	}
-	var start struct {
-		TaskID     int64
-		Generation string
-		Prepare    bool
-		Schedule   *string
-	}
+	var start brushRSSScanRequest
 	if err := read(&start); err != nil {
 		return err
 	}
 	if _, err := hex.DecodeString(start.Generation); err != nil || len(start.Generation) != 32 || start.TaskID <= 0 {
 		return errBrushDetail
 	}
-	release, err := backuprestore.HoldStartup(path)
-	if err != nil {
-		return err
-	}
-	defer release()
-	dbPath := (config.Application{Path: path}).UserDatabasePath()
-	if organization.CopySupported {
-		locks, err := organization.OpenJobLocks(dbPath)
-		if err != nil {
-			return err
-		}
-		guard, err := locks.AcquireJob(ctx, "brush-rss:"+strconv.FormatInt(start.TaskID, 10))
-		if err != nil {
-			return err
-		}
-		defer guard.Close()
-	}
-	db, err := (subscriptionService{databasePath: dbPath}).openNativeSubscriptionWriteDatabase()
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	if start.Schedule != nil {
-		var current bool
-		err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SITE_BRUSH_TASK WHERE ID=? AND STATE='Y' AND INTEVAL=?)", start.TaskID, *start.Schedule).Scan(&current)
-		if err != nil {
-			return err
-		}
-		if !current {
-			return json.NewEncoder(out).Encode(map[string]any{"op": "done", "count": 0})
-		}
-	}
-	if _, err = db.ExecContext(ctx, brushReceiptSchema+brushFractionSchema+brushRevisionSchema+brushScanSchema); err != nil {
-		return err
-	}
-	if _, err = reconcileBrushReceipts(ctx, db, dbPath, start.TaskID); err != nil {
-		return err
-	}
-	sites, err := siteconfig.Open(dbPath)
-	if err != nil {
-		return err
-	}
-	defer sites.Close()
-	clients, err := downloaderconfig.Open(dbPath)
-	if err != nil {
-		return err
-	}
-	defer clients.Close()
-	scan := brushFeedScan{db: db, reader: brushSiteReader(path, sites), catalogPath: catalogPath, downloads: downloadService{client: http.DefaultClient, downloaders: clients}}
 	index := 0
 	enc := json.NewEncoder(out)
-	count, err := scan.run(ctx, start.TaskID, start.Generation, func(candidate brushScanCandidate) (bool, error) {
+	count, err := executeBrushScan(ctx, path, catalogPath, start, func(scan *brushFeedScan, candidate brushScanCandidate) (bool, error) {
 		index++
 		if start.Prepare {
 			return scan.submitWithMedia(ctx, path, candidate, index, enc, read)
@@ -335,4 +288,57 @@ func BrushScanCommand(ctx context.Context, path, catalogPath string, in io.Reade
 		return err
 	}
 	return enc.Encode(map[string]any{"op": "done", "count": count})
+}
+
+func executeBrushScan(ctx context.Context, path, catalogPath string, start brushRSSScanRequest, submit func(*brushFeedScan, brushScanCandidate) (bool, error)) (int, error) {
+	release, err := backuprestore.HoldStartup(path)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
+	dbPath := (config.Application{Path: path}).UserDatabasePath()
+	if organization.CopySupported {
+		locks, err := organization.OpenJobLocks(dbPath)
+		if err != nil {
+			return 0, err
+		}
+		guard, err := locks.AcquireJob(ctx, "brush-rss:"+strconv.FormatInt(start.TaskID, 10))
+		if err != nil {
+			return 0, err
+		}
+		defer guard.Close()
+	}
+	db, err := (subscriptionService{databasePath: dbPath}).openNativeSubscriptionWriteDatabase()
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	if start.Schedule != nil {
+		var current bool
+		err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SITE_BRUSH_TASK WHERE ID=? AND STATE='Y' AND INTEVAL=?)", start.TaskID, *start.Schedule).Scan(&current)
+		if err != nil {
+			return 0, err
+		}
+		if !current {
+			return 0, nil
+		}
+	}
+	if _, err = db.ExecContext(ctx, brushReceiptSchema+brushFractionSchema+brushRevisionSchema+brushScanSchema); err != nil {
+		return 0, err
+	}
+	if _, err = reconcileBrushReceipts(ctx, db, dbPath, start.TaskID); err != nil {
+		return 0, err
+	}
+	sites, err := siteconfig.Open(dbPath)
+	if err != nil {
+		return 0, err
+	}
+	defer sites.Close()
+	clients, err := downloaderconfig.Open(dbPath)
+	if err != nil {
+		return 0, err
+	}
+	defer clients.Close()
+	scan := brushFeedScan{db: db, reader: brushSiteReader(path, sites), catalogPath: catalogPath, downloads: downloadService{client: http.DefaultClient, downloaders: clients}}
+	return scan.run(ctx, start.TaskID, start.Generation, func(c brushScanCandidate) (bool, error) { return submit(&scan, c) })
 }

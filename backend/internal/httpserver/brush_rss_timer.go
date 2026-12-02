@@ -129,6 +129,11 @@ func BrushRSSScheduleCommand(path string, lifetime io.Reader, out io.Writer) err
 		wait := startBrushSchedule(ctx, path, true)
 		defer func() { cancel(); wait() }()
 	}
+	encoder := json.NewEncoder(out)
+	return runBrushRSSTimer(ctx, path, func(o brushRSSOccurrence) error { return encoder.Encode(o) })
+}
+
+func runBrushRSSTimer(ctx context.Context, path string, send func(brushRSSOccurrence) error) error {
 	dbPath := (config.Application{Path: path}).UserDatabasePath()
 	db, err := (subscriptionService{databasePath: dbPath}).openNativeSubscriptionWriteDatabase()
 	if err != nil {
@@ -136,7 +141,6 @@ func BrushRSSScheduleCommand(path string, lifetime io.Reader, out io.Writer) err
 	}
 	defer db.Close()
 	timer := brushRSSTimer{db: db, location: time.Local}
-	encoder := json.NewEncoder(out)
 	wake := time.NewTimer(0)
 	defer wake.Stop()
 	ready, warned := false, false
@@ -148,7 +152,7 @@ func BrushRSSScheduleCommand(path string, lifetime io.Reader, out io.Writer) err
 		var outputErr error
 		if ready {
 			err = timer.tick(ctx, time.Now(), func(o brushRSSOccurrence) error {
-				outputErr = encoder.Encode(o)
+				outputErr = send(o)
 				return outputErr
 			})
 		}

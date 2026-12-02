@@ -20,6 +20,7 @@ import (
 )
 
 type rssRunAPI struct {
+	brush           *nativeBrushRunner
 	library         *libraryScraper
 	mediaRefresh    *mediaRefreshAPI
 	eventWebhook    *eventWebhookAPI

@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -153,10 +154,18 @@ func newRuntimeHandler(workerContext context.Context, cfg config.Config, transpo
 		if cfg.ApplicationConfigPath != "" && (cfg.DisableLegacy || cfg.ManagedBrush) {
 			waitBrush = startBrushSchedule(workerContext, cfg.ApplicationConfigPath, !cfg.DisableLegacy)
 		}
+		waitBrushRSS := runner.brush.start(workerContext)
 		waitDisk := startDiskSpace(workerContext, runner.archivePlugin.disk)
 		waitFeed := startMTeamFeed(workerContext, runner.archivePlugin.mteamFeed)
 		waitIndexers := startIndexerPluginWorker(workerContext, runner.indexerPlugins)
-		wait = func() { waitOthers(); waitBrush(); waitDisk(); waitFeed(); waitIndexers() }
+		wait = func() {
+			waitOthers()
+			waitBrushRSS()
+			waitBrush()
+			waitDisk()
+			waitFeed()
+			waitIndexers()
+		}
 	}
 	return handler, wait, nil
 }
@@ -569,6 +578,9 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		download:    rssItemDownloadAPI{tasks: nativeRSSTasks, downloaders: nativeDownloaders, system: nativeSystemConfig, sites: nativeSites, config: nativeConfig, service: downloads},
 		recognition: mediaNameAPI{service: subscriptions, categories: mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}},
 	}
+	if cfg.DisableLegacy && nativeAuth != nil && nativeWords != nil && nativeSystemConfig != nil {
+		rssRunner.brush = &nativeBrushRunner{path: cfg.ApplicationConfigPath, catalog: cfg.SiteCatalogPath, generation: rand.Text(), words: nativeWords, settings: nativeSystemConfig, auth: nativeAuth}
+	}
 	mux.HandleFunc("POST /api/v1/rss/run", rssRunner.serveHTTP)
 	mux.HandleFunc("POST /api/v1/subscriptions/search/plan", (subscriptionSearchPlanner{runner: rssRunner, search: search.native}).serveHTTP)
 	subscriptionRunner := &subscriptionSearchRunner{planner: subscriptionSearchPlanner{runner: rssRunner, search: search.native}}
@@ -964,7 +976,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	}
 	mux.HandleFunc("POST /api/v1/plugin/page", plugins.legacyPage)
 	mux.HandleFunc("/api/v1/plugin/page/action", plugins.legacyPageAction)
-	mux.HandleFunc("/do", plugins.legacyCommandRoutes(pluginReads, nativeSiteLogin.legacyAction(nativeStats.legacyAction(nativeSubtitles.legacyAction(nativeLibrary.serveLegacyScrape)))))
+	mux.HandleFunc("/do", plugins.legacyCommandRoutes(pluginReads, rssRunner.brush, nativeSiteLogin.legacyAction(nativeStats.legacyAction(nativeSubtitles.legacyAction(nativeLibrary.serveLegacyScrape)))))
 	mux.HandleFunc("GET /api/v1/plugins", plugins.serveList)
 	mux.HandleFunc("POST /api/v1/plugins/{id}/install", plugins.install)
 	mux.HandleFunc("GET /api/v1/plugins/{id}/page", plugins.servePage)
