@@ -1368,6 +1368,25 @@ export async function saveSubscription(token: string, input: SubscriptionInput):
   if (!result.success || result.code !== 0) throw new ApiError(result.message || "保存订阅失败", result.code);
 }
 
+export async function getSiteIcons(token: string, signal?: AbortSignal): Promise<Record<string, string | null>> {
+  const response = await fetch("/api/v1/site/favicon", { method: "POST", headers: { Authorization: token }, body: new URLSearchParams({ name: "" }), signal });
+  const result = await readResponse<{ icon: Record<string, string | null> }>(response);
+  const icons = result.data?.icon;
+  if (!result.success || !icons || typeof icons !== "object" || Array.isArray(icons) || Object.values(icons).some(value => value !== null && typeof value !== "string")) {
+    throw new ApiError(result.message || "站点图标读取失败", result.code);
+  }
+  return icons;
+}
+
+export async function getSiteRuleFlags(token: string, origin: string, signal?: AbortSignal): Promise<string[]> {
+  const response = await fetch("/api/v1/site/check", { method: "POST", headers: { Authorization: token }, body: new URLSearchParams({ url: origin }), signal });
+  const result = await readResponse<{ site_free: boolean; site_2xfree: boolean; site_hr: boolean }>(response);
+  if (!result.success || !result.data) throw new ApiError(result.message || "站点识别规则读取失败", result.code);
+  const { site_free, site_2xfree, site_hr } = result.data;
+  if ([site_free, site_2xfree, site_hr].some(flag => typeof flag !== "boolean")) throw new ApiError("站点识别规则格式无效", 502);
+  return [...(site_free ? ["免费"] : []), ...(site_2xfree ? ["双倍上传免费"] : []), ...(site_hr ? ["H&R"] : [])];
+}
+
 export async function getSites(token: string): Promise<SitesData> {
   const response = await fetch("/api/v1/sites", { headers: { Authorization: token } });
   const result = await readResponse<SitesData>(response);

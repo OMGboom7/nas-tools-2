@@ -1018,15 +1018,6 @@ class DbHelper:
             }
         )
 
-    def get_site_favicons(self, site=None):
-        """
-        查询站点数据历史
-        """
-        if site:
-            return self._db.query(SITEFAVICON).filter(SITEFAVICON.SITE == site).all()
-        else:
-            return self._db.query(SITEFAVICON).all()
-
     @DbPersist(_db)
     def update_site_seed_info_site_name(self, new_name, old_name):
         """

@@ -4,6 +4,7 @@ from datetime import datetime
 
 import log
 from app.helper import ChromeHelper, SiteHelper, DbHelper
+from app.sites.site_userinfo import read_site_statistics
 from app.message import Message
 from app.utils import RequestUtils, StringUtils
 from app.utils import RequestUtils, StringUtils, ExceptionUtils, MteamUtils
@@ -19,7 +20,6 @@ class Sites:
     _sites = []
     _siteByIds = {}
     _siteByUrls = {}
-    _site_favicons = {}
     _rss_sites = []
     _brush_sites = []
     _statistic_sites = []
@@ -47,8 +47,6 @@ class Sites:
         self._statistic_sites = []
         # 开启签到功能站点：
         self._signin_sites = []
-        # 站点图标
-        self.init_favicons()
         # 站点数据
         self._sites = self.dbhelper.get_config_site()
         for site in self._sites:
@@ -106,12 +104,6 @@ class Sites:
             site_strict_url = StringUtils.get_url_domain(site.SIGNURL or site.RSSURL)
             if site_strict_url:
                 self._siteByUrls[site_strict_url] = site_info
-
-    def init_favicons(self):
-        """
-        加载图标到内存
-        """
-        self._site_favicons = {site.SITE: site.FAVICON for site in self.dbhelper.get_site_favicons()}
 
     def get_sites(self,
                   siteid=None,
@@ -230,14 +222,10 @@ class Sites:
             )
         ]
 
-    def get_site_favicon(self, site_name=None):
-        """
-        获取站点图标
-        """
-        if site_name:
-            return self._site_favicons.get(site_name)
-        else:
-            return self._site_favicons
+    @staticmethod
+    def get_site_favicon(site_name=None):
+        result = read_site_statistics("get_site_favicon", {"name": site_name or ""})
+        return result.get("icon", None if site_name else {})
 
     def get_site_download_setting(self, site_name=None):
         """

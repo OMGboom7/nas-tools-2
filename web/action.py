@@ -1194,22 +1194,11 @@ class WebAction:
         查询单个站点信息
         """
         tid = data.get("id")
-        site_free = False
-        site_2xfree = False
-        site_hr = False
-        if tid:
-            ret = Sites().get_sites(siteid=tid)
-            if ret.get("signurl"):
-                site_attr = SiteConf().get_grap_conf(ret.get("signurl"))
-                if site_attr.get("FREE"):
-                    site_free = True
-                if site_attr.get("2XFREE"):
-                    site_2xfree = True
-                if site_attr.get("HR"):
-                    site_hr = True
-        else:
-            ret = []
-        return {"code": 0, "site": ret, "site_free": site_free, "site_2xfree": site_2xfree, "site_hr": site_hr}
+        site = Sites().get_sites(siteid=tid) if tid else []
+        flags = {"code": 0, "site_free": False, "site_2xfree": False, "site_hr": False}
+        if site and site.get("signurl"):
+            flags = read_site_statistics("check_site_attr", {"url": site["signurl"]})
+        return {**flags, "site": site}
 
     @staticmethod
     def __get_sites(data):
@@ -2227,15 +2216,7 @@ class WebAction:
         """
         检查站点标识
         """
-        site_attr = SiteConf().get_grap_conf(data.get("url"))
-        site_free = site_2xfree = site_hr = False
-        if site_attr.get("FREE"):
-            site_free = True
-        if site_attr.get("2XFREE"):
-            site_2xfree = True
-        if site_attr.get("HR"):
-            site_hr = True
-        return {"code": 0, "site_free": site_free, "site_2xfree": site_2xfree, "site_hr": site_hr}
+        return read_site_statistics("check_site_attr", data)
 
     @staticmethod
     def refresh_process(data):
@@ -3898,8 +3879,7 @@ class WebAction:
         """
         获取站点图标
         """
-        sitename = data.get("name")
-        return {"code": 0, "icon": Sites().get_site_favicon(site_name=sitename)}
+        return read_site_statistics("get_site_favicon", data)
 
     @staticmethod
     def __set_system_config(data):

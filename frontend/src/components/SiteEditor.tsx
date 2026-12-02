@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ApiError, getSite, getSiteOptions, saveSite, type AuthSession, type SiteDetail, type SiteInput, type SiteOptions, type SiteSummary } from "../api/client";
+import { ApiError, getSite, getSiteOptions, getSiteRuleFlags, saveSite, type AuthSession, type SiteDetail, type SiteInput, type SiteOptions, type SiteSummary } from "../api/client";
 
 type SiteEditorProps = {
   session: AuthSession;
@@ -59,6 +59,28 @@ export function SiteEditor({ session, site, onClose, onSaved, onSessionExpired }
     return () => { active = false; };
   }, [session.token, site?.id]);
 
+  const [ruleNote, setRuleNote] = useState("");
+  let origin = "";
+  try {
+    const parsed = new URL(input.siteUrl);
+    if (["https:", "http:"].includes(parsed.protocol)) origin = parsed.origin;
+  } catch { /* The address may still be incomplete. */ }
+  useEffect(() => {
+    setRuleNote("");
+    if (!origin) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      getSiteRuleFlags(session.token, origin, controller.signal).then((flags) => {
+        if (!controller.signal.aborted) setRuleNote(flags.length ? "可识别：" + flags.join("、") : "站点目录中没有免费或 H&R 识别规则");
+      }).catch((reason) => {
+        if (controller.signal.aborted) return;
+        if (reason instanceof ApiError && reason.code === 401) onSessionExpired();
+        else setRuleNote("暂时无法读取站点识别规则");
+      });
+    }, 300);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [session.token, origin]);
+
   function patch<K extends keyof SiteInput>(key: K, value: SiteInput[K]) {
     setInput((current) => ({ ...current, [key]: value }));
   }
@@ -96,7 +118,7 @@ export function SiteEditor({ session, site, onClose, onSaved, onSessionExpired }
           <div className="editor-grid">
             <label>站点名称<input required maxLength={80} value={input.name} onChange={(event) => patch("name", event.target.value)} /></label>
             <label>优先级<input required type="number" min={1} max={50} value={input.priority} onChange={(event) => patch("priority", Number(event.target.value))} /></label>
-            <label className="editor-wide">站点地址<input required type="url" placeholder="https://tracker.example" value={input.siteUrl} onChange={(event) => patch("siteUrl", event.target.value)} /></label>
+            <label className="editor-wide">站点地址<input required type="url" placeholder="https://tracker.example" value={input.siteUrl} onChange={(event) => patch("siteUrl", event.target.value)} />{ruleNote && <small role="status">{ruleNote}</small>}</label>
           </div>
 
           <fieldset className="option-checks"><legend>站点用途</legend>

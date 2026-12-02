@@ -262,6 +262,14 @@ func StatisticsReadCommand(ctx context.Context, path, catalog, action string, in
 	if dec.Decode(&params) != nil || dec.Decode(new(any)) != io.EOF || input.N == 0 {
 		return json.NewEncoder(out).Encode(statsReadError("查询参数错误"))
 	}
+	if action == "check_site_attr" {
+		fields, err := (statsReadService{catalogPath: catalog}).siteDisplayFields(ctx, action, params)
+		if err != nil {
+			return err
+		}
+		fields["code"] = 0
+		return json.NewEncoder(out).Encode(fields)
+	}
 	dbPath := (config.Application{Path: path}).UserDatabasePath()
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}).String())
 	if err != nil {
@@ -273,6 +281,15 @@ func StatisticsReadCommand(ctx context.Context, path, catalog, action string, in
 		return err
 	}
 	defer tx.Rollback()
+	service := statsReadService{sitestats.NewReader(tx), catalog}
+	if action == "get_site_favicon" {
+		fields, err := service.siteDisplayFields(ctx, action, params)
+		if err != nil {
+			return err
+		}
+		fields["code"] = 0
+		return json.NewEncoder(out).Encode(fields)
+	}
 	all, err := siteconfig.ListIn(ctx, tx)
 	if err != nil {
 		return err
@@ -281,7 +298,6 @@ func StatisticsReadCommand(ctx context.Context, path, catalog, action string, in
 	if err != nil {
 		return err
 	}
-	service := statsReadService{sitestats.NewReader(tx), catalog}
 	// The PT minimum-age check uses raw join dates independently of ranking rules.
 	if action == "min_join_date" {
 		rows, _, err := service.selectedSnapshots(ctx, sites, params.Sites)

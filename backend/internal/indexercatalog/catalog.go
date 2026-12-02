@@ -101,6 +101,9 @@ func (catalog Catalog) RankingRules(name, address string) json.RawMessage {
 // HasTrackerRule reports whether the bundled site definition contains at
 // least one rule for an attribute shown by the old site editor.
 func (catalog Catalog) HasTrackerRule(raw, attribute string) bool {
+	if !strings.ContainsAny(raw, "/?#@") {
+		raw = "https://" + raw
+	}
 	domain := Domain(raw)
 	if domain == "" {
 		return false
@@ -113,8 +116,24 @@ func (catalog Catalog) HasTrackerRule(raw, attribute string) bool {
 		if Domain(candidate) != domain {
 			continue
 		}
-		var expressions []json.RawMessage
-		return json.Unmarshal(rules[attribute], &expressions) == nil && len(expressions) != 0
+		var value any
+		if json.Unmarshal(rules[attribute], &value) != nil {
+			return false
+		}
+		// Older and customized catalogs also use a single expression or a flag.
+		switch rule := value.(type) {
+		case []any:
+			return len(rule) > 0
+		case string:
+			return rule != ""
+		case map[string]any:
+			return len(rule) > 0
+		case bool:
+			return rule
+		case float64:
+			return rule != 0
+		}
+		return false
 	}
 	return false
 }

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/0xforee/nas-tools/backend/internal/indexercatalog"
 	"github.com/0xforee/nas-tools/backend/internal/siteconfig"
 )
 
@@ -86,19 +85,13 @@ func (service siteService) serveCompatInfo(response http.ResponseWriter, request
 		writeAPIError(response, http.StatusInternalServerError, 500, "stored site attributes are invalid")
 		return
 	}
-	capabilities := map[string]bool{"FREE": false, "2XFREE": false, "HR": false}
-	if service.catalogPath != "" && item.SignURL != "" {
-		catalog, err := indexercatalog.Load(service.catalogPath)
-		if err != nil {
-			writeAPIError(response, http.StatusServiceUnavailable, 503, "site capability catalog is unavailable")
-			return
-		}
-		for key := range capabilities {
-			capabilities[key] = catalog.HasTrackerRule(item.SignURL, key)
-		}
+	fields, err := siteRuleFlags(service.catalogPath, item.SignURL)
+	if err != nil {
+		writeAPIError(response, http.StatusServiceUnavailable, 503, "site capability catalog is unavailable")
+		return
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "site": record,
-		"site_free": capabilities["FREE"], "site_2xfree": capabilities["2XFREE"], "site_hr": capabilities["HR"]})
+	fields["code"], fields["site"] = 0, record
+	writeJSON(response, http.StatusOK, fields)
 }
 
 func (service siteService) serveCompatUpdate(response http.ResponseWriter, request *http.Request) {

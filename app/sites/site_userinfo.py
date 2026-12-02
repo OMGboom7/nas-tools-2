@@ -4,7 +4,6 @@ from threading import Event, Lock, Thread
 
 import log
 from app.helper import DbHelper
-from app.sites.sites import Sites
 from app.utils.commons import singleton
 from config import Config, go_helper_path, run_go_helper
 
@@ -26,24 +25,21 @@ def read_site_statistics(action, data=None):
 def _serve_refresh(worker, selected=None):
     worker.stdin.write(json.dumps({"sites": sorted(selected or [])}) + "\n")
     worker.stdin.flush()
-    try:
-        for line in worker.stdout:
-            item = json.loads(line)
-            if item["kind"] == "done":
-                if item["failed"]:
-                    log.warn(f"【Sites】{item['failed']} 个站点未能完整刷新")
-                return
-            elif item["kind"] == "failed":
-                log.warn("【Sites】本次定时统计未能完成")
-                return
-            raise ValueError("unexpected statistics worker response")
-        raise ValueError("incomplete statistics refresh")
-    finally:
-        Sites().init_favicons()
+    for line in worker.stdout:
+        item = json.loads(line)
+        if item["kind"] == "done":
+            if item["failed"]:
+                log.warn(f"【Sites】{item['failed']} 个站点未能完整刷新")
+            return
+        elif item["kind"] == "failed":
+            log.warn("【Sites】本次定时统计未能完成")
+            return
+        raise ValueError("unexpected statistics worker response")
+    raise ValueError("incomplete statistics refresh")
 
 
 class StatisticsScheduler:
-    """Refresh the running client's icon cache after each scheduled collection."""
+    """Run the statistics scheduler and consume its collection reports."""
 
     def __init__(self):
         self._stopped = Event()

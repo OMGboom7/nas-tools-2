@@ -263,3 +263,28 @@ func humanSize(n *big.Int) string {
 	}
 	return strconv.FormatFloat(v, 'f', 2, 64) + " " + units[i]
 }
+
+// Favicons reads the saved values verbatim, including NULL and old URL icons.
+func (s Reader) Favicons(ctx context.Context, name string) (map[string]*string, error) {
+	query := "SELECT SITE,FAVICON FROM SITE_FAVICON"
+	var args []any
+	if name != "" {
+		query += " WHERE SITE=?"
+		args = append(args, name)
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	icons := map[string]*string{}
+	for rows.Next() {
+		var site string
+		var icon *string
+		if err := rows.Scan(&site, &icon); err != nil {
+			return nil, err
+		}
+		icons[site] = icon
+	}
+	return icons, rows.Err()
+}

@@ -802,6 +802,8 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	mux.HandleFunc("DELETE /api/v1/sites/{id}", sites.delete)
 	mux.HandleFunc("POST /api/v1/sites/{id}/test", sites.testConnection)
 	mux.HandleFunc("POST /api/v1/site/list", sites.serveCompatList)
+	mux.HandleFunc("POST /api/v1/site/favicon", nativeStats.siteDisplayForm)
+	mux.HandleFunc("POST /api/v1/site/check", nativeStats.siteDisplayForm)
 	mux.HandleFunc("POST /api/v1/site/info", sites.serveCompatInfo)
 	mux.HandleFunc("POST /api/v1/site/update", sites.serveCompatUpdate)
 	mux.HandleFunc("POST /api/v1/site/delete", sites.serveCompatDelete)

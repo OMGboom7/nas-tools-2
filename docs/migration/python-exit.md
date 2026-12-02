@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 站点图标和站点识别规则的旧 REST 接口、网页命令和原首页读取已接入 Go。图标直接读取原 `user.db`，保留空值、历史 URL 和内嵌图片。已删除 Python 图标模型、查询和进程内缓存。React 站点列表显示已保存的图标，编辑器按域名和端口查询当前站点目录中的免费、双倍上传免费和 H&R 识别规则。[接口实现](../../backend/internal/httpserver/site_metadata.go) · [兼容回归](../../backend/internal/httpserver/site_metadata_test.go)
+
+隔离 Chrome 和正常 Go 服务验证了旧图标显示、编辑时识别规则切换和进程重启后的读取，两份发行程序只读查询前后的数据库文件摘要一致。站点统计、目录和相关 HTTP 竞态回归、364 项前端测试、前端生产构建、Go 静态检查及 Linux amd64 静态构建通过。按方法和路径逐一匹配纯 Go 服务，165 个旧 REST 接口中已注册 151 个，剩余 14 个，涉及 8 个领域。仓库仍有 230 个 Python 文件。Docker 服务本次未连接，候选镜像及真实 NAS 验收仍待完成。
+
 2026-12-02 演员姓名搜索、影视演员表和原刮削器使用的人物别名查询已迁入 Go。React 探索页和旧 `/discovery_person` 书签可按姓名或影视编号进入作品列表。旧网页命令 `media_person` 保留搜索与演员表各自的字段。重名和同一演员的多个角色维持原顺序；别名查询失败或人物编号不匹配时保留搜索返回的姓名。已删除两份 Python TMDB 客户端及原电影、剧集客户端的演员表请求。[Go 人物查询](../../backend/internal/httpserver/tmdb_people.go) · [兼容回归](../../backend/internal/httpserver/tmdb_people_test.go)
 
 隔离 Chrome 通过本机模拟 TMDB 验证了姓名搜索、中文别名、原名回退、进入参演作品、浏览器后退与刷新以及演员表旧书签。刮削整包和相关 HTTP 竞态测试、363 项前端测试、生产构建、Go 静态检查及两份发行程序的 Linux amd64 静态构建通过。Python 源文件从 232 个减至 230 个。旧 REST 接口已注册 149/165，仍剩 16 个；真实 TMDB、NAS 和候选镜像运行验收仍待完成。

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ApiError, deleteSite, getSites, testSiteConnection, type AuthSession, type SiteSummary, type SiteTestResult, type SitesData } from "../api/client";
+import { ApiError, deleteSite, getSites, getSiteIcons, testSiteConnection, type AuthSession, type SiteSummary, type SiteTestResult, type SitesData } from "../api/client";
 import { WorkspaceLayout } from "../components/WorkspaceLayout";
 import { BrushSchedules } from "../components/BrushSchedules";
 import { SiteEditor } from "../components/SiteEditor";
@@ -56,6 +56,16 @@ export function SitesPage({ session, currentPath, onNavigate, onLogout, onSessio
   }
 
   useEffect(() => { void load(); }, [session.token]);
+
+  const [icons, setIcons] = useState<Record<string, string | null>>({});
+  useEffect(() => {
+    if (state.kind !== "ready") return;
+    const controller = new AbortController();
+    getSiteIcons(session.token, controller.signal).then((saved) => {
+      if (!controller.signal.aborted) setIcons(saved);
+    }).catch(() => { if (!controller.signal.aborted) setIcons({}); });
+    return () => controller.abort();
+  }, [session.token, state]);
 
   const filtered = useMemo(() => {
     if (state.kind !== "ready") return [];
@@ -175,7 +185,7 @@ export function SitesPage({ session, currentPath, onNavigate, onLogout, onSessio
 
           {filtered.length === 0 ? <div className="inline-empty">没有符合当前筛选条件的站点。</div> : (
             <section className="site-grid" aria-label="站点列表">
-              {filtered.map((site) => <SiteCard key={site.id} site={site} test={tests[site.id]} batchTesting={batchTesting} onDelete={() => requestDelete(site)} onEdit={() => setEditing(site)} onTest={() => void testConnection(site)} onLogin={()=>setLoggingIn([site])}/>)}
+              {filtered.map((site) => <SiteCard key={site.id} site={site} icon={icons[site.name]} test={tests[site.id]} batchTesting={batchTesting} onDelete={() => requestDelete(site)} onEdit={() => setEditing(site)} onTest={() => void testConnection(site)} onLogin={()=>setLoggingIn([site])}/>)}
             </section>
           )}
         </>}
@@ -187,12 +197,13 @@ export function SitesPage({ session, currentPath, onNavigate, onLogout, onSessio
   );
 }
 
-function SiteCard({ site, test, batchTesting, onTest, onEdit, onDelete,onLogin }: { site: SiteSummary; test?: TestState; batchTesting: boolean; onTest: () => void; onEdit: () => void; onDelete: () => void;onLogin:()=>void }) {
+function SiteCard({ site, icon, test, batchTesting, onTest, onEdit, onDelete,onLogin }: { site: SiteSummary; icon?: string | null; test?: TestState; batchTesting: boolean; onTest: () => void; onEdit: () => void; onDelete: () => void;onLogin:()=>void }) {
+  const showIcon = typeof icon === "string" && (/^data:image\/(?:ico|x-icon|vnd\.microsoft\.icon|png|jpeg|webp|gif);base64,/i.test(icon) || /^https?:\/\//i.test(icon));
   const pending = test && "pending" in test;
   const result = test && !("pending" in test) ? test : undefined;
   return (
     <article className="site-card">
-      <header><div className="site-priority" title={`优先级 ${site.priority}`}>{site.priority}</div><div><h2>{site.name}</h2><p>{site.host || "未配置公开域名"}</p></div></header>
+      <header><div className="site-priority" title={`优先级 ${site.priority}`}>{site.priority}</div><div><h2>{showIcon && <img src={icon} alt="" width={20} height={20} loading="lazy" referrerPolicy="no-referrer" />} {site.name}</h2><p>{site.host || "未配置公开域名"}</p></div></header>
       <div className="site-capabilities">
         {site.capabilities.length > 0 ? site.capabilities.map((item) => <span key={item}>{item}</span>) : <span className="is-muted">未启用用途</span>}
       </div>

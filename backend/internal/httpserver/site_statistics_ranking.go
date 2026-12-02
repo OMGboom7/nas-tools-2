@@ -226,6 +226,7 @@ func (api statsReadService) statsHistoryDataset(ctx context.Context, sites []sit
 }
 
 type legacyStatsInput struct {
+	URL      string   `json:"url"`
 	Site     string   `json:"site"`
 	Name     string   `json:"name"`
 	Sites    []string `json:"sites"`
@@ -256,7 +257,7 @@ func (api *siteStatisticsAPI) legacyAction(next http.HandlerFunc) http.HandlerFu
 			return
 		}
 		switch envelope.Cmd {
-		case "get_user_ranking_status", "get_site_user_statistics", "get_site_activity", "get_site_seeding_info", "get_site_history":
+		case "get_site_favicon", "check_site_attr", "get_user_ranking_status", "get_site_user_statistics", "get_site_activity", "get_site_seeding_info", "get_site_history":
 		default:
 			r.Body = io.NopCloser(bytes.NewReader(raw))
 			next(w, r)
@@ -268,6 +269,16 @@ func (api *siteStatisticsAPI) legacyAction(next http.HandlerFunc) http.HandlerFu
 		var in legacyStatsInput
 		if len(envelope.Data) > 0 && json.Unmarshal(envelope.Data, &in) != nil {
 			legacyStatsError(w, "查询参数错误")
+			return
+		}
+		if envelope.Cmd == "get_site_favicon" || envelope.Cmd == "check_site_attr" {
+			fields, err := api.reads().siteDisplayFields(r.Context(), envelope.Cmd, in)
+			if err != nil {
+				legacyStatsError(w, "站点资料读取失败")
+				return
+			}
+			fields["code"] = 0
+			writeJSON(w, 200, fields)
 			return
 		}
 		sites, err := api.readStatsSites(r.Context())

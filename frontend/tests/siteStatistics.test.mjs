@@ -179,3 +179,20 @@ test("ranking panel renders data as text and distinguishes missing and special l
     assert.ok(!view.includes("总体进度"));
   }
 });
+
+test("site icons and rule flags preserve legacy form fields and require valid data", async (t) => {
+  const { getSiteIcons, getSiteRuleFlags } = await import(client);
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (path, opts) => {
+    assert.equal(opts.headers.Authorization, "fixture");
+    calls.push([path, opts.body.toString()]);
+    if (path.endsWith("favicon")) return response({ icon: { Archived: null } });
+    return response({ site_free: true, site_2xfree: false, site_hr: calls.length === 2 ? true : "false" });
+  });
+  assert.deepEqual(await getSiteIcons("fixture"), { Archived: null });
+  assert.deepEqual(await getSiteRuleFlags("fixture", "https://fixture.invalid"), ["免费", "H&R"]);
+  await assert.rejects(getSiteRuleFlags("fixture", "https://fixture.invalid"));
+  assert.deepEqual(calls.slice(0, 2), [
+    ["/api/v1/site/favicon", "name="], ["/api/v1/site/check", "url=https%3A%2F%2Ffixture.invalid"],
+  ]);
+});
