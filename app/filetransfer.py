@@ -192,14 +192,19 @@ class FileTransfer:
             log.error("【Rmt】%s %s到unknown失败，错误码 %s" % (file_item, rmt_mode.value, retcode))
         return retcode
 
-    def __transfer_file(self, file_item, new_file, rmt_mode, over_flag=False, old_file=None):
-        """
-        转移一个文件，同时处理其他相关文件
-        :param file_item: 原文件路径
-        :param new_file: 新文件路径
-        :param rmt_mode: RmtMode转移方式
-        :param over_flag: 是否覆盖，为True时会先删除再转移
-        """
+    def __transfer_file(self, file_item, plan, rmt_mode):
+        new_file = plan["target"]
+        old_file = plan["previous"]
+        over_flag = plan["action"] == "replace"
+        if rmt_mode not in ModuleConf.REMOTE_RMT_MODES:
+            request = {"source": os.fspath(file_item), "target": new_file, "mode": rmt_mode.name.lower(),
+                       "previous": old_file, "revision": plan.get("revision", ""),
+                       "sourceRevision": plan.get("sourceRevision", "")}
+            result = json.loads(run_go_helper("install-organized-file", payload=json.dumps(request).encode(),
+                                              timeout=None))
+            if result["code"]:
+                log.error("【Rmt】文件转移失败：%s" % result["message"])
+            return result["code"]
         file_name = os.path.basename(file_item)
         if not over_flag and os.path.exists(new_file):
             log.warn("【Rmt】文件已存在：%s" % new_file)
@@ -451,6 +456,7 @@ class FileTransfer:
 
                 plan = self._media_target("placement", media, dist_path, source=os.fspath(file_item),
                                          bluRay=bool(bluray_disk_dir),
+                                         remote=rmt_mode in ModuleConf.REMOTE_RMT_MODES,
                                          manual=bool(udf_flag), softlink=rmt_mode == RmtMode.SOFTLINK)
                 ret_dir_path = plan["directory"]
                 ret_file_path = plan["stem"] or None
@@ -496,8 +502,7 @@ class FileTransfer:
                 if bluray_disk_dir:
                     ret = self.__transfer_bluray_dir(file_item, ret_dir_path, rmt_mode)
                 else:
-                    ret = self.__transfer_file(file_item=file_item, new_file=out_path, rmt_mode=rmt_mode,
-                                               over_flag=action == "replace", old_file=old_file)
+                    ret = self.__transfer_file(file_item, plan, rmt_mode)
                 if ret != 0:
                     success_flag = False
                     error_message = ("蓝光目录转移失败，错误码：%s" if bluray_disk_dir else "文件转移失败，错误码 %s") % ret

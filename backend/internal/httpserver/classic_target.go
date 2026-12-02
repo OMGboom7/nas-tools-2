@@ -23,7 +23,7 @@ type classicTargetQuery struct {
 	BeginEpisode                         int
 	Action, Kind, Source, Root, Category string
 	Categorized, HasSeason, HasEpisode   bool
-	BluRay, Softlink, Manual             bool
+	BluRay, Softlink, Manual, Remote     bool
 	Size                                 int64
 	Fields                               map[string]any
 }

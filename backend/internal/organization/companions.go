@@ -163,13 +163,13 @@ func companionFiles(ctx context.Context, q companionRequest, dbPath string) ([]c
 	return files, nil
 }
 
-func (f companionFile) transfer(ctx context.Context, q companionRequest) error {
+func (f companionFile) destination(ctx context.Context, q companionRequest) (string, bool, error) {
 	now, err := os.Lstat(f.source)
 	if err != nil {
-		return err
+		return "", false, err
 	}
 	if !now.Mode().IsRegular() || !os.SameFile(now, f.info) || now.Size() != f.info.Size() || !now.ModTime().Equal(f.info.ModTime()) {
-		return ErrPath
+		return "", false, ErrPath
 	}
 	stem := companionStem(q.Target)
 	attempts := 6
@@ -184,11 +184,11 @@ func (f companionFile) transfer(ctx context.Context, q companionRequest) error {
 		dst := stem + tag + f.ext
 		size, exists, err := filetransfer.CompanionSize(ctx, q.Mode, dst)
 		if err != nil {
-			return err
+			return "", false, err
 		}
 		if exists {
 			if f.audio && !q.Overwrite || !f.audio && size == f.info.Size() {
-				return nil
+				return "", false, nil
 			}
 			if !f.audio {
 				continue
@@ -196,19 +196,23 @@ func (f companionFile) transfer(ctx context.Context, q companionRequest) error {
 			if !RemoteMode(q.Mode) {
 				dstInfo, err := os.Stat(dst)
 				if err != nil {
-					return err
+					return "", false, err
 				}
 				if os.SameFile(now, dstInfo) {
-					return nil
+					return "", false, nil
 				}
 			}
 		}
-		return filetransfer.TransferCompanion(ctx, q.Mode, f.source, dst, exists)
+		return dst, exists, nil
 	}
-	return fmt.Errorf("六个字幕文件名均已占用：%s", filepath.Base(f.source))
+	return "", false, fmt.Errorf("六个字幕文件名均已占用：%s", filepath.Base(f.source))
 }
 
 func transferCompanions(ctx context.Context, path string, q companionRequest) error {
+	return transferClassicFiles(ctx, path, q, nil)
+}
+
+func transferClassicFiles(ctx context.Context, path string, q companionRequest, media *classicInstall) error {
 	switch q.Mode {
 	case "copy", "move", "link", "softlink", "rclone", "rclonecopy", "minio", "miniocopy":
 	default:
@@ -257,8 +261,19 @@ func transferCompanions(ctx context.Context, path string, q companionRequest) er
 	if err != nil {
 		return err
 	}
+	if media != nil {
+		return installClassicFile(ctx, q, *media, files)
+	}
+	return applyCompanions(ctx, q, files)
+}
+
+func applyCompanions(ctx context.Context, q companionRequest, files []companionFile) error {
 	for _, f := range files {
-		if err := f.transfer(ctx, q); err != nil {
+		dst, exists, err := f.destination(ctx, q)
+		if err == nil && dst != "" {
+			err = filetransfer.TransferCompanion(ctx, q.Mode, f.source, dst, exists)
+		}
+		if err != nil {
 			return fmt.Errorf("%s: %w", filepath.Base(f.source), err)
 		}
 	}

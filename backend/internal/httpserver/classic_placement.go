@@ -10,12 +10,14 @@ import (
 )
 
 type classicPlacementPlan struct {
-	Action    string `json:"action"`
-	Directory string `json:"directory"`
-	Stem      string `json:"stem"`
-	Extension string `json:"extension"`
-	Target    string `json:"target"`
-	Previous  string `json:"previous"`
+	Action         string `json:"action"`
+	Directory      string `json:"directory"`
+	Stem           string `json:"stem"`
+	Extension      string `json:"extension"`
+	Target         string `json:"target"`
+	Previous       string `json:"previous"`
+	Revision       string `json:"revision,omitempty"`
+	SourceRevision string `json:"sourceRevision,omitempty"`
 }
 
 // The scraper and history need the same stem and destination the transfer uses.
@@ -80,8 +82,27 @@ func classicPlacement(layout classicTarget, q classicTargetQuery, cover bool) (c
 				if found != 1 {
 					return plan, nil
 				}
+				plan.Previous = plan.Target
 			} else if !errors.Is(err, os.ErrNotExist) {
 				return plan, err
+			}
+		}
+		if !q.Remote {
+			plan.Revision, err = organization.ClassicFileRevision(plan.Previous)
+			if err != nil {
+				return plan, err
+			}
+			plan.SourceRevision, err = organization.ClassicFileRevision(q.Source)
+			if err != nil {
+				return plan, err
+			}
+			now, err := os.Stat(q.Source)
+			if err != nil || !os.SameFile(source, now) || now.Size() != source.Size() || !now.ModTime().Equal(source.ModTime()) {
+				return plan, organization.ErrPath
+			}
+			current, err := os.Stat(plan.Previous)
+			if err != nil || !os.SameFile(old, current) || current.Size() != old.Size() || !current.ModTime().Equal(old.ModTime()) {
+				return plan, organization.ErrPath
 			}
 		}
 		plan.Action = "replace"
