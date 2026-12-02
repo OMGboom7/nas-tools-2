@@ -100,7 +100,14 @@ func ListIn(ctx context.Context, db interface {
 }
 
 func (store *Store) Get(ctx context.Context, id int64) (Site, error) {
-	item, err := scanSite(store.database.QueryRowContext(ctx, siteSelect+" WHERE ID = ?", id))
+	return GetIn(ctx, store.database, id)
+}
+
+// GetIn reads a site with the same projection as Get inside a caller's transaction.
+func GetIn(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, id int64) (Site, error) {
+	item, err := scanSite(db.QueryRowContext(ctx, siteSelect+" WHERE ID = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Site{}, ErrNotFound
 	}

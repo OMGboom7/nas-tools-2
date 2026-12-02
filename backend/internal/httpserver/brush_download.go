@@ -42,6 +42,7 @@ CREATE TRIGGER IF NOT EXISTS go_brush_whole_finished AFTER DELETE ON GO_BRUSH_SU
 BEGIN DELETE FROM GO_BRUSH_WHOLE WHERE token=OLD.token; END;`
 
 type brushDownloadRequest struct {
+	ScanDigest                                                                   string `json:",omitempty"`
 	noticeLink                                                                   string
 	tags                                                                         []string
 	limits                                                                       *brushLimits
@@ -116,6 +117,18 @@ func reserveBrushDownload(ctx context.Context, db *sql.DB, q brushDownloadReques
 		return "", err
 	}
 	defer tx.Rollback()
+	if q.ScanDigest != "" {
+		current, err := brushScanDigest(ctx, tx, q.TaskID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if current != q.ScanDigest {
+			return "", nil
+		}
+	}
 	if q.limits != nil {
 		current, e := readBrushLimits(ctx, tx, q.TaskID)
 		if e != nil {

@@ -3,14 +3,14 @@ import base64
 import json
 import os
 import subprocess
-from threading import Lock
+from uuid import uuid4
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 import log
 from app.downloader import Downloader
-from app.helper import DbHelper, RssHelper
+from app.helper import DbHelper
 from app.media.meta import MetaInfo
 from app.sites import Sites
 from app.utils import StringUtils, ExceptionUtils
@@ -18,18 +18,12 @@ from app.utils.commons import singleton
 from config import Config, go_helper_path, run_go_helper
 
 
-def _brush_download(operation, **values):
-    return json.loads(run_go_helper("brush-download", operation, payload=json.dumps(values).encode(), timeout=30))
-
-
 class _BrushSubmission:
-    def __init__(self, task, title, enclosure, size, deadline, partial):
-        self.request = dict(taskID=task["id"], siteID=int(task["site_id"]), downloader=str(task["downloader"]),
-                            ruleSource=task["rss_rule_source"], feedURL=task["rss_url"], title=title,
-                            enclosure=enclosure, size=size, deadline=deadline or "", partial=partial)
-        self.partial = partial
-        self.fraction_rule = task.get("fraction_rule")
-        self.fraction_source = task.get("fraction_rule_source")
+    def __init__(self, candidate):
+        self.request = candidate["Brush"]
+        self.partial = self.request["Partial"]
+        self.fraction_rule = candidate["Rule"]
+        self.fraction_source = candidate["RuleSource"]
         self.pending = False
 
     def submit(self, content, config, directory, local_dir, tags, category, upload, download, ratio, minutes, media, save_path):
@@ -52,13 +46,10 @@ class _BrushSubmission:
 class BrushTask(object):
     sites = None
     dbhelper = None
-    rsshelper = None
     downloader = None
     _maintenance = None
     _scheduler = None
     _brush_tasks = {}
-    _torrents_cache = set()
-    _cache_lock = Lock()
     _qb_client = "qbittorrent"
     _tr_client = "transmission"
 
@@ -67,7 +58,6 @@ class BrushTask(object):
 
     def init_config(self):
         self.dbhelper = DbHelper()
-        self.rsshelper = RssHelper()
         self.sites = Sites()
         self.downloader = Downloader()
         # 移除现有任务
@@ -75,7 +65,7 @@ class BrushTask(object):
         # 读取刷流任务列表
         self.load_brushtasks()
         # 清理缓存
-        self._torrents_cache = set()
+        self._scan_generation = uuid4().hex
         # 启动RSS任务
         if self._brush_tasks:
             self._scheduler = BackgroundScheduler(timezone=Config().get_timezone())
@@ -179,231 +169,59 @@ class BrushTask(object):
             return self._brush_tasks if isinstance(self._brush_tasks, dict) else {}
 
     def check_task_rss(self, taskid):
-        """
-        检查RSS并添加下载，由定时服务调用
-        :param taskid: 刷流任务的ID
-        """
         if not taskid:
             return
+        catalog = os.environ.get("NASTOOL_SITE_CATALOG") or Config().get_user_sites_bin_path()
         try:
-            _brush_download("recover", taskID=int(taskid))
-        except (OSError, ValueError, subprocess.SubprocessError):
-            log.warn("【Brush】部分已确认下载的刷流记录仍待恢复")
-            return
-        # 任务信息
-        taskinfo = self.get_brushtask_info(taskid)
-        if not taskinfo:
-            return
-        # 任务属性
-        task_name = taskinfo.get("name")
-        site_id = taskinfo.get("site_id")
-        rss_url = taskinfo.get("rss_url")
-        rss_rule = taskinfo.get("rss_rule")
-        fraction_rule = taskinfo.get("fraction_rule")
-        cookie = taskinfo.get("cookie")
-        rss_free = taskinfo.get("free")
-        state = taskinfo.get("state")
-        if state != 'Y':
-            log.info("【Brush】刷流任务 %s 已停止下载新种！" % task_name)
-            return
-        # 查询站点信息
-        site_info = self.sites.get_sites(siteid=site_id)
-        if not site_info:
-            log.error("【Brush】刷流任务 %s 的站点已不存在，无法刷流！" % task_name)
-            return
-        # 站点属性
-        site_id = site_info.get("id")
-        site_name = site_info.get("name")
-        site_proxy = site_info.get("proxy")
-        site_brush_enable = site_info.get("brush_enable")
-        if not site_brush_enable:
-            log.error("【Brush】站点 %s 未开启刷流功能，无法刷流！" % site_name)
-            return
-        if not rss_url:
-            log.error("【Brush】站点 %s 未配置RSS订阅地址，无法刷流！" % site_name)
-            return
-        if rss_free and not cookie:
-            log.warn("【Brush】站点 %s 未配置Cookie，无法开启促销刷流" % site_name)
-            return
-        log.info("【Brush】开始站点 %s 的刷流任务：%s..." % (site_name, task_name))
+            with subprocess.Popen([go_helper_path(), "brush-scan", catalog], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True, encoding="utf-8") as scan:
+                def reply(data):
+                    scan.stdin.write(json.dumps(data) + "\n")
+                    scan.stdin.flush()
 
-        def available_slots():
-            payload = {"brush": {"taskID": int(taskid)}}
-            try:
-                return json.loads(run_go_helper("brush-admission", payload=json.dumps(payload).encode(), timeout=90))
-            except (OSError, ValueError, subprocess.SubprocessError):
-                log.warn(f"【Brush】{task_name} 无法核对新增任务限制，下轮重试")
-                return False
-
-        scan_limit = available_slots()
-        if not scan_limit:
-            return
-
-        rss_result = self.rsshelper.parse_rssxml(url=rss_url, proxy=site_proxy)
-        if rss_result is None:
-            # RSS链接过期
-            log.error(f"【Brush】{task_name} RSS链接已过期，请重新获取！")
-            return
-        if len(rss_result) == 0:
-            log.warn("【Brush】%s RSS未下载到数据" % site_name)
-            return
-        else:
-            log.info("【Brush】%s RSS获取数据：%s" % (site_name, len(rss_result)))
-
-        success_count = 0
-        for res in rss_result:
-            try:
-                # 种子名
-                torrent_name = res.get('title')
-                # 种子链接
-                enclosure = res.get('enclosure')
-                # 种子页面
-                page_url = res.get('link')
-                # 种子大小
-                size = res.get('size')
-                # 发布时间
-                pubdate = res.get('pubdate')
-
-                cache_key = (taskid, enclosure)
-                with self._cache_lock:
-                    cache = self._torrents_cache
-                    if cache_key in cache:
-                        log.debug("【Brush】%s 已处理过" % torrent_name)
-                        continue
-                    cache.add(cache_key)
-
-                # 检查种子种包含的免费限时信息
                 try:
-                    catalog = os.environ.get("NASTOOL_SITE_CATALOG") or Config().get_user_sites_bin_path()
-                    detail = {"taskID": int(taskid), "siteID": int(site_id), "feedURL": rss_url,
-                              "title": res.get("detail_title") or torrent_name, "pageURL": page_url or "",
-                              "enclosure": enclosure, "selection": {"rules": rss_rule, "title": torrent_name,
-                              "size": size, "published": pubdate.astimezone().isoformat() if pubdate else None}}
-                    torrent_attr = json.loads(run_go_helper("brush-detail", catalog,
-                                                            payload=json.dumps(detail).encode(), timeout=90))
-                except (OSError, ValueError, TypeError, subprocess.SubprocessError):
-                    with self._cache_lock:
-                        cache.discard(cache_key)
-                    log.warn("【Brush】%s 暂时无法核实种子详情，下次扫描重试" % task_name)
-                    continue
+                    reply({"taskID": int(taskid), "generation": self._scan_generation})
+                    for line in scan.stdout:
+                        event = json.loads(line)
+                        if event["op"] == "done":
+                            log.info(f"【Brush】任务 {taskid} 本次添加了 {event['count']} 个下载")
+                            return
+                        if event["op"] == "expired":
+                            log.warn(f"【Brush】任务 {taskid} 的 RSS 地址已过期")
+                            return
+                        if event["op"] != "submit":
+                            raise ValueError("无效刷流扫描事件")
+                        try:
+                            added = self.__download_torrent(event["candidate"])
+                        except (OSError, subprocess.SubprocessError):
+                            raise
+                        except Exception as err:
+                            ExceptionUtils.exception_traceback(err)
+                            added = False
+                        reply({"index": event["index"], "accepted": added})
+                    raise subprocess.SubprocessError("刷流扫描未完成")
+                finally:
+                    # EOF releases the scan when a submission fails before its acknowledgement.
+                    scan.stdin.close()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            log.warn(f"【Brush】任务 {taskid} 暂停扫描，下次执行时重新核对")
 
-                # 检查种子是否符合选种规则
-                decision = torrent_attr["decision"]
-                if decision == "retry":
-                    with self._cache_lock:
-                        cache.discard(cache_key)
-                if decision != "match":
-                    continue
-                # 开始下载
-                log.debug("【Brush】%s 符合条件，开始下载..." % torrent_name)
-                if self.__download_torrent(taskinfo=taskinfo,
-                                           rss_rule=rss_rule,
-                                           fraction_rule=fraction_rule,
-                                           site_info=site_info,
-                                           title=torrent_name,
-                                           enclosure=enclosure,
-                                           size=size,
-                                           torrent_attr=torrent_attr,
-                                           ):
-                    # 计数
-                    success_count += 1
-                    if (scan_limit > 0 and success_count >= scan_limit) or not available_slots():
-                        break
-                else:
-                    with self._cache_lock:
-                        cache.discard(cache_key)
-            except (OSError, subprocess.SubprocessError):
-                log.warn("【Brush】本轮刷流暂停，下次扫描先核对已确认的下载")
-                return
-            except Exception as err:
-                ExceptionUtils.exception_traceback(err)
-                continue
-        log.info("【Brush】任务 %s 本次添加了 %s 个下载" % (task_name, success_count))
-
-    def __download_torrent(self,
-                           taskinfo,
-                           rss_rule,
-                           fraction_rule,
-                           site_info,
-                           title,
-                           enclosure,
-                           size,
-                           torrent_attr,
-                           ):
-        """
-        添加下载任务，更新任务数据
-        :param taskinfo: 任务信息
-        :param rss_rule: rss规则
-        :param fraction_rule: 部分下载规则
-        :param site_info: 站点信息
-        :param title: 种子名称
-        :param enclosure: 种子地址
-        :param size: 种子大小
-        :param torrent_attr: 种子属性
-        """
-        if not enclosure:
-            return False
-        # 站点流控
-        if self.sites.check_ratelimit(site_info.get("id")):
-            return False
-        taskname = taskinfo.get("name")
-        transfer = taskinfo.get("transfer")
-        downloader_id = taskinfo.get("downloader")
-        download_limit = rss_rule.get("downspeed")
-        upload_limit = rss_rule.get("upspeed")
-        download_dir = taskinfo.get("savepath")
-        tag = taskinfo.get("label").split(',') if taskinfo.get("label") else None
-        # 标签
-        if not transfer:
-            if tag:
-                tag += ["已整理"]
-            else:
-                tag = ["已整理"]
-
-        # 开始下载
-        meta_info = MetaInfo(title=title)
-        meta_info.set_torrent_info(site=site_info.get("name"),
-                                   enclosure=enclosure,
-                                   size=size)
-
-        fraction_rule_exits = self.__is_fraction_rule_set(fraction_rule)
-
-        submission = _BrushSubmission(taskinfo, title, enclosure, size, torrent_attr.get("free_deadline"),
-                                      fraction_rule_exits)
-        _, download_id, _, retmsg = self.downloader.download(
-            media_info=meta_info,
-            brush_submission=submission,
-            tag=tag,
-            is_paused=(True if fraction_rule_exits else False),
-            downloader_id=downloader_id,
-            download_dir=download_dir,
-            download_setting="-2",
-            download_limit=download_limit,
-            upload_limit=upload_limit,
-            skip_size_check=(True if fraction_rule_exits else False)
-        )
-
+    def __download_torrent(self, candidate):
+        submission = _BrushSubmission(candidate)
+        brush = submission.request
+        media = MetaInfo(title=brush["Title"])
+        media.set_torrent_info(site=candidate["SiteName"], enclosure=brush["Enclosure"], size=brush["Size"])
+        _, download_id, _, message = self.downloader.download(
+            media_info=media, brush_submission=submission, tag=candidate["Tags"],
+            is_paused=submission.partial, downloader_id=brush["Downloader"],
+            download_dir=candidate["SavePath"], download_setting="-2",
+            download_limit=candidate["Down"], upload_limit=candidate["Up"], skip_size_check=submission.partial)
         if not download_id:
-            # 下载失败
-            log.warn(f"【Brush】{taskname} 添加下载任务出错：{title}，"
-                     f"错误原因：{retmsg or '下载器添加任务失败'}，"
-                     f"种子链接：{enclosure}")
+            log.warn(f"【Brush】添加下载失败：{brush['Title']}，{message or '下载器未接收'}")
             return False
-        log.info("【Brush】成功添加下载：id: %s, title: %s" % (download_id, title))
         if submission.pending:
             raise subprocess.SubprocessError("刷流任务已启动，等待恢复记账")
         return True
-
-    def __is_fraction_rule_set(self, fraction_rule):
-        if fraction_rule:
-            before_range = fraction_rule.get("frac_before_range")
-            before_percent = fraction_rule.get("frac_before_percent")
-            after_range = fraction_rule.get("frac_after_range")
-
-            if before_range or before_percent or after_range:
-                return True
-
-        return False
 
     def stop_service(self):
         """

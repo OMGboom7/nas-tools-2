@@ -74,9 +74,23 @@ func BrushDetailCommand(ctx context.Context, path, catalogPath string, in io.Rea
 		return err
 	}
 	defer sites.Close()
-	site, err := q.site(ctx, db, sites)
+	reader := brushSiteReader(path, sites)
+	var catalog rssDetailCatalog
+	result, err := q.evaluate(ctx, db, reader, &catalog, catalogPath)
 	if err != nil {
 		return err
+	}
+	return json.NewEncoder(out).Encode(result)
+}
+
+func brushSiteReader(path string, sites *siteconfig.Store) siteBrowser {
+	return siteBrowser{sites: sites, config: config.NewStore(path), renderer: browserruntime.New(defaultString(os.Getenv("NASTOOL_BROWSER_BINARY"), "auto"))}
+}
+
+func (q brushDetailRequest) evaluate(ctx context.Context, db *sql.DB, reader siteBrowser, catalog *rssDetailCatalog, catalogPath string) (brushAttributes, error) {
+	site, err := q.site(ctx, db, reader.sites)
+	if err != nil {
+		return brushAttributes{}, err
 	}
 	result := brushAttributes{}
 	if q.Selection != nil {
@@ -87,36 +101,34 @@ func BrushDetailCommand(ctx context.Context, path, catalogPath string, in io.Rea
 			err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM GO_BRUSH_SUBMISSION WHERE enclosure=?)`, q.Enclosure).Scan(&exists)
 		}
 		if err != nil {
-			return err
+			return brushAttributes{}, err
 		}
 		if exists {
 			result.Decision = "handled"
-			return json.NewEncoder(out).Encode(result)
+			return result, nil
 		}
 	}
 	if q.PageURL != "" {
 		note, _, _, err := subscriptionRSSSiteNote(site)
 		if err != nil {
-			return err
+			return brushAttributes{}, err
 		}
-		reader := siteBrowser{sites: sites, config: config.NewStore(path), renderer: browserruntime.New(defaultString(os.Getenv("NASTOOL_BROWSER_BINARY"), "auto"))}
-		var catalog rssDetailCatalog
 		resource, err := catalog.readClassic(ctx, reader, catalogPath, site, note, siteFeedArticle{Title: q.Title, Link: &q.PageURL, Enclosure: q.Enclosure}, brushRSSDetail)
 		if err != nil {
-			return err
+			return brushAttributes{}, err
 		}
 		result = brushAttributes{Free: resource.Freeleech, DoubleFree: resource.Freeleech != nil && *resource.Freeleech && resource.UploadFactor != nil && *resource.UploadFactor == 2, HitAndRun: resource.HitAndRun, Seeders: resource.Seeders, Deadline: resource.PromotionEnd}
-		if current, err := q.site(ctx, db, sites); err != nil || current != site {
-			return errBrushDetail
+		if current, err := q.site(ctx, db, reader.sites); err != nil || current != site {
+			return brushAttributes{}, errBrushDetail
 		}
 	}
 	if q.Selection != nil {
 		result.Decision = q.Selection.match(result, time.Now(), func() bool {
-			delay, err := sites.AdmitRequest(ctx, site.ID, time.Now)
+			delay, err := reader.sites.AdmitRequest(ctx, site.ID, time.Now)
 			return err == nil && delay == 0
 		})
 	}
-	return json.NewEncoder(out).Encode(result)
+	return result, nil
 }
 
 var brushDuration = regexp.MustCompile(`^(?:([0-9]+)\s*(?:天|日)\s*)?(?:([0-9]+)\s*(?:小时|小時|时|時)\s*)?(?:([0-9]+)\s*(?:分钟|分鐘|分)\s*)?$`)
