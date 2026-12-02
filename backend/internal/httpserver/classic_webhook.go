@@ -5,15 +5,17 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 
 	"github.com/0xforee/nas-tools/backend/internal/backuprestore"
 	"github.com/0xforee/nas-tools/backend/internal/bus"
 	"github.com/0xforee/nas-tools/backend/internal/config"
+	"github.com/0xforee/nas-tools/backend/internal/subtitles"
 )
 
-func ClassicWebhookCommand(ctx context.Context, path string, in io.Reader, out io.Writer) error {
+func ClassicPluginCommand(ctx context.Context, path, command string, in io.Reader, out io.Writer) error {
 	switch os.Getenv("NASTOOL_DISABLE_LEGACY") {
 	case "", "false":
 	default:
@@ -22,8 +24,18 @@ func ClassicWebhookCommand(ctx context.Context, path string, in io.Reader, out i
 	input := &io.LimitedReader{R: in, N: bus.MaxEventWebhookPayload + (64 << 10)}
 	d := json.NewDecoder(input)
 	d.DisallowUnknownFields()
-	var q bus.ClassicWebhook
-	if d.Decode(&q) != nil || d.Decode(new(any)) != io.EOF || input.N == 0 {
+	var q interface {
+		Deliver(context.Context, *sql.DB, http.RoundTripper) (string, error)
+	}
+	switch command {
+	case "classic-webhook":
+		q = new(bus.ClassicWebhook)
+	case "classic-subtitle":
+		q = new(subtitles.ClassicEvent)
+	default:
+		return bus.ErrState
+	}
+	if d.Decode(q) != nil || d.Decode(new(any)) != io.EOF || input.N == 0 {
 		return bus.ErrEventWebhook
 	}
 	release, err := backuprestore.HoldStartup(path)

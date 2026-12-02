@@ -42,33 +42,41 @@ func setting(ctx context.Context, tx *sql.Tx, key string) (string, error) {
 	}
 	return raw, err
 }
-func configured(ctx context.Context, tx *sql.Tx) (Config, string, bool, error) {
+func installedSettings(ctx context.Context, tx *sql.Tx) (map[string]any, bool, error) {
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='SYSTEM_DICT')`).Scan(&exists); err != nil || !exists {
-		return Config{}, "", false, err
+		return nil, false, err
 	}
 	raw, err := setting(ctx, tx, "UserInstalledPlugins")
 	if err != nil {
-		return Config{}, "", false, err
+		return nil, false, err
 	}
 	var ids []string
 	if raw != "" && json.Unmarshal([]byte(raw), &ids) != nil {
-		return Config{}, "", true, ErrConfig
+		return nil, true, ErrConfig
 	}
 	installed := false
 	for _, id := range ids {
 		installed = installed || id == Plugin
 	}
 	if !installed {
-		return Config{}, "", false, nil
+		return nil, false, nil
 	}
 	raw, err = setting(ctx, tx, ConfigKey)
 	if err != nil {
-		return Config{}, "", true, err
+		return nil, true, err
 	}
 	var values map[string]any
 	if len(raw) > 64<<10 || json.Unmarshal([]byte(raw), &values) != nil || values == nil {
-		return Config{}, "", true, ErrConfig
+		return nil, true, ErrConfig
+	}
+	return values, true, nil
+}
+
+func configured(ctx context.Context, tx *sql.Tx) (Config, string, bool, error) {
+	values, installed, err := installedSettings(ctx, tx)
+	if err != nil || !installed {
+		return Config{}, "", installed, err
 	}
 	epoch, err := setting(ctx, tx, EpochKey)
 	if err != nil {

@@ -1,11 +1,10 @@
-import os.path
-from functools import lru_cache
+import json
+import subprocess
 
 from app.plugins import EventHandler
 from app.plugins.modules._base import _IPluginModule
-from app.utils import RequestUtils
-from app.utils.types import MediaType, EventType
-from config import Config
+from app.utils.types import EventType
+from config import run_go_helper
 
 
 class ChineseSubFinder(_IPluginModule):
@@ -30,38 +29,13 @@ class ChineseSubFinder(_IPluginModule):
     # 可使用的用户级别
     auth_level = 1
 
-    # 私有属性
-    _save_tmp_path = None
-    _host = None
-    _api_key = None
-    _remote_path = None
-    _local_path = None
-    _remote_path2 = None
-    _local_path2 = None
-    _remote_path3 = None
-    _local_path3 = None
+    _settings = None
 
     def init_config(self, config: dict = None):
-        self._save_tmp_path = Config().get_temp_path()
-        if not os.path.exists(self._save_tmp_path):
-            os.makedirs(self._save_tmp_path, exist_ok=True)
-        if config:
-            self._api_key = config.get("api_key")
-            self._host = config.get('host')
-            if self._host:
-                if not self._host.startswith('http'):
-                    self._host = "http://" + self._host
-                if not self._host.endswith('/'):
-                    self._host = self._host + "/"
-            self._local_path = config.get("local_path")
-            self._remote_path = config.get("remote_path")
-            self._local_path2 = config.get("local_path2")
-            self._remote_path2 = config.get("remote_path2")
-            self._local_path3 = config.get("local_path3")
-            self._remote_path3 = config.get("remote_path3")
+        self._settings = config or {}
 
     def get_state(self):
-        return self._host and self._api_key
+        return bool(self._settings and self._settings.get("host") and self._settings.get("api_key"))
 
     @staticmethod
     def get_fields():
@@ -162,72 +136,20 @@ class ChineseSubFinder(_IPluginModule):
         """
         调用ChineseSubFinder下载字幕
         """
-        if not self._host or not self._api_key:
+        if not self.get_state() or not event.event_data:
             return
         item = event.event_data
-        if not item:
-            return
-
-        req_url = "%sapi/v1/add-job" % self._host
-
-        item_media = item.get("media_info")
-        item_type = item_media.get("type")
-        item_bluray = item.get("bluray")
-        item_file = item.get("file")
-        item_file_ext = item.get("file_ext")
-
-        if item_bluray:
-            file_path = "%s.mp4" % item_file
-        else:
-            if os.path.splitext(item_file)[-1] != item_file_ext:
-                file_path = "%s%s" % (item_file, item_file_ext)
-            else:
-                file_path = item_file
-
-        # 路径替换
-        if self._local_path and self._remote_path and file_path.startswith(self._local_path):
-            file_path = file_path.replace(self._local_path, self._remote_path).replace('\\', '/')
-
-        if self._local_path2 and self._remote_path2 and file_path.startswith(self._local_path2):
-            file_path = file_path.replace(self._local_path2, self._remote_path2).replace('\\', '/')
-
-        if self._local_path3 and self._remote_path3 and file_path.startswith(self._local_path3):
-            file_path = file_path.replace(self._local_path3, self._remote_path3).replace('\\', '/')
-
-        # 调用CSF下载字幕
-        self.__request_csf(req_url=req_url,
-                           file_path=file_path,
-                           item_type=0 if item_type == MediaType.MOVIE.value else 1,
-                           item_bluray=item_bluray)
-
-    @lru_cache(maxsize=128)
-    def __request_csf(self, req_url, file_path, item_type, item_bluray):
-        # 一个名称只建一个任务
-        self.info("通知ChineseSubFinder下载字幕: %s" % file_path)
-        params = {
-            "video_type": item_type,
-            "physical_video_file_full_path": file_path,
-            "task_priority_level": 3,
-            "media_server_inside_video_id": "",
-            "is_bluray": item_bluray
-        }
         try:
-            res = RequestUtils(headers={
-                "Authorization": "Bearer %s" % self._api_key
-            }).post(req_url, json=params)
-            if not res or res.status_code != 200:
-                self.error("调用ChineseSubFinder API失败！")
-            else:
-                # 如果文件目录没有识别的nfo元数据， 此接口会返回控制符，推测是ChineseSubFinder的原因
-                # emby refresh元数据时异步的
-                if res.text:
-                    job_id = res.json().get("job_id")
-                    message = res.json().get("message")
-                    if not job_id:
-                        self.warn("ChineseSubFinder下载字幕出错：%s" % message)
-                    else:
-                        self.info("ChineseSubFinder任务添加成功：%s" % job_id)
-                else:
-                    self.error("%s 目录缺失nfo元数据" % file_path)
-        except Exception as e:
-            self.error("连接ChineseSubFinder出错：" + str(e))
+            payload = json.dumps({
+                "id": event.event_id, "settings": self._settings,
+                "media_type": (item.get("media_info") or {}).get("type"),
+                "file": item.get("file"), "extension": item.get("file_ext"),
+                "bluray": item.get("bluray", False)
+            }, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            state = json.loads(run_go_helper("classic-subtitle", payload=payload, timeout=30))
+            if state == "sent":
+                self.info("ChineseSubFinder 已接收字幕任务")
+            elif state not in ("duplicate", "inactive"):
+                self.error("ChineseSubFinder 字幕任务未确认")
+        except (ValueError, TypeError, OSError, subprocess.SubprocessError):
+            self.error("ChineseSubFinder 字幕任务未确认")

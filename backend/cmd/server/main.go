@@ -37,9 +37,9 @@ import (
 )
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "classic-webhook" {
-		if err := httpserver.ClassicWebhookCommand(context.Background(), config.ApplicationPath(), os.Stdin, os.Stdout); err != nil {
-			slog.Error("classic event webhook unavailable")
+	if len(os.Args) == 2 && (os.Args[1] == "classic-webhook" || os.Args[1] == "classic-subtitle") {
+		if err := httpserver.ClassicPluginCommand(context.Background(), config.ApplicationPath(), os.Args[1], os.Stdin, os.Stdout); err != nil {
+			slog.Error("classic plugin delivery unavailable")
 			os.Exit(1)
 		}
 		return
