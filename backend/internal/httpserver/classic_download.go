@@ -60,6 +60,10 @@ func ClassicDownloadCommand(ctx context.Context, path, op string, in io.Reader, 
 	if op != "submit" {
 		return errManualConfiguration
 	}
+	return submitClassicDownload(ctx, dbPath, in, out, http.DefaultClient)
+}
+
+func submitClassicDownload(ctx context.Context, dbPath string, in io.Reader, out io.Writer, client *http.Client) error {
 	var q classicRequest
 	input := &io.LimitedReader{R: in, N: 16 << 20}
 	d := json.NewDecoder(input)
@@ -89,9 +93,9 @@ func ClassicDownloadCommand(ctx context.Context, path, op string, in io.Reader, 
 	if q.ClientType == "" {
 		q.ClientType = "aria2"
 	}
-	cloudRSS := (q.History.RSS != nil || q.History.Subscription != nil) && (q.ClientType == "pan115" || q.ClientType == "pikpak")
+	cloud := (q.ClientType == "pan115" || q.ClientType == "pikpak") && q.Magnet != "" && (q.History.RSS != nil || q.History.Subscription != nil || q.Channel == "WEB" && q.Source == "WEB")
 	item, err := store.Get(ctx, q.Downloader)
-	if err != nil || item.Enabled == 0 || item.Type != q.ClientType || (item.Type != "aria2" && item.Type != "qbittorrent" && item.Type != "transmission" && !cloudRSS) {
+	if err != nil || item.Enabled == 0 || item.Type != q.ClientType || (item.Type != "aria2" && item.Type != "qbittorrent" && item.Type != "transmission" && !cloud) {
 		return json.NewEncoder(out).Encode(map[string]bool{"rejected": true})
 	}
 	if q.Torrent == nil {
@@ -109,7 +113,7 @@ func ClassicDownloadCommand(ctx context.Context, path, op string, in io.Reader, 
 	if !sameClassicJSON(item.Config, q.Config) || !sameClassicJSON(item.DownloadDir, q.Directories) {
 		return json.NewEncoder(out).Encode(map[string]bool{"rejected": true})
 	}
-	service := downloadService{client: http.DefaultClient, downloaders: store}
+	service := downloadService{client: client, downloaders: store}
 	if item.Type == "qbittorrent" {
 		var identity torrentmeta.TransferMetadata
 		if q.Torrent != nil {

@@ -1,8 +1,10 @@
+import json
+import subprocess
+
 import log
 from app.utils.types import DownloaderType
-from config import Config
+from config import run_go_helper
 from app.downloader.client._base import _IDownloadClient
-from app.downloader.client._pypan115 import PyPan115
 
 
 class Pan115(_IDownloadClient):
@@ -12,68 +14,45 @@ class Pan115(_IDownloadClient):
     client_id = "pan115"
     client_type = DownloaderType.PAN115
     client_name = DownloaderType.PAN115.value
-    _client_config = {}
-
-    _client = None
-    cookie = None
-    lasthash = None
-    download_dir = []
     def __init__(self, config=None):
-        if config:
-            self._client_config = config
-        self.init_config()
-        self.connect()
-
-    def init_config(self):
-        if self._client_config:
-            self.cookie = self._client_config.get("cookie")
-            self.download_dir = self._client_config.get('download_dir') or []
-            if self.cookie:
-                self._client = PyPan115(cookie=self.cookie)
+        config = config or {}
+        self.cookie = config.get("cookie")
+        self.download_dir = config.get("download_dir") or []
 
     @classmethod
     def match(cls, ctype):
-        return True if ctype in [cls.client_id, cls.client_type, cls.client_name] else False
+        return ctype in (cls.client_id, cls.client_type, cls.client_name)
+
+    def _request(self, operation, **fields):
+        if not self.cookie:
+            return None
+        fields["cookie"] = self.cookie
+        try:
+            return json.loads(run_go_helper("pan115-client", operation, payload=json.dumps(fields).encode(),
+                                            timeout=120))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            log.warn(f"【115网盘】操作失败：{operation}")
+            return None
 
     def connect(self):
-        self._client.login()
+        return self.get_status()
 
     def get_status(self):
-        if not self._client:
-            return False
-        ret = self._client.login()
-        if not ret:
-            log.info(self._client.err)
-            return False
-        return True
+        return self._request("check") is True
 
     def get_torrents(self, ids=None, status=None, **kwargs):
-        tlist = []
-        if not self._client:
-            return tlist
-        ret, tasks = self._client.gettasklist(page=1)
-        if not ret:
-            log.info(f"【{self.client_type}】获取任务列表错误：{self._client.err}")
-            return tlist
-        if tasks:
-            for task in tasks:
-                if ids:
-                    if task.get("info_hash") not in ids:
-                        continue
-                if status:
-                    if task.get("status") not in status:
-                        continue
-                ret, tdir = self._client.getiddir(task.get("file_id"))
-                task["path"] = tdir
-                tlist.append(task)
+        if isinstance(ids, str):
+            ids = [ids]
+        if isinstance(status, int):
+            status = [status]
+        rows = self._request("tasks", ids=ids, statuses=status)
+        return rows or [], rows is None
 
-        return tlist or []
+    def get_completed_torrents(self, ids=None, **kwargs):
+        return self.get_torrents(ids=ids, status=[2])[0]
 
-    def get_completed_torrents(self, **kwargs):
-        return self.get_torrents(status=[2])
-
-    def get_downloading_torrents(self, **kwargs):
-        return self.get_torrents(status=[0, 1])
+    def get_downloading_torrents(self, ids=None, **kwargs):
+        return self.get_torrents(ids=ids, status=[0, 1])[0]
 
     def remove_torrents_tag(self, **kwargs):
         pass
@@ -82,22 +61,14 @@ class Pan115(_IDownloadClient):
         pass
 
     def add_torrent(self, content, download_dir=None, **kwargs):
-        if not self._client:
-            return False
         if isinstance(content, str):
-            ret, self.lasthash = self._client.addtask(tdir=download_dir, content=content)
-            if not ret:
-                log.error(f"【{self.client_type}】添加下载任务失败：{self._client.err}")
-                return None
-            return self.lasthash
-        else:
-            log.info(f"【{self.client_type}】暂时不支持非链接下载")
-            return None
+            return self._request("add", link=content, directory=download_dir)
+        return None
 
     def delete_torrents(self, delete_file, ids):
-        if not self._client:
-            return False
-        return self._client.deltask(thash=ids)
+        if isinstance(ids, (list, tuple)) and len(ids) == 1:
+            ids = ids[0]
+        return isinstance(ids, str) and self._request("delete", hash=ids) is True
 
     def start_torrents(self, ids):
         pass

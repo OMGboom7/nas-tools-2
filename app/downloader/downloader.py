@@ -380,6 +380,9 @@ class Downloader:
         downloader_conf = self.get_downloader_conf(downloader_id)
         sender = receipt_sender or (user_name if in_from == SearchType.WEB else None)
         clients = ("aria2", "qbittorrent", "transmission")
+        if in_from == SearchType.WEB and downloader_conf and downloader_conf.get("type") in ("pan115", "pikpak"):
+            sender = sender or "API"
+            clients += ("pan115", "pikpak")
         if rss_article is not None:
             sender = f"userrss:{rss_article['taskId']}"
             clients += ("pan115", "pikpak")

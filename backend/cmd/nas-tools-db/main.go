@@ -24,6 +24,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/mediasync"
 	"github.com/0xforee/nas-tools/backend/internal/notificationtemplate"
 	"github.com/0xforee/nas-tools/backend/internal/organization"
+	"github.com/0xforee/nas-tools/backend/internal/pan115"
 	"github.com/0xforee/nas-tools/backend/internal/pluginpage"
 	"github.com/0xforee/nas-tools/backend/internal/recognitioncache"
 	"github.com/0xforee/nas-tools/backend/internal/rsstaskconfig"
@@ -313,6 +314,13 @@ func main() {
 	if len(os.Args) == 3 && os.Args[1] == "download-paths" {
 		if err := downloadpaths.Command(os.Args[2], os.Stdin, os.Stdout); err != nil {
 			slog.Error("download directories unavailable", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "pan115-client" {
+		if err := pan115.ClassicCommand(context.Background(), os.Args[2], os.Stdin, os.Stdout, nil); err != nil {
+			slog.Error("115 operation failed", "error", err)
 			os.Exit(1)
 		}
 		return
