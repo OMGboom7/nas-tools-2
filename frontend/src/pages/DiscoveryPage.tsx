@@ -68,7 +68,7 @@ export function DiscoveryPage({ session, currentPath, onNavigate, onLogout, onSe
   return <WorkspaceLayout user={session.user} currentPath={currentPath} section="探索" page="发现"
     onNavigate={onNavigate} onLogout={onLogout}>
     <div className="discovery-page">
-      <header className="discovery-heading"><div><p className="eyebrow">DISCOVERY</p><h1>发现下一部</h1><p className="summary">浏览趋势、热门和最新影视，并使用已有默认规则直接加入订阅。</p></div></header>
+      <header className="discovery-heading"><div><p className="eyebrow">DISCOVERY</p><h1>发现下一部</h1><p className="summary">浏览趋势、热门和最新影视，并使用已有默认规则直接加入订阅。</p></div><a href="/discovery_person">搜索演员</a></header>
       <div className="discovery-categories" aria-label="探索分类">{categories.map(([value, label]) => <button key={value} type="button"
         className={category === value ? "is-active" : ""} aria-pressed={category === value} onClick={() => chooseCategory(value)}>{label}</button>)}</div>
       {notice && <div className="subscription-notice is-success" role="status">{notice}</div>}

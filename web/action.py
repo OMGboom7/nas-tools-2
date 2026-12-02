@@ -4061,14 +4061,12 @@ class WebAction:
         根据TMDBID或关键字查询TMDB演员
         """
         tmdbid = data.get("tmdbid")
-        mtype = MediaType.MOVIE if data.get("type") in MovieTypes else MediaType.TV
-        keyword = data.get("keyword")
-        if not tmdbid and not keyword:
+        if not tmdbid and not data.get("keyword"):
             return {"code": 1, "msg": "未指定TMDBID或关键字"}
-        if tmdbid:
-            result = Media().get_tmdb_cats(tmdbid=tmdbid, mtype=mtype)
-        else:
-            result = Media().search_tmdb_person(name=keyword)
+        try:
+            result = json.loads(run_go_helper("tmdb-people", "lookup", payload=json.dumps(data).encode(), timeout=100))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            result = []
         return {"code": 0, "data": result}
 
     @staticmethod

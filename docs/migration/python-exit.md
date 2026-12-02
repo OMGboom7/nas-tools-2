@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 演员姓名搜索、影视演员表和原刮削器使用的人物别名查询已迁入 Go。React 探索页和旧 `/discovery_person` 书签可按姓名或影视编号进入作品列表。旧网页命令 `media_person` 保留搜索与演员表各自的字段。重名和同一演员的多个角色维持原顺序；别名查询失败或人物编号不匹配时保留搜索返回的姓名。已删除两份 Python TMDB 客户端及原电影、剧集客户端的演员表请求。[Go 人物查询](../../backend/internal/httpserver/tmdb_people.go) · [兼容回归](../../backend/internal/httpserver/tmdb_people_test.go)
+
+隔离 Chrome 通过本机模拟 TMDB 验证了姓名搜索、中文别名、原名回退、进入参演作品、浏览器后退与刷新以及演员表旧书签。刮削整包和相关 HTTP 竞态测试、363 项前端测试、生产构建、Go 静态检查及两份发行程序的 Linux amd64 静态构建通过。Python 源文件从 232 个减至 230 个。旧 REST 接口已注册 149/165，仍剩 16 个；真实 TMDB、NAS 和候选镜像运行验收仍待完成。
+
 2026-12-02 人物参演作品已接入 Go。旧接口 `POST /api/v1/media/person`、网页命令 `person_medias`、React 演职人员列表和原人物作品书签共用 Go 查询。电影、电视剧及混合查询按 TMDB 返回的演出顺序每页显示 20 条，保留重复角色记录、缺图作品和原评分格式。旧推荐页通过 Go 助手查询作品。已移除 Python 的人物作品查询和三种取数方法。[接口与分页](../../backend/internal/httpserver/person_credits.go) · [兼容回归](../../backend/internal/httpserver/person_credits_test.go)
 
 隔离 Chrome 通过本机模拟 TMDB 验证了从演员进入作品、第二页、类型筛选、媒体链接、浏览器后退和刷新。相关 Go 竞态测试、362 项前端测试、生产构建、Go 静态检查和两份发行程序的本机及 Linux amd64 构建通过。旧 REST 接口已注册 149/165，剩余 16 个，分布在 9 个领域。仓库仍有 232 个 Python 文件，真实 TMDB、NAS 和候选镜像运行验收仍待完成。

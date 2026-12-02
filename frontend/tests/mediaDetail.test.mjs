@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 async function load(path) { const { outputText } = ts.transpileModule(readFileSync(new URL(path, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }); return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`); }
-const { getPersonCredits, getMediaDetail, getMediaSeason, getRelatedMedia, getMediaPlayback, subscribeMediaDetail } = await load("../src/api/client.ts");
+const { getPeople, getPersonCredits, getMediaDetail, getMediaSeason, getRelatedMedia, getMediaPlayback, subscribeMediaDetail } = await load("../src/api/client.ts");
 const { mediaDetailPath, parseMediaDetailPath, isMediaSeasonSubscribed } = await load("../src/utils/mediaDetail.ts");
 const cache = { displayOnly: true, state: "unavailable", generation: "", libraries: [] };
 const detail = { id: "200", kind: "tv", sourceId: "200", title: "Series", year: "2025", seasons: [{ number: 0 }, { number: 1 }, { number: 2 }], cast: [], crew: [], genres: [], facts: [], warnings: [], subscriptions: [{ id: "1", season: "S01" }], subscribed: true, subscriptionsKnown: true, cache };
@@ -59,4 +59,17 @@ test("人物作品保留筛选、页码和登录身份", async (t) => {
   await assert.rejects(getPersonCredits("token", "../7", "MOV", 1));
   await assert.rejects(getPersonCredits("token", "7", "MOV", 0));
   assert.deepEqual(paths, ["/api/v1/media/people/7/credits?page=2", "/api/v1/media/people/7/credits?page=1&type=TV"]);
+});
+
+test("演员姓名与媒体演员表使用原生查询", async (t) => {
+  const paths = [];
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    assert.equal(options.headers.Authorization, "token");
+    paths.push(path);
+    return response([{ id: 3, name: "陈华", role: "Chen", image: "" }]);
+  });
+  assert.equal((await getPeople("token", "", "ALL", "A & B"))[0].name, "陈华");
+  await getPeople("token", "11", "TV", "ignored");
+  await assert.rejects(getPeople("token", "../", "MOV", ""));
+  assert.deepEqual(paths, ["/api/v1/media/people?keyword=A+%26+B", "/api/v1/media/people?tmdbid=11&type=TV"]);
 });

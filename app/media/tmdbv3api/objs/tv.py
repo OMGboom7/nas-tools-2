@@ -27,7 +27,6 @@ class TV(TMDb):
         "translations": "/tv/%s/translations",
         "season_details": "/tv/%s/season/%s",
         "alternative_titles": "/tv/%s/alternative_titles",
-        "credits": "/tv/%s/credits",
         "discover": "/discover/tv",
         "images": "/tv/%s/images"
     }
@@ -211,14 +210,6 @@ class TV(TMDb):
         :return:
         """
         return AsObj(**self._call(self._urls["alternative_titles"] % tv_id, ""))
-
-    def credits(self, tv_id):
-        """
-        Get the cast and crew for a TV show.
-        :param tv_id:
-        :return:
-        """
-        return AsObj(**self._call(self._urls["credits"] % tv_id, ""))
 
     def discover(self, page):
         """

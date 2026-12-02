@@ -718,6 +718,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	mux.HandleFunc("GET /api/v1/media/details/tv/{id}/seasons/{season}", mediaDetails.serveSeason)
 	mux.HandleFunc("GET /api/v1/media/details/{kind}/{id}/related/{relation}", mediaDetails.serveRelated)
 	mux.HandleFunc("GET /api/v1/media/details/{kind}/{id}/playback", mediaDetails.servePlayback)
+	mux.HandleFunc("GET /api/v1/media/people", mediaDetails.servePeople)
 	mux.HandleFunc("GET /api/v1/media/people/{id}/credits", mediaDetails.servePersonCredits)
 	mux.HandleFunc("POST /api/v1/media/person", mediaDetails.servePersonCredits)
 	mux.HandleFunc("POST /api/v1/media/detail", mediaDetails.serveDetail)
@@ -1028,7 +1029,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		mux.HandleFunc("POST /api/v1/sync/file/hardlinks", plugins.hardlinkForm(fileHardlinks, "filepath"))
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
-	commandHandlers := map[string]http.HandlerFunc{"person_medias": mediaDetails.servePersonCredits}
+	commandHandlers := map[string]http.HandlerFunc{"person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
 	if nativeAuth != nil || cfg.DisableLegacy {
 		mux.HandleFunc("POST /api/v1/library/sync/start", mediaSync.compatSyncStart)
 		commandHandlers["start_mediasync"] = mediaSync.compatSyncStart

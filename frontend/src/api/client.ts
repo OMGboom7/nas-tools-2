@@ -503,6 +503,19 @@ export type DiscoveryData = {
   cache?: MediaCacheSummary;
 };
 export type MediaDetailKind = "movie" | "tv";
+export type PersonResult = { id: number; name: string; image: string; role: string | null };
+
+export async function getPeople(token: string, id: string, type: string, keyword: string, signal?: AbortSignal): Promise<PersonResult[]> {
+  if (id && !/^[1-9]\d{0,18}$/.test(id) || !id && !keyword.trim()) throw new ApiError("请输入媒体编号或演员姓名", 400);
+  const query = new URLSearchParams(id ? { tmdbid: id, type } : { keyword });
+  const response = await fetch(`/api/v1/media/people?${query}`, { headers: { Authorization: token }, signal });
+  const result = await readResponse<PersonResult[]>(response);
+  if (!result.success || !Array.isArray(result.data) || result.data.some(row => !Number.isSafeInteger(row.id) || row.id <= 0 || typeof row.name !== "string")) {
+    throw new ApiError(result.message || "人物资料暂时无法读取", result.code);
+  }
+  return result.data;
+}
+
 export type PersonCredits = {
   total: number;
   items: { id: number | null; title: string | null; type: "MOV" | "TV"; media_type: string; year: string; image: string }[];

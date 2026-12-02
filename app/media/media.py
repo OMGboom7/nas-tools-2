@@ -8,12 +8,10 @@ from threading import RLock
 
 from cachetools import TTLCache, cached
 
-import zhconv
-
 import log
 from app.helper import MetaHelper
 from app.media.meta.metainfo import MetaInfo
-from app.media.tmdbv3api import TMDb, Search, Movie, TV, Person, Find, TMDbException, Discover, Trending, Episode, Genre
+from app.media.tmdbv3api import TMDb, Movie, TV, Find, TMDbException, Discover, Trending, Episode, Genre
 from app.media.tmdbv3api.as_obj import AsObj
 from app.utils import PathUtils, EpisodeFormat, NumberUtils, StringUtils
 from app.utils.types import MediaType
@@ -39,14 +37,30 @@ def _tmdb_detail(query):
     return AsObj(**result) if result is not None else None
 
 
+@cached(cache=TTLCache(maxsize=512, ttl=6 * 60 * 60), lock=RLock())
+def _person_alias_bytes(payload, config_revision):
+    return run_go_helper("tmdb-people", "aliases", payload=payload, timeout=25)
+
+
+def _tmdb_people(action, query):
+    try:
+        payload = json.dumps(query).encode()
+        if action == "aliases":
+            with open(os.environ["NASTOOL_CONFIG"], "rb") as config_file:
+                revision = hashlib.sha256(config_file.read()).digest()
+            # Each scraper caller appends to its own list of names.
+            return json.loads(_person_alias_bytes(payload, revision))
+        return json.loads(run_go_helper("tmdb-people", action, payload=payload, timeout=100))
+    except (KeyError, OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
 class Media:
     # TheMovieDB
     tmdb = None
-    search = None
     movie = None
     tv = None
     episode = None
-    person = None
     find = None
     trending = None
     discover = None
@@ -84,12 +98,10 @@ class Media:
             # 调试模式
             self.tmdb.debug = False
             # 查询对象
-            self.search = Search()
             self.movie = Movie()
             self.tv = TV()
             self.episode = Episode()
             self.find = Find()
-            self.person = Person()
             self.trending = Trending()
             self.discover = Discover()
             self.genre = Genre()
@@ -131,18 +143,6 @@ class Media:
         except (KeyError, OSError, ValueError, TypeError, subprocess.SubprocessError):
             log.warn("【Meta】媒体名称识别服务暂不可用")
             return None
-
-    def search_tmdb_person(self, name):
-        """
-        搜索TMDB演员信息
-        """
-        if not self.search:
-            return []
-        try:
-            return self.__dict_tmdbpersons(self.search.people({"query": name}))
-        except Exception as err:
-            print(str(err))
-            return []
 
     def get_tmdb_info(self, mtype: MediaType,
                       tmdbid,
@@ -418,29 +418,6 @@ class Media:
                 log.error("【Rmt】发生错误：%s - %s" % (str(err), traceback.format_exc()))
         # 循环结束
         return return_media_infos
-
-    def __dict_tmdbpersons(self, infos, chinese=True):
-        """
-        TMDB人员信息转为字典
-        """
-        if not infos:
-            return []
-        ret_infos = []
-        for info in infos:
-            if chinese:
-                name = self.get_tmdbperson_chinese_name(person_id=info.get("id")) or info.get("name")
-            else:
-                name = info.get("name")
-            tmdbid = info.get("id")
-            image = Config().get_tmdbimage_url(info.get("profile_path"), prefix="h632") \
-                if info.get("profile_path") else ""
-            ret_infos.append({
-                "id": tmdbid,
-                "name": name,
-                "role": info.get("name") if info.get("name") != name else "",
-                "image": image
-            })
-        return ret_infos
 
     @staticmethod
     def __dict_tmdbinfos(infos, mtype=None, poster_filter=False):
@@ -847,24 +824,9 @@ class Media:
                 directors.append(crew)
         return directors, actors
 
-    def get_tmdb_cats(self, mtype, tmdbid):
-        """
-        获取TMDB的演员列表
-        :param: mtype: 媒体类型
-        :param: tmdbid: TMDBID
-        """
-        try:
-            if mtype == MediaType.MOVIE:
-                if not self.movie:
-                    return []
-                return self.__dict_media_casts(self.movie.credits(tmdbid).get("cast"))
-            else:
-                if not self.tv:
-                    return []
-                return self.__dict_media_casts(self.tv.credits(tmdbid).get("cast"))
-        except Exception as err:
-            print(str(err))
-        return []
+    @staticmethod
+    def get_tmdb_cats(mtype, tmdbid):
+        return _tmdb_people("lookup", {"tmdbid": tmdbid, "type": "MOV" if mtype == MediaType.MOVIE else "TV"})
 
     @staticmethod
     def get_tmdb_genres_names(tmdbinfo):
@@ -1104,51 +1066,11 @@ class Media:
                     return title
         return tmdbinfo.get("title") if tmdbinfo.get("media_type") == MediaType.MOVIE else tmdbinfo.get("name")
 
-    def get_tmdbperson_chinese_name(self, person_id=None, person_info=None):
-        """
-        查询TMDB人物中文名称
-        """
-        if not self.person:
-            return ""
-        if not person_info and not person_id:
-            return ""
-        # 返回中文名
-        name = ""
-        # 所有别名
-        alter_names = []
-        try:
-            if not person_info:
-                person_info = self.person.details(person_id)
-            if person_info:
-                aka_names = person_info.get("also_known_as", []) or []
-            else:
-                return ""
-        except Exception as err:
-            print(str(err))
-            return ""
-        for aka_name in aka_names:
-            if StringUtils.is_chinese(aka_name):
-                alter_names.append(aka_name)
-        if len(alter_names) == 1:
-            name = alter_names[0]
-        elif len(alter_names) > 1:
-            for alter_name in alter_names:
-                if alter_name == zhconv.convert(alter_name, 'zh-hans'):
-                    name = alter_name
-        return name
-
-    def get_tmdbperson_aka_names(self, person_id):
-        """
-        查询人物又名
-        """
-        if not self.person:
+    @staticmethod
+    def get_tmdbperson_aka_names(person_id):
+        if not person_id:
             return []
-        try:
-            aka_names = self.person.details(person_id).get("also_known_as", []) or []
-            return aka_names
-        except Exception as err:
-            print(str(err))
-            return []
+        return _tmdb_people("aliases", {"personid": person_id})
 
     def get_random_discover_backdrop(self):
         """

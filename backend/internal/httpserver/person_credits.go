@@ -35,19 +35,11 @@ func personCredits(ctx context.Context, store *config.Store, transport http.Roun
 	if !numericTMDBID(id) {
 		return result, errors.New("无效的人物编号")
 	}
-	settings, err := store.Snapshot()
+	people, err := openTMDBPeople(store, transport)
 	if err != nil {
 		return result, err
 	}
-	app := objectValue(settings["app"])
-	proxies := objectValue(app["proxies"])
-	if text(proxies["https"]) != "" {
-		transport, err = siteProxyTransport(transport, proxies, "https")
-		if err != nil {
-			return result, err
-		}
-		defer (&http.Client{Transport: transport}).CloseIdleConnections()
-	}
+	defer people.close()
 	endpoint := "combined_credits"
 	switch kind {
 	case "MOV", "电影":
@@ -55,12 +47,6 @@ func personCredits(ctx context.Context, store *config.Store, transport http.Roun
 	case "":
 	default:
 		endpoint = "tv_credits"
-	}
-	adult := objectValue(settings["media"])["tmdb_include_adult"]
-	extra := map[string]string{"include_adult": strconv.FormatBool(adult == true || adult == "True")}
-	raw, err := requestTMDBDetail(ctx, settings, transport, "/person/"+strings.TrimSpace(id)+"/"+endpoint, "", extra, 16<<20)
-	if err != nil {
-		return result, err
 	}
 	var credits struct {
 		ID   *int64
@@ -74,7 +60,7 @@ func personCredits(ctx context.Context, store *config.Store, transport http.Roun
 			Vote                  json.Number `json:"vote_average"`
 		}
 	}
-	if err := json.Unmarshal(raw, &credits); err != nil {
+	if err := people.read(ctx, "/person/"+strings.TrimSpace(id)+"/"+endpoint, "", nil, 16<<20, &credits); err != nil {
 		return result, err
 	}
 	number, _ := strconv.ParseInt(strings.TrimSpace(id), 10, 64)
@@ -93,10 +79,6 @@ func personCredits(ctx context.Context, store *config.Store, transport http.Roun
 	start, end := (page-1)*size, page*size
 	if page < 0 {
 		start, end = max(0, result.Total+start), result.Total+end
-	}
-	imageBase := strings.TrimRight(text(app["tmdb_image_url"]), "/")
-	if imageBase == "" {
-		imageBase = "https://image.tmdb.org"
 	}
 	for _, entry := range credits.Cast[start:min(end, result.Total)] {
 		entryType, label, title, date := "TV", "电视剧", entry.Name, entry.Air
@@ -117,7 +99,7 @@ func personCredits(ctx context.Context, store *config.Store, transport http.Roun
 		result.Items = append(result.Items, personCredit{
 			ID: entry.ID, OriginalID: entry.ID, TMDBID: entry.ID,
 			Type: entryType, MediaType: label, Title: title, Year: date[:min(4, len(date))],
-			Vote: [1]float64{vote}, Image: tmdbImageURL(imageBase, entry.Poster), Overview: entry.Overview,
+			Vote: [1]float64{vote}, Image: tmdbImageURL(people.imageBase, entry.Poster), Overview: entry.Overview,
 		})
 	}
 	return result, nil

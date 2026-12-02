@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { login, logout, type AuthSession } from "./api/client";
 import { clearSession, loadSession, saveSession } from "./auth/storage";
+import { PeoplePage } from "./pages/PeoplePage";
 import { PersonCreditsPage } from "./pages/PersonCreditsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
@@ -25,7 +26,7 @@ const MediaDetailPage = lazy(() => import("./pages/MediaDetailPage").then((modul
 
 function currentRoute() {
   const { pathname, search } = window.location;
-  return pathname === "/tmdbcache" || pathname === "/recommend" ? pathname + search : pathname;
+  return ["/tmdbcache", "/recommend", "/discovery_person"].includes(pathname) ? pathname + search : pathname;
 }
 
 export function App() {
@@ -69,6 +70,12 @@ export function App() {
   }
 
   if (!session) return <LoginPage onLogin={handleLogin} />;
+  if (path === "/discovery_person" || path.startsWith("/discovery_person?")) {
+    const query = new URLSearchParams(path.slice("/discovery_person".length));
+    return <WorkspaceLayout user={session.user} currentPath="/discover" section="媒体" page="演员" onNavigate={handleNavigate} onLogout={handleLogout}>
+      <PeoplePage key={JSON.stringify([session.token, path])} token={session.token} query={query} onSessionExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
+  }
   if (path.startsWith("/recommend?")) {
     const query = new URLSearchParams(path.slice("/recommend?".length));
     if (query.get("subtype") === "person") {
