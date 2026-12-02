@@ -149,10 +149,14 @@ func newRuntimeHandler(workerContext context.Context, cfg config.Config, transpo
 	}
 	if workerContext != nil {
 		waitOthers := wait
+		waitBrush := func() {}
+		if cfg.ApplicationConfigPath != "" && (cfg.DisableLegacy || cfg.ManagedBrush) {
+			waitBrush = startBrushSchedule(workerContext, cfg.ApplicationConfigPath, !cfg.DisableLegacy)
+		}
 		waitDisk := startDiskSpace(workerContext, runner.archivePlugin.disk)
 		waitFeed := startMTeamFeed(workerContext, runner.archivePlugin.mteamFeed)
 		waitIndexers := startIndexerPluginWorker(workerContext, runner.indexerPlugins)
-		wait = func() { waitOthers(); waitDisk(); waitFeed(); waitIndexers() }
+		wait = func() { waitOthers(); waitBrush(); waitDisk(); waitFeed(); waitIndexers() }
 	}
 	return handler, wait, nil
 }

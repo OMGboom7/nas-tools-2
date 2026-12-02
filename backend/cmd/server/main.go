@@ -60,6 +60,13 @@ func main() {
 		return
 	}
 
+	if len(os.Args) == 2 && os.Args[1] == "brush-scheduler" {
+		if err := httpserver.BrushScheduleCommand(config.ApplicationPath(), os.Stdin); err != nil {
+			slog.Error("brush maintenance scheduler unavailable")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "brush-account" {
 		if err := httpserver.BrushAccountCommand(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin, os.Stdout); err != nil {
 			slog.Error("brush maintenance accounting unavailable")

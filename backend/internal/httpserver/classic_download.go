@@ -268,6 +268,10 @@ func sameClassicJSON(saved string, seen json.RawMessage) bool {
 }
 
 func deliverClassicNotices(ctx context.Context, path, dbPath string) error {
+	return deliverScopedNotices(ctx, path, dbPath, (*bus.Store).PendingClassicNotices)
+}
+
+func deliverScopedNotices(ctx context.Context, path, dbPath string, list func(*bus.Store, context.Context) ([]bus.Delivery, error)) error {
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=rw&_pragma=busy_timeout(5000)"}).String())
 	if err != nil {
 		return err
@@ -287,7 +291,7 @@ func deliverClassicNotices(ctx context.Context, path, dbPath string) error {
 		defer g.Close()
 	}
 	api := businessNotifications{queue: bus.New(db), service: notificationService{client: http.DefaultClient, config: config.NewStore(path)}}
-	pending, err := api.queue.PendingClassicNotices(call)
+	pending, err := list(api.queue, call)
 	if err != nil {
 		return err
 	}

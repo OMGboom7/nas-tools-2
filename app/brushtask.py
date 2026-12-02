@@ -17,7 +17,7 @@ from app.message import Message
 from app.sites import Sites
 from app.utils import StringUtils, ExceptionUtils
 from app.utils.commons import singleton
-from config import BRUSH_REMOVE_TORRENTS_INTERVAL, Config, run_go_helper
+from config import Config, go_helper_path, run_go_helper
 
 
 def _brush_download(operation, **values):
@@ -68,6 +68,7 @@ class BrushTask(object):
     dbhelper = None
     rsshelper = None
     downloader = None
+    _maintenance = None
     _scheduler = None
     _brush_tasks = {}
     _torrents_cache = set()
@@ -120,16 +121,17 @@ class BrushTask(object):
                         log.error(f"任务 {task.get('name')} 运行周期格式不正确")
             # 正常运行任务数
             running_task = len(self._scheduler.get_jobs())
-            # 启动删种任务
             if running_task > 0:
-                self._scheduler.add_job(func=self.remove_tasks_torrents,
-                                        trigger='interval',
-                                        seconds=BRUSH_REMOVE_TORRENTS_INTERVAL)
                 # 启动
                 self._scheduler.print_jobs()
                 self._scheduler.start()
 
                 log.info(f"{running_task} 个刷流服务正常启动")
+
+        # 旧部署只负责子进程的生命周期，Go 同时处理待发送通知。
+        if os.environ.get("NASTOOL_BRUSH_MAINTENANCE_OWNER") != "go":
+            self._maintenance = subprocess.Popen([go_helper_path(), "brush-scheduler"],
+                                                 stdin=subprocess.PIPE)
 
     def load_brushtasks(self):
         """
@@ -337,59 +339,6 @@ class BrushTask(object):
                 continue
         log.info("【Brush】任务 %s 本次添加了 %s 个下载" % (task_name, success_count))
 
-    def remove_tasks_torrents(self):
-        """
-        根据条件检查所有任务下载完成的种子，按条件进行删除，并更新任务数据
-        由定时服务调用
-        """
-
-        def __send_message(_task_name, _delete_type, _torrent_name, _download_name, _torrent_size,
-                           _download_size, _upload_size, _ratio, _add_time):
-            """
-            发送删种消息
-            """
-            _msg_title = f"【刷流任务 {_task_name} 删除做种】"
-            _msg_text = f"下载器名：{_download_name}\n" \
-                        f"种子名称：{_torrent_name}\n" \
-                        f"种子大小：{_torrent_size}\n" \
-                        f"已下载量：{_download_size}\n" \
-                        f"已上传量：{_upload_size}\n" \
-                        f"分享比率：{_ratio}\n" \
-                        f"添加时间：{_add_time}\n" \
-                        f"删除时间：{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time()))}\n" \
-                        f"删除规则：{_delete_type}"
-            self.message.send_brushtask_remove_message(title=_msg_title, text=_msg_text)
-
-        log.debug("【Brush】删种任务检查开始运行")
-        # 遍历所有任务
-        for taskid, taskinfo in self._brush_tasks.items():
-            if taskinfo.get("state") == 'N':
-                continue
-            try:
-                downloader_id = taskinfo.get("downloader")
-                task_name = taskinfo.get("name")
-                sendmessage = taskinfo.get("sendmessage")
-                request = dict(taskID=int(taskid), downloader=str(downloader_id))
-                notices = json.loads(run_go_helper("brush-account", "run",
-                                                   payload=json.dumps(request).encode(), timeout=130))
-                for notice in notices:
-                    if notice["Action"] == "pending":
-                        log.warn(f"【Brush】{notice['Name']} 已登记删除请求，仍在下载器中，等待核对")
-                    if not sendmessage:
-                        continue
-                    if notice["Action"] == "throttle":
-                        self.message.send_brushtask_remove_message(
-                            f"【刷流任务 {task_name} 限免结束】",
-                            f"开启下载限速，限免截止时间：{notice['Deadline']}，种子名称：{notice['Name']}")
-                    elif notice["Action"] == "remove":
-                        __send_message(task_name, notice["Reason"], notice["Name"], notice["Client"],
-                                       StringUtils.str_filesize(notice["Size"]),
-                                       StringUtils.str_filesize(notice["Downloaded"]),
-                                       StringUtils.str_filesize(notice["Uploaded"]), round(notice["Ratio"], 2),
-                                       time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(notice["Added"])))
-            except Exception as e:
-                ExceptionUtils.exception_traceback(e)
-
     def __download_torrent(self,
                            taskinfo,
                            rss_rule,
@@ -501,6 +450,14 @@ class BrushTask(object):
         停止服务
         """
         try:
+            if self._maintenance is not None:
+                self._maintenance.stdin.close()
+                try:
+                    self._maintenance.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    self._maintenance.kill()
+                    self._maintenance.wait()
+                self._maintenance = None
             if self._scheduler:
                 self._scheduler.remove_all_jobs()
                 if self._scheduler.running:

@@ -20,13 +20,19 @@ import (
 const brushAccountingSchema = `
 CREATE TABLE IF NOT EXISTS GO_BRUSH_SCAN(task INTEGER PRIMARY KEY,token TEXT NOT NULL,scope TEXT NOT NULL,phase TEXT NOT NULL,choices TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS GO_BRUSH_USAGE(row_id INTEGER PRIMARY KEY, identity TEXT NOT NULL, client TEXT NOT NULL, uploaded INTEGER NOT NULL,downloaded INTEGER NOT NULL, removing INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS GO_BRUSH_NOTICE_INTENT(row_id INTEGER NOT NULL,action TEXT NOT NULL,identity TEXT NOT NULL,client TEXT NOT NULL,deadline TEXT NOT NULL,event_key TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(row_id,action));
+CREATE TRIGGER IF NOT EXISTS go_brush_notice_clear AFTER DELETE ON SITE_BRUSH_TORRENTS BEGIN DELETE FROM GO_BRUSH_NOTICE_INTENT WHERE row_id=OLD.ID; END;
 CREATE TRIGGER IF NOT EXISTS go_brush_usage_clear AFTER DELETE ON SITE_BRUSH_TORRENTS BEGIN DELETE FROM GO_BRUSH_USAGE WHERE row_id=OLD.ID; END;
 CREATE TRIGGER IF NOT EXISTS go_brush_scan_clear AFTER DELETE ON SITE_BRUSH_TASK BEGIN DELETE FROM GO_BRUSH_SCAN WHERE task=OLD.ID; END;`
 
 type brushAccountingRequest struct {
 	brushMaintenanceRequest
-	Token  string
-	Absent []string
+	Token         string
+	Absent        []string
+	nativeNotices bool
+	link          string
+	notices       map[string]brushNotice
+	limitID       string
 }
 type brushAccountRow struct {
 	ID             int64
@@ -177,11 +183,27 @@ func accountBrushScan(ctx context.Context, db *sql.DB, op string, q brushAccount
 		choices = string(encoded)
 		result = decisions
 		phase = "planned"
-	case "check":
+	case "check", "limit-intent", "limited":
 		if phase != "planned" {
 			return nil, errBrushDetail
 		}
-		return true, nil
+		if op == "check" {
+			return true, nil
+		}
+		r, ok := active[q.limitID]
+		if !ok {
+			return nil, errBrushDetail
+		}
+		n := q.notices[q.limitID]
+		if op == "limit-intent" {
+			err = saveBrushNotice(ctx, tx, q, r, client, n)
+		} else {
+			err = confirmBrushNotice(ctx, tx, q, r, client, "throttle", n.Deadline)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return true, tx.Commit()
 	case "issue":
 		if phase != "planned" {
 			return nil, errBrushDetail
@@ -194,6 +216,11 @@ func accountBrushScan(ctx context.Context, db *sql.DB, op string, q brushAccount
 			r, ok := active[id]
 			if !ok {
 				return nil, errBrushDetail
+			}
+			if q.nativeNotices {
+				if err = saveBrushNotice(ctx, tx, q, r, client, q.notices[id]); err != nil {
+					return nil, err
+				}
 			}
 			if err = fuzzyOne(tx.ExecContext(ctx, "UPDATE GO_BRUSH_USAGE SET removing=1 WHERE row_id=? AND identity=? AND client=? AND removing=0", r.ID, r.Identity, client)); err != nil {
 				return nil, err
@@ -239,6 +266,9 @@ func finishBrushScan(ctx context.Context, tx *sql.Tx, q brushAccountingRequest, 
 		}
 		removed++
 		if removing {
+			if err = confirmBrushNotice(ctx, tx, q, r, client, "remove", ""); err != nil {
+				return err
+			}
 			_, err = tx.ExecContext(ctx, "UPDATE SITE_BRUSH_TORRENTS SET DOWNLOAD_ID='0',TORRENT_SIZE=? WHERE ID=?", strconv.FormatInt(up, 10)+","+strconv.FormatInt(down, 10), r.ID)
 			if err == nil {
 				_, err = tx.ExecContext(ctx, "DELETE FROM GO_BRUSH_USAGE WHERE row_id=?", r.ID)

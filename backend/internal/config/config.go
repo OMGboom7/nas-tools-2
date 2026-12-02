@@ -15,6 +15,7 @@ type Config struct {
 	SiteCatalogPath       string
 	DefaultCategoryPath   string
 	DisableLegacy         bool
+	ManagedBrush          bool
 	ManagedDiskSpace      bool
 	ManagedMTeamFeed      bool
 	ManagedIndexerPlugins bool
@@ -51,6 +52,7 @@ func FromEnv() (Config, error) {
 		SiteCatalogPath:       os.Getenv("NASTOOL_SITE_CATALOG"),
 		DefaultCategoryPath:   os.Getenv("NASTOOL_DEFAULT_CATEGORY"),
 		DisableLegacy:         native,
+		ManagedBrush:          os.Getenv("NASTOOL_BRUSH_MAINTENANCE_OWNER") == "go",
 		ManagedDiskSpace:      os.Getenv("NASTOOL_DISK_SPACE_OWNER") == "go",
 		ManagedMTeamFeed:      os.Getenv("NASTOOL_MTEAM_RSS_OWNER") == "go",
 		ManagedIndexerPlugins: os.Getenv("NASTOOL_INDEXER_PLUGINS_OWNER") == "go",

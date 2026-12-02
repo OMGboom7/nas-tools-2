@@ -121,20 +121,33 @@ func executeBrushMaintenance(ctx context.Context, db *sql.DB, q brushAccountingR
 	}
 	decisions := res.(map[string]brushDecision)
 	notices := []brushNotice{}
+	q.notices = make(map[string]brushNotice)
 	for _, id := range start.IDs {
 		t := observed[id]
 		d := decisions[id]
+		q.notices[id] = brushNotice{t, d, name}
 		if d.Action == "pending" {
 			notices = append(notices, brushNotice{t, d, name})
 		}
 		if d.Action == "throttle" && !t.Limited {
-			if _, err = accountBrushScan(ctx, db, "check", q); err != nil {
+			op := "check"
+			q.limitID = id
+			if q.nativeNotices {
+				op = "limit-intent"
+			}
+			if _, err = accountBrushScan(ctx, db, op, q); err != nil {
 				return nil, err
 			}
 			if err = c.LimitBrushTask(ctx, id); err != nil {
 				return nil, err
 			}
 			notices = append(notices, brushNotice{t, d, name})
+		}
+		if d.Action == "throttle" && q.nativeNotices {
+			q.limitID = id
+			if _, err = accountBrushScan(ctx, db, "limited", q); err != nil {
+				return nil, err
+			}
 		}
 	}
 	res, err = accountBrushScan(ctx, db, "issue", q)
