@@ -2078,15 +2078,11 @@ class WebAction:
                                                    page=CurrentPage)
 
         # 补充存在与订阅状态
-        for res in res_list:
-            fav, rssid, item_url = self.get_media_exists_info(mtype=res.get("type"),
-                                                              title=res.get("title"),
-                                                              year=res.get("year"),
-                                                              mediaid=res.get("id"))
-            res.update({
-                'fav': fav,
-                'rssid': rssid
-            })
+        if res_list:
+            queries = [self._media_state_query(res.get("type"), res.get("title"), res.get("year"), res.get("id"))
+                       for res in res_list]
+            for res, state in zip(res_list, DbHelper().media_states(queries)):
+                res.update({"fav": state["fav"], "rssid": state["rssid"]})
         return {"code": 0, "Items": res_list}
 
     @staticmethod
@@ -3167,10 +3163,6 @@ class WebAction:
             page = DbHelper().grouped_search_results()
         except SearchResultsUnavailable as err:
             return {"code": -1, "msg": str(err), "total": 0, "result": {}}
-        for item in page["result"].values():
-            if item["tmdbid"]:
-                item["fav"], item["rssid"], _ = self.get_media_exists_info(
-                    mtype=item["type_key"], title=item["title"], year=item["year"], mediaid=item["tmdbid"])
         return page
 
     @staticmethod
@@ -4112,53 +4104,16 @@ class WebAction:
         return {"code": 0, "msg": "保存成功"}
 
     @staticmethod
+    def _media_state_query(mtype, title, year, mediaid):
+        return {"movie": mtype in MovieTypes, "title": title or "",
+                "year": str(year or ""), "id": str(mediaid or "")}
+
+    @staticmethod
     def get_media_exists_info(mtype, title, year, mediaid):
-        """
-        获取媒体存在标记：是否存在、是否订阅
-        :param: mtype 媒体类型
-        :param: title 媒体标题
-        :param: year 媒体年份
-        :param: mediaid TMDBID/DB:豆瓣ID/BG:Bangumi的ID
-        :return: 1-已订阅/2-已下载/0-不存在未订阅, RSSID, 如果已下载,还会有对应的媒体库的播放地址链接
-        """
-        if str(mediaid).isdigit():
-            tmdbid = mediaid
-        else:
-            tmdbid = None
-        if mtype in MovieTypes:
-            rssid = Subscribe().get_subscribe_id(mtype=MediaType.MOVIE,
-                                                 title=title,
-                                                 year=year,
-                                                 tmdbid=tmdbid)
-        else:
-            if not tmdbid:
-                meta_info = MetaInfo(title=title)
-                title = meta_info.get_name()
-                season = meta_info.get_season_string()
-                if season:
-                    year = None
-            else:
-                season = None
-            rssid = Subscribe().get_subscribe_id(mtype=MediaType.TV,
-                                                 title=title,
-                                                 year=year,
-                                                 season=season,
-                                                 tmdbid=tmdbid)
-        item_url = None
-        if rssid:
-            # 已订阅
-            fav = "1"
-        else:
-            # 检查媒体服务器是否存在
-            item_id = MediaServer().check_item_exists(mtype=mtype, title=title, year=year, tmdbid=tmdbid)
-            if item_id:
-                # 已下载
-                fav = "2"
-                item_url = MediaServer().get_play_url(item_id=item_id)
-            else:
-                # 未订阅、未下载
-                fav = "0"
-        return fav, rssid, item_url
+        query = WebAction._media_state_query(mtype, title, year, mediaid)
+        state, = DbHelper().media_states([query])
+        play_url = MediaServer().get_play_url(state["item_id"]) if state["item_id"] else None
+        return state["fav"], state["rssid"], play_url
 
     @staticmethod
     def __get_season_episodes(data=None):

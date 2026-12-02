@@ -421,6 +421,10 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 			recognition: &mediaNameAPI{service: subscriptionService{client: &http.Client{Transport: transport}, configStore: nativeConfig, systemConfig: nativeSystemConfig, words: nativeWords}, categories: mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}},
 		}
 	}
+	readSavedSearch := savedSearchResults(nativeAuth, cfg.ApplicationConfigPath)
+	if nativeAuth != nil || cfg.DisableLegacy {
+		mux.HandleFunc("POST /api/v1/search/result", readSavedSearch)
+	}
 	mux.HandleFunc("POST /api/v1/search/resources", search.serveHTTP)
 	if search.native != nil && nativeAuth != nil && nativeSites != nil {
 		mux.Handle("POST /api/v1/site/resources", search.native.siteResourcePage(legacyFallback))
@@ -1035,6 +1039,7 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
 	if nativeAuth != nil || cfg.DisableLegacy {
 		mux.HandleFunc("POST /api/v1/library/sync/start", mediaSync.compatSyncStart)
+		commandHandlers["get_search_result"] = readSavedSearch
 		commandHandlers["start_mediasync"] = mediaSync.compatSyncStart
 		commandHandlers["mediasync_state"] = mediaSync.compatSyncStatus
 	}

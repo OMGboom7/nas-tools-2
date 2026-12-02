@@ -170,7 +170,7 @@ func describePromotion(ul, dl any) promotion {
 	return promotion{value, name}
 }
 
-func grouped(rows []row) row {
+func groupedTitles(rows []row) *ordered[*titleGroup] {
 	titles := new(ordered[*titleGroup])
 	for _, item := range rows {
 		var labels map[string]string
@@ -255,5 +255,5 @@ func grouped(rows []row) row {
 	for _, title := range titles.values {
 		title.finish()
 	}
-	return row{"code": 0, "total": len(rows), "result": titles}
+	return titles
 }

@@ -5,6 +5,7 @@ import json
 import subprocess
 from config import run_go_helper
 from enum import Enum
+from types import SimpleNamespace
 from sqlalchemy import cast, func, and_, case
 
 from app.db import MainDb, DbPersist
@@ -86,13 +87,16 @@ class DbHelper:
         text = str(dl_id)
         if not text.isascii() or not text.isdecimal() or len(text) > 19 or int(text) > 2**63 - 1:
             return []
-        return [SEARCHRESULTINFO(**r) for r in _search_results("get", id=int(text))]
+        return [SimpleNamespace(**r) for r in _search_results("get", id=int(text))]
 
     def get_search_results(self):
-        return [SEARCHRESULTINFO(**r) for r in _search_results("list")]
+        return [SimpleNamespace(**r) for r in _search_results("list")]
 
     def grouped_search_results(self):
-        return _search_results("grouped")
+        return _search_results("page")
+
+    def media_states(self, queries):
+        return _search_results("states", queries=queries)
 
     def delete_all_search_torrents(self):
         self.replace_search_results([])

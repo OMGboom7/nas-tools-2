@@ -19,7 +19,9 @@ var errInput = errors.New("invalid search results")
 
 type row map[string]any
 
-func readRows(ctx context.Context, db *sql.DB, id *int64) ([]row, error) {
+func readRows(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, id *int64) ([]row, error) {
 	query := "SELECT ID," + fields + " FROM SEARCH_RESULT_INFO"
 	var args []any
 	if id != nil {

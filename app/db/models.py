@@ -328,38 +328,6 @@ class TORRENTREMOVETASK(Base):
     NOTE = Column(Text)
 
 
-class SEARCHRESULTINFO(Base):
-    __tablename__ = 'SEARCH_RESULT_INFO'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    TORRENT_NAME = Column(Text)
-    ENCLOSURE = Column(Text)
-    DESCRIPTION = Column(Text)
-    TYPE = Column(Text)
-    TITLE = Column(Text)
-    YEAR = Column(Text)
-    SEASON = Column(Text)
-    EPISODE = Column(Text)
-    ES_STRING = Column(Text)
-    VOTE = Column(Text)
-    IMAGE = Column(Text)
-    POSTER = Column(Text)
-    TMDBID = Column(Text)
-    OVERVIEW = Column(Text)
-    RES_TYPE = Column(Text)
-    RES_ORDER = Column(Text)
-    SIZE = Column(Integer)
-    SEEDERS = Column(Integer)
-    PEERS = Column(Integer)
-    SITE = Column(Text)
-    SITE_ORDER = Column(Text)
-    PAGEURL = Column(Text)
-    OTHERINFO = Column(Text)
-    UPLOAD_VOLUME_FACTOR = Column(Float)
-    DOWNLOAD_VOLUME_FACTOR = Column(Float)
-    NOTE = Column(Text)
-
-
 class SITEBRUSHTASK(Base):
     __tablename__ = 'SITE_BRUSH_TASK'
 

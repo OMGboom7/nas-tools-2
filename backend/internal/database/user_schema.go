@@ -44,12 +44,21 @@ func PrepareNativeUserDatabase(path string) error {
 	if _, err := EnsureMigrationBackup(path); err != nil {
 		return fmt.Errorf("create pre-Go database backup: %w", err)
 	}
+	mode := "rw"
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return nil
+		mode = "rwc"
 	} else if err != nil {
 		return err
 	}
-	return prepareSchema(path, "rw", nil, true)
+	// The classic result list must be queryable before the first search or subscription.
+	var tables []initialTable
+	for _, table := range userTables {
+		switch table.name {
+		case "SEARCH_RESULT_INFO", "RSS_MOVIES", "RSS_TVS":
+			tables = append(tables, table)
+		}
+	}
+	return prepareSchema(path, mode, tables, true)
 }
 
 // PrepareApplicationDatabases replaces the original ORM create_all followed

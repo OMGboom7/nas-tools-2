@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 已保存的旧搜索结果现由 Go 提供。旧 REST 接口 `POST /api/v1/search/result`、网页命令 `get_search_result` 和旧搜索页显示相同的分组、筛选项、资源编号及订阅和媒体库标记。Go 先查订阅，再按所选媒体服务器读取 `media.db`；同一批次复用数据库快照。原推荐列表一次查询整页标记，旧媒体详情仍可用媒体库条目 ID 生成播放链接。已移除 Python 搜索结果表模型。纯 Go 首次启动会初始化结果与订阅表，空库可直接查询。[结果及状态查询](../../backend/internal/searchresults/page.go) · [接口与权限回归](../../backend/internal/httpserver/search_results_legacy_test.go)
+
+隔离测试验证了从空目录启动、两个发行程序读取原库、原网页模板渲染、同名不同编号、电视剧季匹配、原下载入口按编号读取字段及进程重启。查询前后两份临时数据库摘要一致。搜索结果、媒体库、数据库及初始化整包竞态测试、相关 HTTP 竞态回归、364 项前端测试、生产构建、Go 静态检查和 Linux amd64 静态构建通过。按方法和路径匹配，165 个旧 REST 接口已有 153 个在纯 Go 注册，剩余 12 个，分布在 8 个领域。仓库仍有 230 个 Python 文件。旧客户端按关键词发起搜索和通过结果编号提交下载仍待迁移，候选镜像和真实 NAS 尚待验收。
+
 2026-12-02 下载进度轮询已迁入 Go。旧 REST 接口 `POST /api/v1/download/info`、网页命令 `pt_info` 和旧页面读取进度的助手覆盖 qBittorrent、Transmission、Aria2、115 和 PikPak。五份 Python 进度实现及原抽象方法已删除。qBittorrent 和 Transmission 按下载器的“仅 NAS Tools”设置过滤；qBittorrent 现在按完整标签匹配，名为 `NOT_NASTOOL` 的任务不会误入。旧下载列表仍支持显式查询全部任务。PikPak 保留文件编号，React 对未报告进度的任务仅显示状态。[Go 下载进度](../../backend/internal/httpserver/download_progress.go) · [协议与接口回归](../../backend/internal/httpserver/download_progress_test.go)
 
 本机模拟下载器和隔离 Chrome 验证了 React 自动从 41% 刷新至 78%、标签过滤、旧表单和网页命令、纯 Go 服务重启。两份发行程序及原 Python 适配器读回相同任务，查询前后的临时数据库摘要一致。五个下载器、下载器配置与数据库整包及相关 HTTP 竞态回归、Go 静态检查、364 项前端测试、生产构建和 Linux amd64 静态构建通过。165 个旧 REST 接口中已注册 152 个，剩余 13 个，分布在 8 个领域。仓库仍有 230 个 Python 文件。候选镜像及真实 NAS、下载器账户仍待验收。

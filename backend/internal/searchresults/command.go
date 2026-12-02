@@ -17,8 +17,9 @@ import (
 // volume. The private row contents travel through stdin/stdout only.
 func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) error {
 	var q struct {
-		ID   *int64
-		Rows []row
+		ID      *int64
+		Rows    []row
+		Queries []mediaQuery
 	}
 	input := &io.LimitedReader{R: in, N: 64 << 20}
 	decoder := json.NewDecoder(input)
@@ -26,6 +27,30 @@ func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) 
 	decoder.UseNumber()
 	if decoder.Decode(&q) != nil || decoder.Decode(new(any)) != io.EOF || input.N == 0 {
 		return errInput
+	}
+	if op == "states" {
+		if q.Queries == nil || q.Rows != nil || q.ID != nil {
+			return errInput
+		}
+		values, err := mediaStates(ctx, path, q.Queries)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(values)
+	}
+	if q.Queries != nil {
+		return errInput
+	}
+	if op == "page" {
+		if q.Rows != nil || q.ID != nil {
+			return errInput
+		}
+		page, err := SavedPage(ctx, path)
+		if err != nil {
+			return err
+		}
+		page["code"] = 0
+		return json.NewEncoder(out).Encode(page)
 	}
 	mode := "ro"
 	switch op {
@@ -47,13 +72,7 @@ func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) 
 		return err
 	}
 	defer release()
-	dsn := url.URL{Scheme: "file", Path: dbPath}
-	params := url.Values{"mode": {mode}, "_pragma": {"busy_timeout(5000)"}}
-	if mode == "rw" {
-		params.Set("_txlock", "immediate")
-	}
-	dsn.RawQuery = params.Encode()
-	db, err := sql.Open("sqlite", dsn.String())
+	db, err := openResultsDB(dbPath, mode)
 	if err != nil {
 		return err
 	}
@@ -66,7 +85,7 @@ func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) 
 			return err
 		}
 		if op == "grouped" {
-			return json.NewEncoder(out).Encode(grouped(rows))
+			return json.NewEncoder(out).Encode(row{"code": 0, "total": len(rows), "result": groupedTitles(rows)})
 		}
 		return json.NewEncoder(out).Encode(rows)
 	}
@@ -75,4 +94,14 @@ func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) 
 	}
 	_, err = io.WriteString(out, "true\n")
 	return err
+}
+
+func openResultsDB(dbPath, mode string) (*sql.DB, error) {
+	dsn := url.URL{Scheme: "file", Path: dbPath}
+	params := url.Values{"mode": {mode}, "_pragma": {"busy_timeout(5000)"}}
+	if mode == "rw" {
+		params.Set("_txlock", "immediate")
+	}
+	dsn.RawQuery = params.Encode()
+	return sql.Open("sqlite", dsn.String())
 }

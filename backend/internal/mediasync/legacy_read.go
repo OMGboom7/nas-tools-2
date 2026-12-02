@@ -115,6 +115,16 @@ func legacyItemIDs(ctx context.Context, db mediaRowReader, q legacyRead) ([]*str
 	return result, nil
 }
 
+// IndexedTitleID applies the original unqualified movie or series lookup to
+// an open snapshot. For series this checks season one, just as the classic page did.
+func IndexedTitleID(ctx context.Context, db mediaRowReader, server, title, year, tmdbID string, movie bool) (*string, error) {
+	ids, err := legacyItemIDs(ctx, db, legacyRead{Server: server, Title: title, Year: year, TMDBID: tmdbID, Movie: movie, Selections: []legacySelection{{}}})
+	if err != nil {
+		return nil, err
+	}
+	return ids[0], nil
+}
+
 // LegacyReadCommand opens existing media.db read-only. Upgrades can display the
 // original index before any Go snapshot or media-server connection exists.
 func LegacyReadCommand(ctx context.Context, configPath, operation string, in io.Reader, out io.Writer) error {
