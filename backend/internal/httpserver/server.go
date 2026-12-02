@@ -69,6 +69,9 @@ func newRuntimeHandler(workerContext context.Context, cfg config.Config, transpo
 	if err != nil {
 		return nil, nil, err
 	}
+	if workerContext != nil {
+		runner.mediaSync.manualJobs.parent = workerContext
+	}
 	wait := func() {}
 	if workerContext != nil && cfg.DisableLegacy && runner.preview.tasks != nil {
 		location, err := rssWorkerLocation()
@@ -168,6 +171,8 @@ func newRuntimeHandler(workerContext context.Context, cfg config.Config, transpo
 			waitDisk()
 			waitFeed()
 			waitIndexers()
+			runner.mediaSync.manualJobs.mu.Lock()
+			runner.mediaSync.manualJobs.mu.Unlock()
 		}
 	}
 	return handler, wait, nil
@@ -485,13 +490,27 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	}
 	organizationRecords := organizationJobs
 	var mediaSnapshots *mediasync.Store
-	if cfg.DisableLegacy && nativeUserDatabasePath != "" {
+	if nativeUserDatabasePath != "" {
 		mediaSnapshots, err = mediasync.Open(filepath.Join(filepath.Dir(nativeUserDatabasePath), "media.db"))
 		if err != nil {
 			return nil, fmt.Errorf("open native media snapshots: %w", err)
 		}
 	}
-	mediaSync := mediaSyncAPI{auth: nativeAuth, config: nativeConfig, store: mediaSnapshots, guards: organizationRecords, transport: transport, pureGo: cfg.DisableLegacy, workerRunning: &atomic.Bool{}}
+	var syncLocks *organization.JobLocks
+	if organizationRecords != nil {
+		syncLocks = &organizationRecords.JobLocks
+	} else if nativeUserDatabasePath != "" {
+		syncLocks, err = organization.OpenJobLocks(nativeUserDatabasePath)
+		if err != nil {
+			return nil, fmt.Errorf("open media synchronization lock: %w", err)
+		}
+	}
+	mediaSync := mediaSyncAPI{
+		auth: nativeAuth, config: nativeConfig, system: nativeSystemConfig,
+		store: mediaSnapshots, guards: organizationRecords, syncLocks: syncLocks,
+		transport: transport, pureGo: cfg.DisableLegacy, workerRunning: &atomic.Bool{},
+		manualJobs: &manualSyncJobs{parent: context.Background()},
+	}
 	mux.HandleFunc("GET /api/v1/library/sync", mediaSync.status)
 	mux.HandleFunc("GET /api/v1/library/sync/libraries", mediaSync.catalog)
 	mux.HandleFunc("POST /api/v1/library/sync", mediaSync.synchronize)
@@ -973,7 +992,13 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	}
 	mux.HandleFunc("/api/v1/open-subtitles", nativeOpenSubtitles.manage)
 	mux.HandleFunc("/api/v1/open-subtitles/", nativeOpenSubtitles.manage)
-	mux.HandleFunc("GET /stream-progress", nativeSiteLogin.legacyProgress)
+	mux.HandleFunc("GET /stream-progress", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("type") == "mediasync" {
+			mediaSync.streamProgress(w, r)
+			return
+		}
+		nativeSiteLogin.legacyProgress(w, r)
+	})
 	mux.HandleFunc("/api/v1/media/subtitle/download", nativeSubtitles.legacySubtitle)
 	mux.HandleFunc("/api/v1/media/subtitle/download/", nativeSubtitles.legacySubtitle)
 	mux.HandleFunc(subtitleRequestsBase, nativeSubtitles.serveRequests)
@@ -1000,9 +1025,13 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		mux.HandleFunc("POST /api/v1/sync/file/hardlinks", plugins.hardlinkForm(fileHardlinks, "filepath"))
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
-	pluginReads := map[string]http.HandlerFunc{}
+	commandHandlers := map[string]http.HandlerFunc{}
+	if nativeAuth != nil || cfg.DisableLegacy {
+		mux.HandleFunc("POST /api/v1/library/sync/start", mediaSync.compatSyncStart)
+		commandHandlers["start_mediasync"] = mediaSync.compatSyncStart
+	}
 	if nativeAuth != nil {
-		pluginReads["get_library_playhistory"] = dashboard.serveActivity
+		commandHandlers["get_library_playhistory"] = dashboard.serveActivity
 	}
 	if nativeSystemConfig != nil {
 		mux.HandleFunc("POST /api/v1/plugin/apps", plugins.serveNativeLegacyPluginApps)
@@ -1011,12 +1040,12 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		}
 		installedList := plugins.metadataLegacyListRoute()
 		mux.Handle("POST /api/v1/plugin/list", installedList)
-		pluginReads["get_plugin_apps"] = plugins.serveNativeLegacyPluginApps
-		pluginReads["get_plugins_conf"] = installedList.ServeHTTP
+		commandHandlers["get_plugin_apps"] = plugins.serveNativeLegacyPluginApps
+		commandHandlers["get_plugins_conf"] = installedList.ServeHTTP
 	}
 	mux.HandleFunc("POST /api/v1/plugin/page", plugins.legacyPage)
 	mux.HandleFunc("/api/v1/plugin/page/action", plugins.legacyPageAction)
-	mux.HandleFunc("/do", plugins.legacyCommandRoutes(pluginReads, brushAdmin, subscriptions, nativeSiteLogin.legacyAction(nativeStats.legacyAction(nativeSubtitles.legacyAction(nativeLibrary.serveLegacyScrape)))))
+	mux.HandleFunc("/do", plugins.legacyCommandRoutes(commandHandlers, brushAdmin, subscriptions, nativeSiteLogin.legacyAction(nativeStats.legacyAction(nativeSubtitles.legacyAction(nativeLibrary.serveLegacyScrape)))))
 	mux.HandleFunc("GET /api/v1/plugins", plugins.serveList)
 	mux.HandleFunc("POST /api/v1/plugins/{id}/install", plugins.install)
 	mux.HandleFunc("GET /api/v1/plugins/{id}/page", plugins.servePage)

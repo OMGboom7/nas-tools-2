@@ -2284,9 +2284,11 @@ class WebAction:
         """
         开始媒体库同步
         """
-        librarys = data.get("librarys") or []
-        SystemConfig().set(key=SystemConfigKey.SyncLibrary, value=librarys)
-        ThreadHelper().start_thread(MediaServer().sync_mediaserver, ())
+        libraries = (data or {}).get("librarys")
+        if libraries is not None and (not isinstance(libraries, list) or
+                                      any(not isinstance(item, str) or not item for item in libraries)):
+            return {"code": 1, "msg": "媒体库选择格式无效"}
+        ThreadHelper().start_thread(MediaServer().sync_mediaserver, (libraries,))
         return {"code": 0}
 
     @staticmethod

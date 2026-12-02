@@ -1,6 +1,4 @@
-import json
 import os
-import time
 
 from cachetools import cached, TTLCache
 from sqlalchemy import create_engine
@@ -8,7 +6,6 @@ from sqlalchemy.orm import sessionmaker, scoped_session
 from sqlalchemy.pool import QueuePool
 
 from app.db.models import MEDIASYNCITEMS, MEDIASYNCSTATISTIC
-from app.utils import ExceptionUtils
 from config import Config
 
 _Engine = create_engine(
@@ -30,70 +27,6 @@ class MediaDb:
     @property
     def session(self):
         return _Session()
-
-    def insert(self, server_type, iteminfo, seasoninfo):
-        if not server_type or not iteminfo:
-            return False
-        try:
-            self.session.query(MEDIASYNCITEMS).filter(MEDIASYNCITEMS.SERVER == server_type,
-                                                      MEDIASYNCITEMS.ITEM_ID == iteminfo.get("id")).delete()
-            self.session.flush()
-            self.session.add(MEDIASYNCITEMS(
-                SERVER=server_type,
-                LIBRARY=iteminfo.get("library"),
-                ITEM_ID=iteminfo.get("id"),
-                ITEM_TYPE=iteminfo.get("type"),
-                TITLE=iteminfo.get("title"),
-                ORGIN_TITLE=iteminfo.get("originalTitle"),
-                YEAR=iteminfo.get("year"),
-                TMDBID=iteminfo.get("tmdbid"),
-                IMDBID=iteminfo.get("imdbid"),
-                PATH=iteminfo.get("path"),
-                JSON=json.dumps(seasoninfo)
-            ))
-            self.session.commit()
-            return True
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            self.session.rollback()
-        return False
-
-    def empty(self, server_type=None, library=None):
-        try:
-            if server_type and library:
-                self.session.query(MEDIASYNCITEMS).filter(MEDIASYNCITEMS.SERVER == server_type,
-                                                          MEDIASYNCITEMS.LIBRARY == library).delete()
-            elif server_type:
-                self.session.query(MEDIASYNCITEMS).filter(MEDIASYNCITEMS.SERVER == server_type).delete()
-            else:
-                self.session.query(MEDIASYNCITEMS).delete()
-            self.session.commit()
-            return True
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            self.session.rollback()
-        return False
-
-    def statistics(self, server_type, total_count, movie_count, tv_count):
-        if not server_type:
-            return False
-        try:
-            self.session.query(MEDIASYNCSTATISTIC).filter(MEDIASYNCSTATISTIC.SERVER == server_type).delete()
-            self.session.flush()
-            self.session.add(MEDIASYNCSTATISTIC(
-                SERVER=server_type,
-                TOTAL_COUNT=total_count,
-                MOVIE_COUNT=movie_count,
-                TV_COUNT=tv_count,
-                UPDATE_TIME=time.strftime('%Y-%m-%d %H:%M:%S',
-                                          time.localtime(time.time()))
-            ))
-            self.session.commit()
-            return True
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            self.session.rollback()
-        return False
 
     @cached(cache=TTLCache(maxsize=128, ttl=60))
     def query(self, server_type, title, year, tmdbid):

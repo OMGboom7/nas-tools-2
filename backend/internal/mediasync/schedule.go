@@ -53,7 +53,11 @@ func randomID() (string, error) {
 	return hex.EncodeToString(id[:]), nil
 }
 func validScheduleDefinition(d ScheduleDefinition) bool {
-	if d.Server != "emby" && d.Server != "jellyfin" && d.Server != "plex" || d.Actor == "" || len(d.Libraries) == 0 || len(d.Libraries) > 100 || d.IntervalSeconds < 60 || d.IntervalSeconds > 31536000 {
+	return validSyncDefinition(d, false)
+}
+
+func validSyncDefinition(d ScheduleDefinition, allowEmpty bool) bool {
+	if d.Server != "emby" && d.Server != "jellyfin" && d.Server != "plex" || d.Actor == "" || (!allowEmpty && len(d.Libraries) == 0) || len(d.Libraries) > 100 || d.IntervalSeconds < 60 || d.IntervalSeconds > 31536000 {
 		return false
 	}
 	for _, digest := range []string{d.ConfigDigest, d.AuthorityDigest} {

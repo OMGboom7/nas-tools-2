@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 媒体库手动同步已迁入 Go。旧客户端可通过 `POST /api/v1/library/sync/start` 或首页命令 `start_mediasync` 发起后台任务。请求返回时任务已登记，进度可通过 `/stream-progress?type=mediasync` 或原进度接口读取。传入库列表会保存选择，省略列表会读取已保存的选择。显式选择空列表会清空当前服务器的展示登记簿，首次调用且没有已保存选择时会提示选择。旧 Python 调度器和旧首页也改用同一个 Go 采集器，原 Python 清表、逐项插入及统计写入代码已删除。[同步实现](../../backend/internal/httpserver/media_sync_legacy.go)
+
+隔离验证覆盖混合与纯 Go 服务、两个发行程序、旧调度适配、重复请求、失败时保留原登记簿和真实进程重启。在临时 Emby 接口阻塞时关闭纯 Go 服务，重启后读取到中断记录和上次已发布的快照。后端 HTTP 回归共 1129 个顶层用例，分 20 个进程完成，另外为默认跳过的 7 个用例指定本机 Chrome 和 Rclone 补跑。其余后端包、同步模块的竞态检查和 Linux amd64 静态构建均已通过。165 个旧 REST 接口中已有 147 个在 Go 注册，剩余 18 个，分布在 10 个领域。媒体库领域的旧 REST 入口已全部注册，真实 NAS 和容器验收仍待完成。[回归测试](../../backend/internal/httpserver/media_sync_legacy_test.go)
+
 2026-12-02 媒体库播放记录已迁入 Go。旧 REST 接口、页面命令和原首页继续返回最近 30 条范围内的记录。Emby 在活动列表中过滤登录、播放和停止播放后取 30 条；Jellyfin 先请求最近 30 条活动，再识别其会话及播放事件。两者的 UTC 时间按原界面的 UTC+8 显示。Plex 按最后播放时间读取电影和剧集，支持 JSON 和 XML，沿用服务进程的本地时区。React 首页展开「播放记录」才发起请求，并分别显示连接失败和空记录。旧客户端保留连接失败时返回空列表的行为。[Go 实现](../../backend/internal/mediaserver/activity.go) · [PlexAPI 查询实现](https://python-plexapi.readthedocs.io/en/stable/_modules/plexapi/library.html#Library.search)
 
 隔离 Chrome 连接实际 Go 服务和模拟 Jellyfin，验证登录记录、跨日时间、刷新失败、空列表及收起。两个 Go 发行程序和旧 Python 适配函数读回相同记录，服务在没有可执行程序的 PATH 中重启后，旧表单仍返回相同结果。三种协议的过滤、Plex 排序与时间、请求认证、未登录拦截及响应字段均有模块测试覆盖。真实媒体服务器、存量 NAS 与生产容器仍待验收。[协议测试](../../backend/internal/mediaserver/activity_test.go) · [接口测试](../../backend/internal/httpserver/media_activity_test.go)

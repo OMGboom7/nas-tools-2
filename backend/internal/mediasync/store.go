@@ -74,7 +74,7 @@ func (s *Store) Publish(ctx context.Context, server, digest, actor string, libra
 }
 func (s *Store) publish(ctx context.Context, server, digest, actor string, libraries []string, items []mediaserver.SyncItem, run *ScheduledRun, activity string, now time.Time) (Snapshot, error) {
 	result := Snapshot{Server: server, ConfigDigest: digest, Actor: actor, Libraries: libraries, Updated: time.Now().UTC().Format(time.RFC3339Nano), Total: len(items), Items: []mediaserver.SyncItem{}}
-	if (server != "emby" && server != "jellyfin" && server != "plex") || len(digest) != 64 || actor == "" || len(libraries) == 0 || len(libraries) > 100 || len(items) > 100000 {
+	if (server != "emby" && server != "jellyfin" && server != "plex") || len(digest) != 64 || actor == "" || (len(libraries) == 0 && (activity == "" || run != nil)) || len(libraries) > 100 || len(items) > 100000 {
 		return result, ErrSnapshot
 	}
 	if _, err := hex.DecodeString(digest); err != nil {

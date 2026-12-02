@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,19 +16,24 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/mediaserver"
 	"github.com/0xforee/nas-tools/backend/internal/mediasync"
 	"github.com/0xforee/nas-tools/backend/internal/organization"
+	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 )
 
 type mediaSyncAPI struct {
-	auth          *nativeAuthentication
-	config        *config.Store
-	store         *mediasync.Store
-	guards        *organization.Store
-	transport     http.RoundTripper
-	pureGo        bool
-	workerRunning *atomic.Bool
+	auth           *nativeAuthentication
+	config         *config.Store
+	store          *mediasync.Store
+	guards         *organization.Store
+	syncLocks      *organization.JobLocks
+	transport      http.RoundTripper
+	pureGo         bool
+	progressOutput func(mediaserver.SyncProgress) error
+	system         *systemconfig.Store
+	manualJobs     *manualSyncJobs
+	workerRunning  *atomic.Bool
 }
 
-func (api mediaSyncAPI) authorize(w http.ResponseWriter, r *http.Request) (string, bool) {
+func (api mediaSyncAPI) authorizeCompat(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if api.auth == nil || api.config == nil {
 		writeAPIError(w, 503, 503, "media configuration unavailable")
 		return "", false
@@ -41,11 +47,23 @@ func (api mediaSyncAPI) authorize(w http.ResponseWriter, r *http.Request) (strin
 		writeAPIError(w, 403, 403, "administrator permission required")
 		return "", false
 	}
-	if !api.pureGo || api.store == nil || api.guards == nil {
-		writeAPIError(w, 501, 501, "media synchronization requires disabled legacy backend")
+	if api.store == nil || api.syncLocks == nil || api.system == nil {
+		writeAPIError(w, 503, 503, "media storage unavailable")
 		return "", false
 	}
 	return claims.Username, true
+}
+
+func (api mediaSyncAPI) authorize(w http.ResponseWriter, r *http.Request) (string, bool) {
+	actor, ok := api.authorizeCompat(w, r)
+	if !ok {
+		return "", false
+	}
+	if !api.pureGo {
+		writeAPIError(w, 501, 501, "media synchronization requires disabled legacy backend")
+		return "", false
+	}
+	return actor, true
 }
 func (api mediaSyncAPI) connection() (*mediaserver.Client, string, string, string, error) {
 	snapshot, err := api.config.Snapshot()
@@ -167,38 +185,52 @@ func (api mediaSyncAPI) synchronize(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, 400, 400, "invalid media sync scope or receipt unavailable")
 		return
 	}
-	committed := false
-	defer func() {
-		if committed {
-			return
-		}
-		state, reason := "failed", "media sync not published; prior snapshot retained"
-		if ctx.Err() != nil {
-			state, reason = "interrupted", "media sync cancelled; prior snapshot retained"
-		}
-		persist, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer done()
-		_ = api.store.FailManual(persist, activity.ID, state, reason, time.Now())
-	}()
-	items, err := client.CollectSnapshotWithProgress(ctx, username, input.Libraries, api.progressReporter(activity.ID, ctx))
+	result, status, err := api.collectManual(ctx, activity, client, username, r.Header.Get("Authorization"))
 	if err != nil {
-		writeAPIError(w, 502, 502, "media inventory incomplete; previous snapshot retained")
+		writeAPIError(w, status, status, err.Error())
 		return
 	}
-	// Revalidate scope and authorization after the potentially long remote read.
-	if _, ok := api.authorize(w, r); !ok {
-		return
+	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "data": result})
+}
+
+func (api mediaSyncAPI) collectManual(ctx context.Context, activity mediasync.Activity, client *mediaserver.Client, username, token string) (result mediasync.Snapshot, status int, err error) {
+	defer func() {
+		if err != nil {
+			state := "failed"
+			if ctx.Err() != nil {
+				state = "interrupted"
+			}
+			persist, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer done()
+			_ = api.store.FailManual(persist, activity.ID, state, err.Error(), time.Now())
+		}
+	}()
+	report := api.progressReporter(activity.ID, ctx)
+	var items []mediaserver.SyncItem
+	if len(activity.Libraries) == 0 {
+		err = report(mediaserver.SyncProgress{Stage: "publishing"})
+	} else {
+		items, err = client.CollectSnapshotWithProgress(ctx, username, activity.Libraries, report)
+	}
+	if err != nil {
+		return result, 502, errors.New("media inventory incomplete; previous snapshot retained")
+	}
+	if api.auth != nil {
+		claims, e := api.auth.service.VerifyToken(token)
+		if e != nil {
+			return result, 401, errors.New("invalid authorization")
+		}
+		if claims.Username != activity.Actor || !api.auth.service.IsAdministrator(claims.Username) {
+			return result, 403, errors.New("administrator permission required")
+		}
 	}
 	_, currentKind, _, currentDigest, err := api.connection()
-	if err != nil || currentKind != kind || currentDigest != digest {
-		writeAPIError(w, 409, 409, "media configuration changed during sync; previous snapshot retained")
-		return
+	if err != nil || currentKind != activity.Server || currentDigest != activity.ConfigDigest {
+		return result, 409, errors.New("media configuration changed during sync; previous snapshot retained")
 	}
-	result, err := api.store.PublishManual(ctx, activity, items, time.Now())
+	result, err = api.store.PublishManual(ctx, activity, items, time.Now())
 	if err != nil {
-		writeAPIError(w, 503, 503, "media snapshot not confirmed; read status before retrying")
-		return
+		return result, 503, errors.New("media snapshot not confirmed; read status before retrying")
 	}
-	committed = true
-	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "data": result})
+	return result, 200, nil
 }

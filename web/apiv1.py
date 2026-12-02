@@ -931,7 +931,19 @@ class LibrarySyncStart(ClientResource):
         """
         开始媒体库同步
         """
-        return WebAction().api_action(cmd='start_mediasync')
+        if request.is_json:
+            data = request.get_json()
+        else:
+            selected = request.form.getlist('librarys') or request.form.getlist('librarys[]')
+            if len(selected) == 1 and selected[0].lstrip().startswith('['):
+                try:
+                    selected = json.loads(selected[0])
+                except ValueError:
+                    return {"code": 1, "success": False, "message": "媒体库选择格式无效"}, 400
+            data = {"librarys": selected} if "librarys" in request.form or "librarys[]" in request.form else {}
+        if not isinstance(data, dict):
+            return {"code": 1, "success": False, "message": "媒体库选择格式无效"}, 400
+        return WebAction().api_action(cmd='start_mediasync', data=data)
 
 
 @library.route('/sync/status')

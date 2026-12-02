@@ -68,7 +68,7 @@ func newActivity(id, kind, server, digest, actor string, libraries []string, now
 	return Activity{ID: id, Kind: kind, Server: server, ConfigDigest: digest, Actor: actor, Libraries: append([]string{}, libraries...), State: "collecting", Started: now.UTC(), Updated: now.UTC(), Progress: mediaserver.SyncProgress{Stage: "libraries", LibrariesTotal: len(libraries)}}
 }
 func (s *Store) BeginManual(ctx context.Context, server, digest, actor string, libraries []string, now time.Time) (Activity, error) {
-	if !validScheduleDefinition(ScheduleDefinition{Server: server, ConfigDigest: digest, AuthorityDigest: digest, Actor: actor, Libraries: libraries, IntervalSeconds: 60}) {
+	if !validSyncDefinition(ScheduleDefinition{Server: server, ConfigDigest: digest, AuthorityDigest: digest, Actor: actor, Libraries: libraries, IntervalSeconds: 60}, libraries != nil) {
 		return Activity{}, ErrSnapshot
 	}
 	id, err := randomID()
@@ -86,6 +86,22 @@ func (s *Store) BeginManual(ctx context.Context, server, digest, actor string, l
 	}
 	return a, tx.Commit()
 }
+func (s *Store) LatestActivity(ctx context.Context) (*Activity, error) {
+	var raw string
+	err := s.db.QueryRowContext(ctx, "SELECT DOCUMENT FROM GO_MEDIASYNC_ACTIVITY ORDER BY rowid DESC LIMIT 1").Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var a Activity
+	if err := json.Unmarshal([]byte(raw), &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
 func (s *Store) Activities(ctx context.Context) ([]Activity, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DOCUMENT FROM GO_MEDIASYNC_ACTIVITY ORDER BY rowid DESC LIMIT 50`)
 	if err != nil {

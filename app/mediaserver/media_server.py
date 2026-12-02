@@ -1,16 +1,16 @@
 import json
+import subprocess
 import threading
 
 import log
-from app.conf import SystemConfig
 from app.db import MediaDb
 from app.helper import ProgressHelper, SubmoduleHelper
 from app.media import Media
 from app.message import Message
 from app.utils import ExceptionUtils
 from app.utils.commons import singleton
-from app.utils.types import MediaServerType, MovieTypes, SystemConfigKey, ProgressKey
-from config import Config
+from app.utils.types import MediaServerType, MovieTypes, ProgressKey
+from config import Config, go_helper_path
 
 lock = threading.Lock()
 server_lock = threading.Lock()
@@ -26,7 +26,6 @@ class MediaServer:
     progress = None
     message = None
     media = None
-    systemconfig = None
 
     def __init__(self):
         self._mediaserver_schemas = SubmoduleHelper.import_submodules(
@@ -41,7 +40,6 @@ class MediaServer:
         self.message = Message()
         self.progress = ProgressHelper()
         self.media = Media()
-        self.systemconfig = SystemConfig()
         # 当前使用的媒体库服务器
         self._server_type = Config().get_config('media').get('media_server') or 'emby'
         self._server = None
@@ -205,65 +203,29 @@ class MediaServer:
             return []
         return self.server.get_tv_episodes(item_id=item_id)
 
-    def sync_mediaserver(self):
-        """
-        同步媒体库所有数据到本地数据库
-        """
-        if not self.server:
-            return
+    def sync_mediaserver(self, libraries=None):
         with lock:
-            # 开始进度条
-            log.info("【MediaServer】开始同步媒体库数据...")
             self.progress.start(ProgressKey.MediaSync)
-            self.progress.update(ptype=ProgressKey.MediaSync, text="请稍候...")
-            # 获取需同步的媒体库
-            librarys = self.systemconfig.get(SystemConfigKey.SyncLibrary) or []
-            # 汇总统计
-            medias_count = self.get_medias_count()
-            total_media_count = medias_count.get("MovieCount") + medias_count.get("SeriesCount")
-            total_count = 0
-            movie_count = 0
-            tv_count = 0
-            # 清空登记薄
-            self.mediadb.empty(server_type=self._server_type)
-            for library in self.get_libraries():
-                if str(library.get("id")) not in librarys:
-                    continue
-                # 获取媒体库所有项目
-                self.progress.update(ptype=ProgressKey.MediaSync,
-                                     text="正在获取 %s 数据..." % (library.get("name")))
-                for item in self.get_items(library.get("id")):
-                    if not item:
-                        continue
-                    # 更新进度
-                    seasoninfo = []
-                    total_count += 1
-                    if item.get("type") in ['Movie', 'movie']:
-                        movie_count += 1
-                    elif item.get("type") in ['Series', 'show']:
-                        tv_count += 1
-                        # 查询剧集信息
-                        seasoninfo = self.get_tv_episodes(item.get("id"))
-                    self.progress.update(ptype=ProgressKey.MediaSync,
-                                         text="正在同步 %s，已完成：%s / %s ..." % (
-                                             library.get("name"), total_count, total_media_count),
-                                         value=round(100 * total_count / total_media_count, 1))
-                    # 插入数据
-                    self.mediadb.insert(server_type=self._server_type,
-                                        iteminfo=item,
-                                        seasoninfo=seasoninfo)
-
-            # 更新总体同步情况
-            self.mediadb.statistics(server_type=self._server_type,
-                                    total_count=total_count,
-                                    movie_count=movie_count,
-                                    tv_count=tv_count)
-            # 结束进度条
-            self.progress.update(ptype=ProgressKey.MediaSync,
-                                 value=100,
-                                 text="媒体库数据同步完成，同步数量：%s" % total_count)
-            self.progress.end(ProgressKey.MediaSync)
-            log.info("【MediaServer】媒体库数据同步完成，同步数量：%s" % total_count)
+            try:
+                with subprocess.Popen([go_helper_path(), "media-sync"], stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, text=True) as worker:
+                    json.dump({"librarys": libraries}, worker.stdin)
+                    worker.stdin.close()
+                    for line in worker.stdout:
+                        event = json.loads(line)
+                        if event.get("generation"):
+                            self.progress.update(ptype=ProgressKey.MediaSync, value=100,
+                                                 text=f"媒体库同步完成，同步数量：{event['total']}")
+                        else:
+                            self.progress.update(ptype=ProgressKey.MediaSync,
+                                                 text=f"正在同步媒体库，已处理影视 {event['itemsDone']} 部")
+                    if worker.wait() != 0:
+                        raise RuntimeError("媒体库同步失败")
+            except Exception as err:
+                self.progress.update(ptype=ProgressKey.MediaSync, text="媒体库同步失败，请检查配置及同步记录")
+                ExceptionUtils.exception_traceback(err)
+            finally:
+                self.progress.end(ProgressKey.MediaSync)
 
     def check_item_exists(self,
                           mtype,

@@ -55,7 +55,7 @@ func (api mediaSyncAPI) lookup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "data": result})
 }
 func (api mediaSyncAPI) compatSyncStatus(w http.ResponseWriter, r *http.Request) {
-	if _, ok := api.authorize(w, r); !ok {
+	if _, ok := api.authorizeCompat(w, r); !ok {
 		return
 	}
 	_, kind, _, digest, err := api.connection()

@@ -77,6 +77,8 @@ class SystemConfig:
                     self.get(SystemConfigKey.UserInstalledPlugins)}
         if isinstance(key, SystemConfigKey):
             key = key.value
+        if key == SystemConfigKey.SyncLibrary.value:
+            return json.loads(self.dicthelper.get("SystemConfig", key) or "[]")
         if key == SystemConfigKey.UserInstalledPlugins.value:
             return json.loads(run_go_helper("plugin-installation", "list"))
         if key.startswith("plugin."):

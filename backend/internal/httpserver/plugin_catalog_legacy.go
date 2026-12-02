@@ -64,7 +64,7 @@ func (service pluginService) serveNativeLegacyPluginApps(response http.ResponseW
 	writeJSON(response, 200, reply)
 }
 
-func (s pluginService) legacyCommandRoutes(reads map[string]http.HandlerFunc, brush *nativeBrushRunner, subs subscriptionService, next http.HandlerFunc) http.HandlerFunc {
+func (s pluginService) legacyCommandRoutes(commands map[string]http.HandlerFunc, brush *nativeBrushRunner, subs subscriptionService, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			next(w, r)
@@ -160,7 +160,7 @@ func (s pluginService) legacyCommandRoutes(reads map[string]http.HandlerFunc, br
 		if s.pluginCommand(w, r, envelope.Cmd, envelope.Data) {
 			return
 		}
-		if read := reads[envelope.Cmd]; read != nil {
+		if handler := commands[envelope.Cmd]; handler != nil {
 			if envelope.Cmd == "get_plugins_conf" && len(envelope.Data) > 0 {
 				var input struct {
 					ID *string `json:"id"`
@@ -174,9 +174,14 @@ func (s pluginService) legacyCommandRoutes(reads map[string]http.HandlerFunc, br
 					r.Form = r.PostForm
 				}
 			}
-			r.Body = http.NoBody
-			r.ContentLength = 0
-			read(w, r)
+			if envelope.Cmd == "start_mediasync" {
+				r.Body = io.NopCloser(bytes.NewReader(envelope.Data))
+				r.ContentLength = int64(len(envelope.Data))
+			} else {
+				r.Body = http.NoBody
+				r.ContentLength = 0
+			}
+			handler(w, r)
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(raw))
