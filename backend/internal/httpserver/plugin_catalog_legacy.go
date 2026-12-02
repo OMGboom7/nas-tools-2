@@ -83,6 +83,15 @@ func (s pluginService) legacyCommandRoutes(reads map[string]http.HandlerFunc, br
 			writeAPIError(w, 410, 410, "旧文件名恢复入口已迁移，请在服务页上传 ZIP 并按提示离线恢复")
 			return
 		}
+		if s.auth != nil && hardlinkCommand(envelope.Cmd) {
+			var fields hardlinkFields
+			if len(envelope.Data) > 0 && json.Unmarshal(envelope.Data, &fields) != nil {
+				writeAPIError(w, 400, 400, "硬链接请求格式无效")
+				return
+			}
+			s.hardlinkResponse(w, r, envelope.Cmd, fields, false)
+			return
+		}
 		if s.auth != nil && calendarCommand(envelope.Cmd) {
 			if _, err := s.auth.service.VerifyToken(r.Header.Get("Authorization")); err != nil {
 				writeAPIError(w, 401, 401, "登录状态无效或已过期")

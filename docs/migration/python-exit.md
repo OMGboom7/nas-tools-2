@@ -35,6 +35,12 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 文件硬链接查询、同步目录对应关系、批量文件查询和旧文件树的同步标记已接入 Go。原文件和目录两个 REST 接口保留原响应格式。React「媒体整理 → 硬链接查询」支持在对应同步目录查找文件、反查目录以及在指定目录批量查找。规则按原源目录顺序匹配，包括停用监控的硬链接配置。目录查询返回配置中的另一端根目录。文件查询核对文件身份，符号链接条目与内容相同的副本不会计入结果。Windows 未指定搜索目录时使用系统的卷内硬链接枚举接口。[文件查找](../../backend/internal/hardlinks/lookup.go) · [旧接口](../../backend/internal/httpserver/hardlink_lookup.go)
+
+本机在临时目录中创建真实硬链接、同内容副本和符号链接，隔离 Chrome 从 React 完成三种查询，原页面的两段查询脚本也正确展示了带引号的中文文件名。旧 Python 适配函数及两个 Go 发行入口读回同一硬链接；纯 Go 服务重启后结果一致，进程 PATH 中没有可执行程序。Go 模块竞态回归、静态检查、361 项前端测试和生产构建通过。Linux amd64 服务和 Windows amd64 查询测试程序完成交叉编译；真实 Windows 卷、NAS 与候选容器仍待运行验收。[文件系统回归](../../backend/internal/hardlinks/lookup_test.go) · [接口回归](../../backend/internal/httpserver/hardlink_lookup_test.go)
+
+按旧 REST 方法和路径核对，165 个接口中已有 145 个在 Go 注册，剩余 20 个。目录同步领域剩余按目录触发和触发全部同步两个旧接口。
+
 2026-12-02 订阅详情、电影上映日期、剧集播出日期三个旧 REST 接口和相应的页面命令已接入 Go。详情按媒体类型和订阅编号读取原库。日历从电影、剧集和自定义 RSS 获取来源，同一剧集同季只查询一次。React 可从「订阅管理 → 订阅日历」或原书签 `/rss_calendar` 进入周、月及月列表视图，再打开媒体详情。Go 的 `/ical` 导出沿用原 API Key 开关、早上 8 至 9 时的日历时间，以及开启提醒时在开始后 30 分钟提示的原设置。两份安装清单已移除 Python 的 icalendar 依赖。[日历处理](../../backend/internal/httpserver/subscription_calendar.go) · [旧接口和导出](../../backend/internal/httpserver/subscription_calendar_api.go)
 
 隔离 Chrome 使用纯 Go 路由和模拟媒体源验证了旧书签、电影和自定义 RSS 剧集同日展示、切换月份、列表、打开详情及 iCalendar 导出。两个 Go 发行程序和原 Python 适配函数读回了同一份来源清单。正式 Go 二进制使用临时配置和不含可执行程序的 PATH，重启前后均可读取旧订阅详情并按 API Key 导出空日历。另有模块回归覆盖豆瓣日期、TMDB 季海报回退、未定档集数、同编号的两类订阅、提醒格式与鉴权。真实媒体服务、存量 NAS 和候选镜像仍待验收。[回归测试](../../backend/internal/httpserver/subscription_calendar_test.go)

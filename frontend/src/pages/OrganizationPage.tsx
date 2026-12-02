@@ -1,3 +1,4 @@
+import { HardlinkLookup } from "../components/HardlinkLookup";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { closeRemoteOrganizationJob, reviewOrganizationSourceRestore, restoreOrganizationSource, organizationMovesSource, organizationIsRemote, type OrganizationSourceRestoreReview } from "../api/client";
 import { ApiError, getOrganizationRoots, previewOrganization, getOrganizationJobs, getOrganizationJob, getOrganizationUnknown, getOrganizationHistory, reviewOrganizationUnknown, detachOrganizationUnknown, createOrganizationJob, controlOrganizationJob, abandonOrganizationJob, type AuthSession, type OrganizationJob, type OrganizationPlan, type OrganizationRoots, type OrganizationMediaAssignment, type OrganizationUnknownItem, type OrganizationUnknownData, type OrganizationUnknownReview, type OrganizationHistoryItem, type OrganizationHistoryData } from "../api/client";
@@ -283,6 +284,7 @@ export function OrganizationPage({ session, currentPath, onNavigate, onLogout, o
     <section className="organization-preview">
       <h1>整理预览</h1>
       <p>此功能仅限管理员使用。各方式均需先保存任务，再单独确认执行，且不覆盖目标。复制和链接保留源名；移动会移除源名及核验后的恢复备份，需额外授权。硬链接共享文件内容，软链接依赖源文件长期存在。</p>
+      <HardlinkLookup token={session.token} onSessionExpired={onSessionExpired} />
       {error && <p role="alert">{error}</p>}
       {!loading && <UnknownRecordManager token={session.token} records={unknown.items} enabled={!busy && roots.recordManagement === true} onChanged={async () => { invalidate(); setSelectedUnknown(null); await loadUnknown(unknown.page); }} onSessionExpired={onSessionExpired} />}
       {!loading && <RecordRedoForm token={session.token} enabled={!busy && !!roots.executionModes?.length} onSessionExpired={onSessionExpired} onChanged={refreshSavedJobs} />}

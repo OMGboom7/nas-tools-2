@@ -60,6 +60,11 @@ from web.backend.pro_user import ProUser
 from web.backend.web_utils import WebUtils
 
 
+def hardlink_lookup(action, data=None):
+    payload = json.dumps(data or {}, ensure_ascii=False).encode()
+    return json.loads(run_go_helper("hardlink-lookup", action, payload=payload, timeout=600))
+
+
 def subscription_calendar(action, data=None):
     payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()
     raw = run_go_helper("subscription-calendar", action, Config().get_user_sites_bin_path(),
@@ -192,8 +197,8 @@ class WebAction:
             "get_downloading": self.get_downloading,
             "test_site": self.__test_site,
             "get_sub_path": self.__get_sub_path,
-            "get_filehardlinks": self.__get_filehardlinks,
-            "get_dirhardlink": self.__get_dirhardlink,
+            "get_filehardlinks": partial(hardlink_lookup, "get_filehardlinks"),
+            "get_dirhardlink": partial(hardlink_lookup, "get_dirhardlink"),
             "rename_file": self.__rename_file,
             "delete_files": self.__delete_files,
             "download_subtitle": self.__download_subtitle,
@@ -208,7 +213,7 @@ class WebAction:
             "get_sites": self.__get_sites,
             "get_indexers": self.__get_indexers,
             "get_download_dirs": self.__get_download_dirs,
-            "find_hardlinks": self.__find_hardlinks,
+            "find_hardlinks": partial(hardlink_lookup, "find_hardlinks"),
             "update_sites_cookie_ua": self.__update_sites_cookie_ua,
             "update_site_cookie_ua": self.__update_site_cookie_ua,
             "set_site_captcha_code": self.__set_site_captcha_code,
@@ -3635,93 +3640,6 @@ class WebAction:
         }
 
     @staticmethod
-    def __get_filehardlinks(data):
-        """
-        获取文件硬链接
-        """            
-        def parse_hardlinks(hardlinks):
-            paths = []
-            for link in hardlinks:
-                paths.append([SystemUtils.shorten_path(link["file"], 'left', 2), link["file"], link["filepath"]])      
-            return paths
-        r = {}
-        try:
-            file = data.get("filepath")
-            direction = ""
-            hardlinks = []
-            # 获取所有硬链接的同步目录设置
-            sync_dirs = Sync().get_filehardlinks_sync_dirs()  
-            # 按设置遍历检查文件是否在同步目录内，只查找第一个匹配项，多余的忽略
-            for dir in sync_dirs:
-                if dir[0] and file.startswith(f"{dir[0]}/"):
-                    direction = '→'
-                    hardlinks = parse_hardlinks(SystemUtils().find_hardlinks(file=file, fdir=dir[1]))
-                    break
-                elif dir[1] and file.startswith(f"{dir[1]}/"):
-                    direction = '←'
-                    hardlinks = parse_hardlinks(SystemUtils().find_hardlinks(file=file, fdir=dir[0]))
-                    break     
-            r={
-                "filepath": file,  # 文件路径
-                "direction": direction,  # 同步方向
-                "hardlinks": hardlinks  # 同步链接，内容分别为缩略路径、文件路径、目录路径
-            }
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            return {
-                "code": -1,
-                "message": '加载路径失败: %s' % str(e)
-            }
-        return {
-            "code": 0,
-            "count": len(r),
-            "data": r
-        }
-        
-    @staticmethod
-    def __get_dirhardlink(data):
-        """
-        获取同步目录硬链接
-        """            
-        r = {}
-        try:
-            path = data.get("dirpath")
-            direction = ""
-            hardlink = []
-            locating = False
-            # 获取所有硬链接的同步目录设置
-            sync_dirs = Sync().get_filehardlinks_sync_dirs()    
-            # 按设置遍历检查目录是否是同步目录或在同步目录内             
-            for dir in sync_dirs:
-                if dir[0] and (dir[0] == path or path.startswith(f"{dir[0]}/")):
-                    direction = '→'
-                    hardlink = dir[0].replace(dir[0], dir[1])
-                    locating = dir[2]
-                    break
-                elif dir[1] and (dir[1] == path or path.startswith(f"{dir[1]}/")):
-                    direction = '←'
-                    hardlink = dir[1].replace(dir[1], dir[0])
-                    locating = dir[2]
-                    break
-            r={
-                "dirpath": path,  # 同步目录路径
-                "direction": direction,  # 同步方向
-                "hardlink": hardlink,  # 同步链接，内容为配置中对应的目录或子目录
-                "locating": locating  # 自动定位
-            }
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            return {
-                "code": -1,
-                "message": '加载路径失败: %s' % str(e)
-            }
-        return {
-            "code": 0,
-            "count": len(r),
-            "data": r
-        }
-        
-    @staticmethod
     def __rename_file(data):
         """
         文件重命名
@@ -3929,30 +3847,6 @@ class WebAction:
             sid = Sites().get_site_download_setting(site_name=site)
         dirs = Downloader().get_download_dirs(setting=sid)
         return {"code": 0, "paths": dirs}
-
-    @staticmethod
-    def __find_hardlinks(data):
-        files = data.get("files")
-        file_dir = data.get("dir")
-        if not files:
-            return []
-        if not file_dir and os.name != "nt":
-            # 取根目录下一级为查找目录
-            file_dir = os.path.commonpath(files).replace("\\", "/")
-            if file_dir != "/":
-                file_dir = "/" + str(file_dir).split("/")[1]
-            else:
-                return []
-        hardlinks = {}
-        if files:
-            try:
-                for file in files:
-                    hardlinks[os.path.basename(file)] = SystemUtils(
-                    ).find_hardlinks(file=file, fdir=file_dir)
-            except Exception as e:
-                ExceptionUtils.exception_traceback(e)
-                return {"code": 1}
-        return {"code": 0, "data": hardlinks}
 
     @staticmethod
     def __update_sites_cookie_ua(data):

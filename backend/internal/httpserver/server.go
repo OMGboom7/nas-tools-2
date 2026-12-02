@@ -994,6 +994,10 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 	}
 	mux.HandleFunc("/api/v1/cloudflare", nativeCF.manage)
 	mux.HandleFunc("/api/v1/cloudflare/", nativeCF.manage)
+	if nativeAuth != nil {
+		mux.HandleFunc("POST /api/v1/sync/file/hardlinks", plugins.hardlinkForm(fileHardlinks, "filepath"))
+		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
+	}
 	pluginReads := map[string]http.HandlerFunc{}
 	if nativeSystemConfig != nil {
 		mux.HandleFunc("POST /api/v1/plugin/apps", plugins.serveNativeLegacyPluginApps)

@@ -263,10 +263,14 @@
     files.forEach(filepath => {
       ajax_post("get_filehardlinks", { filepath: filepath }, function (ret) {
         if (ret.data) {
-          let node = $(`#mediafile_file_container input[value="${ret.data.filepath}"]`).parent().find('.mediafile-hardlink-pair ul');
+          let node = $("#mediafile_file_container input").filter(function () {
+            return this.value === ret.data.filepath;
+          }).parent().find(".mediafile-hardlink-pair ul");
           node.empty();
           for (let j = 0; j < ret.data.hardlinks.length; j++) {
-            let linkFile = $(`<li data-bs-toggle="tooltip" title="${ret.data.hardlinks[j][1]}" data-jump="${ret.data.hardlinks[j][2]}"><span data-direction="${ret.data.direction}">${ret.data.hardlinks[j][0]}</span></li>`);
+            const [label, file, folder] = ret.data.hardlinks[j];
+            const linkFile = $("<li>").attr({"data-bs-toggle": "tooltip", title: file, "data-jump": folder})
+              .append($("<span>").attr("data-direction", ret.data.direction).text(label));
             // 绑定事件，点击时跳转到硬链接文件所在的目录
             if (ret.data.hardlinks[j][2]){
               init_jump_dirs([linkFile]);
@@ -466,23 +470,19 @@
     ajax_post("find_hardlinks", {files: files, dir: dir}, function (ret) {
       if (ret.code === 0) {
         if (ret.data) {
-          let table_content = '';
-          for (let file in ret.data) {
-            // 查询文件的硬链接文件
-            let hardlinks = ret.data[file];
-            let tbody_content = '';
-            for (let hardlink of hardlinks) {
-              tbody_content += $("#hardlinks_tbody_template").text()
-                .replaceAll("{HARDLINK_FILE}", hardlink.file)
-                .replaceAll("{HARDLINK_FILENAME}", hardlink.filename)
-                .replaceAll("{HARDLINK_FILEPATH}", hardlink.filepath);
+          const table = $("#table-hardlinks").empty();
+          for (const [file, links] of Object.entries(ret.data)) {
+            const header = $("<tr>").append($("<th>").addClass("w-1"), $("<th>").text(file));
+            const body = $("<tbody>");
+            for (const link of links) {
+              const row = $($("#hardlinks_tbody_template").text().trim());
+              row.find("input").val(link.file);
+              row.find(".hardlink-name").text(link.filename);
+              row.find(".hardlink-folder").text(link.filepath);
+              body.append(row);
             }
-            // 查询文件
-            table_content += $("#hardlinks_table_content_template").text()
-              .replaceAll("{FILE}", file)
-              .replaceAll("{TBODY_CONTENT}", tbody_content);
+            table.append($("<thead>").append(header), body);
           }
-          $("#table-hardlinks").empty().append(table_content);
           $("#modal-hardlinks").modal("show");
         } else {
           show_success_modal("查询成功，但未找到硬链接文件！");
@@ -648,30 +648,17 @@
   </div>
 </script>
 
-<script id="hardlinks_table_content_template" type="text/html">
-<thead>
-  <tr>
-    <th class="w-1"></th>
-    <th>{FILE}</th>
-  </tr>
-</thead>
-<tbody>
-  {TBODY_CONTENT}
-</tbody>
-
-</script>
-
 <script id="hardlinks_tbody_template" type="text/html">
 <tr class="ms-3">
   <td class="w-1">
-    <input class="form-check-input m-0 align-middle" name="hardlink_files" value="{HARDLINK_FILE}" type="checkbox" aria-label="">
+    <input class="form-check-input m-0 align-middle" name="hardlink_files" value="" type="checkbox" aria-label="">
   </td>
   <td>
     <div class="ms-3">
       <span class="text-muted">{{ SVG.link() }}</span>
-      {HARDLINK_FILENAME}
+      <span class="hardlink-name"></span>
     </div>
-    <div class="ms-3"><span class="text-muted">{HARDLINK_FILEPATH}</span></div>
+    <div class="ms-3"><span class="text-muted hardlink-folder"></span></div>
   </td>
 </tr>
 

@@ -47,7 +47,7 @@ from app.torrentremover import TorrentRemover
 from app.utils import DomUtils, SystemUtils, ExceptionUtils, StringUtils
 from app.utils.types import *
 from config import PT_TRANSFER_INTERVAL, Config, TMDB_API_DOMAINS, run_go_helper
-from web.action import WebAction, subscription_calendar
+from web.action import WebAction, hardlink_lookup, subscription_calendar
 from web.apiv1 import apiv1_bp
 from web.backend.WXBizMsgCrypt3 import WXBizMsgCrypt
 from web.backend.pro_user import ProUser
@@ -1080,42 +1080,21 @@ def do():
 @App.route('/dirlist', methods=['POST'])
 @login_required
 def dirlist():
-    def match_sync_dir(folder, x, y, locating, direction):
-        """
-        匹配同步目录对硬链接信息生成HTML
-        """
-        result = False
-        sync_class = ""
-        link_path = ""
-        link_direction = ""
-        # 匹配同步目录
-        sync_class = f"sync-{'src' if direction == '→' else 'dest'}{' auto-locate' if locating else ''}"
-        if folder == x:
-            target = SystemUtils.shorten_path(y) if y else "未设置"
-            link_path = f'<span class="link-folder" data-bs-toggle="tooltip" title="{y}" data-jump="{y}">{target}</span>'
-            link_direction = f'<span class="link-direction" data-direction="{direction}">{direction}</span>'
-            result = True
-        return result, sync_class, link_path, link_direction
-        
     def get_hardlink_info(folder):
-        """
-        获取硬链接信息
-        """
-        sync_class = ""
-        link_path = ""
-        link_direction = ""
-        # 获取所有硬链接的同步目录设置
-        sync_dirs = Sync().get_filehardlinks_sync_dirs()
-        # 按设置遍历检查目录是否是同步目录或在同步目录内  
-        for dir in sync_dirs:
-            if dir[0] and (dir[0] == folder or folder.startswith(f"{dir[0]}/")):
-                result, sync_class, link_path, link_direction = match_sync_dir(folder, dir[0], dir[1], dir[2], '→')
-                if result: break
-            elif dir[1] and (dir[1] == folder or folder.startswith(f"{dir[1]}/")):
-                result, sync_class, link_path, link_direction = match_sync_dir(folder, dir[1], dir[0], dir[2], '←')
-                if result: break
+        marker = link_markers.get(folder)
+        if not marker:
+            return "", "", ""
+        direction = marker["direction"]
+        side = "src" if direction == "→" else "dest"
+        sync_class = f"sync-{side}" + (" auto-locate" if marker["locating"] else "")
+        if not marker["exact"]:
+            return sync_class, "", ""
+        peer = marker["peer"]
+        target = escape_message_html(SystemUtils.shorten_path(peer) if peer else "未设置")
+        path = escape_message_html(peer, quote=True)
+        link_path = f'<span class="link-folder" data-bs-toggle="tooltip" title="{path}" data-jump="{path}">{target}</span>'
+        link_direction = f'<span class="link-direction" data-direction="{direction}">{direction}</span>'
         return sync_class, link_path, link_direction
-    
 
     def add_paths_to_media_dirs(paths, media_dirs):
         """
@@ -1178,6 +1157,7 @@ def dirlist():
             if not os.path.isdir(d):
                 d = os.path.dirname(d)
             dirs = [os.path.join(d, f) for f in os.listdir(d)]
+        link_markers = hardlink_lookup("folder-markers", {"folders": dirs})
         dirs.sort()
         for ff in dirs:
             f = os.path.basename(ff)
