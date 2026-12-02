@@ -114,12 +114,21 @@ func listSync(ctx context.Context, reader syncReader) ([]SyncRecord, error) {
 // exists today. Match only configured lexical roots and their bound physical
 // aliases; never resolve arbitrary paths stored in old history.
 func syncRecorded(ctx context.Context, reader unknownReader, d Definition, relative string) (bool, error) {
+	r := d.Sync.Record
+	lexical, physical := filepath.Join(r.Source, relative), filepath.Join(d.SourceRoot, relative)
+	table := "SYNC_HISTORY"
+	if r.Rename != 0 {
+		table = "TRANSFER_BLACKLIST"
+	}
 	var exists bool
-	if err := reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='SYNC_HISTORY')`).Scan(&exists); err != nil || !exists {
+	if err := reader.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)", table).Scan(&exists); err != nil || !exists {
 		return false, err
 	}
-	r := d.Sync.Record
-	err := reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM SYNC_HISTORY WHERE PATH IN (?,?) AND DEST IN (?,?))`, filepath.Join(r.Source, relative), filepath.Join(d.SourceRoot, relative), filepath.Clean(r.Dest), d.TargetRoot).Scan(&exists)
+	if r.Rename != 0 {
+		err := reader.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM TRANSFER_BLACKLIST WHERE PATH IN (?,?))", lexical, physical).Scan(&exists)
+		return exists, err
+	}
+	err := reader.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM SYNC_HISTORY WHERE PATH IN (?,?) AND DEST IN (?,?))", lexical, physical, filepath.Clean(r.Dest), d.TargetRoot).Scan(&exists)
 	return exists, err
 }
 func (s *Store) SyncRecorded(ctx context.Context, d Definition, relative string) (bool, error) {
@@ -163,7 +172,7 @@ func (s *Store) VerifySync(ctx context.Context, job Job) error {
 		if item.State == "completed" {
 			continue
 		}
-		if job.Definition.Sync.Record.Rename != 0 {
+		if job.Definition.Sync.Record.Rename != 0 && item.Kind != "media" {
 			continue
 		}
 		exists, err := syncRecorded(ctx, s.db, current.Definition, item.Source)

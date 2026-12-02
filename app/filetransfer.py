@@ -627,7 +627,7 @@ class FileTransfer:
 
         # 目录同步模式下，过滤掉文件列表中已处理过的
         if in_from == SyncType.MON:
-            file_list = list(filter(self.dbhelper.is_transfer_notin_blacklist, file_list))
+            file_list = self.dbhelper.unprocessed_transfer_files(file_list)
             if not file_list:
                 log.info("【Rmt】所有文件均已成功转移过，没有需要处理的文件！如需重新处理，请清理缓存（服务->清理转移缓存）")
                 return __finish_transfer(True, "没有新文件需要处理")
@@ -1359,12 +1359,6 @@ class FileTransfer:
         删除转移历史记录
         """
         return self.dbhelper.delete_transfer_log_by_id(logid=logid)
-
-    def get_transfer_history_count(self):
-        """
-        转移历史记录总条数
-        """
-        return self.dbhelper.get_transfer_history_count()
 
     def truncate_transfer_history_list(self):
         """

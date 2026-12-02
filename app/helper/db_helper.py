@@ -48,6 +48,11 @@ def _search_row(media, title, identified):
     }
 
 
+def _transfer_cache(operation, **fields):
+    body = json.dumps(fields, ensure_ascii=True, allow_nan=False).encode()
+    return json.loads(run_go_helper("transfer-cache", operation, payload=body, timeout=30))
+
+
 def _download_history(operation, **query):
     body = json.dumps(query, ensure_ascii=False, allow_nan=False).encode()
     return json.loads(run_go_helper("download-history", operation, payload=body, timeout=30))
@@ -231,20 +236,9 @@ class DbHelper:
         self._db.query(TRANSFERHISTORY).filter(TRANSFERHISTORY.ID == int(logid)).delete()
 
 
-    @DbPersist(_db)
-    def get_transfer_history_count(self):
-        """
-        转移历史记录总条数
-        """
-        return self._db.query(TRANSFERHISTORY).count()
-
-    @DbPersist(_db)
-    def truncate_transfer_history_list(self):
-        """
-        清空所有转移历史记录
-        """
-        return self._db.query(TRANSFERHISTORY).delete() and \
-        self._db.query(TRANSFERBLACKLIST).delete()
+    @staticmethod
+    def truncate_transfer_history_list():
+        _transfer_cache("clear-history")
 
     def get_transfer_unknown_paths(self):
         """
@@ -402,53 +396,29 @@ class DbHelper:
                 MODE=str(rmt_mode.value)
             ))
 
-    def is_transfer_in_blacklist(self, path):
-        """
-        查询是否为黑名单
-        """
-        if not path:
-            return False
-        ret = self._db.query(TRANSFERBLACKLIST).filter(TRANSFERBLACKLIST.PATH == os.path.normpath(path)).count()
-        if ret > 0:
-            return True
-        else:
-            return False
+    @staticmethod
+    def unprocessed_transfer_files(paths):
+        result = []
+        for start in range(0, len(paths), 256):
+            group = paths[start:start + 256]
+            found = _transfer_cache("contains", paths=[os.path.normpath(path) for path in group])
+            if len(found) != len(group):
+                raise RuntimeError("文件转移缓存查询不完整")
+            result.extend(path for path, present in zip(group, found) if not present)
+        return result
 
-    def is_transfer_notin_blacklist(self, path):
-        """
-        查询是否为黑名单
-        """
-        return not self.is_transfer_in_blacklist(path)
+    @staticmethod
+    def insert_transfer_blacklist(path):
+        if path:
+            _transfer_cache("record", path=os.path.normpath(path))
 
-    @DbPersist(_db)
-    def insert_transfer_blacklist(self, path):
-        """
-        插入黑名单记录
-        """
-        if not path:
-            return
-        if self.is_transfer_in_blacklist(path):
-            return
-        else:
-            self._db.insert(TRANSFERBLACKLIST(
-                PATH=os.path.normpath(path)
-            ))
+    @staticmethod
+    def delete_transfer_blacklist(path):
+        _transfer_cache("remove", path=str(path))
 
-    @DbPersist(_db)
-    def delete_transfer_blacklist(self, path):
-        """
-        删除黑名单记录
-        """
-        self._db.query(TRANSFERBLACKLIST).filter(TRANSFERBLACKLIST.PATH == str(path)).delete()
-        self._db.query(SYNCHISTORY).filter(SYNCHISTORY.PATH == str(path)).delete()
-
-    @DbPersist(_db)
-    def truncate_transfer_blacklist(self):
-        """
-        清空黑名单记录
-        """
-        self._db.query(TRANSFERBLACKLIST).delete()
-        self._db.query(SYNCHISTORY).delete()
+    @staticmethod
+    def truncate_transfer_blacklist():
+        _transfer_cache("clear")
 
     def get_config_site(self):
         """
@@ -969,34 +939,16 @@ class DbHelper:
                     "STATE": state
                 })
 
-    def is_sync_in_history(self, path, dest):
-        """
-        查询是否存在同步历史记录
-        """
-        if not path:
-            return False
-        count = self._db.query(SYNCHISTORY).filter(SYNCHISTORY.PATH == os.path.normpath(path),
-                                                   SYNCHISTORY.DEST == os.path.normpath(dest)).count()
-        if count > 0:
-            return True
-        else:
-            return False
+    @staticmethod
+    def is_sync_in_history(path, dest):
+        return bool(path) and _transfer_cache("sync-contains", path=os.path.normpath(path),
+                                              dest=os.path.normpath(dest))
 
-    @DbPersist(_db)
-    def insert_sync_history(self, path, src, dest):
-        """
-        插入黑名单记录
-        """
-        if not path or not dest:
-            return
-        if self.is_sync_in_history(path, dest):
-            return
-        else:
-            self._db.insert(SYNCHISTORY(
-                PATH=os.path.normpath(path),
-                SRC=os.path.normpath(src),
-                DEST=os.path.normpath(dest)
-            ))
+    @staticmethod
+    def insert_sync_history(path, src, dest):
+        if path and dest:
+            _transfer_cache("sync-record", path=os.path.normpath(path),
+                            source=os.path.normpath(src), dest=os.path.normpath(dest))
 
     def get_users(self, uid=None, name=None):
         """

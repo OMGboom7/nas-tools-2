@@ -23,6 +23,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/searchresults"
 	"github.com/0xforee/nas-tools/backend/internal/sitestats"
 	"github.com/0xforee/nas-tools/backend/internal/torrenttransfer"
+	"github.com/0xforee/nas-tools/backend/internal/transfercache"
 )
 
 func main() {
@@ -184,6 +185,13 @@ func main() {
 	if len(os.Args) == 3 && os.Args[1] == "classic-download" {
 		if err := httpserver.ClassicDownloadCommand(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin, os.Stdout); err != nil {
 			slog.Error("classic download unavailable")
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "transfer-cache" {
+		if err := transfercache.Command(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin, os.Stdout); err != nil {
+			slog.Error("transfer cache unavailable")
 			os.Exit(1)
 		}
 		return

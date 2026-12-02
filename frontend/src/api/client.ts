@@ -1869,6 +1869,12 @@ export function changeRecognitionCache(token: string, op: "rename" | "delete", r
   return recognitionCacheRequest(token, op, { key: row.key, expected: { id: String(row.entry.id), title: row.entry.title ?? "" }, title });
 }
 
+export async function clearTransferCache(token: string): Promise<void> {
+  const response = await fetch("/api/v1/organization/cache/empty", { method: "POST", headers: { Authorization: token } });
+  const result = await readResponse(response);
+  if (!result.success || result.code !== 0) throw new ApiError(result.message || "文件转移缓存清理失败", result.code);
+}
+
 export function clearRecognitionCache(token: string) {
   return recognitionCacheRequest(token, "clear", { confirm: true });
 }

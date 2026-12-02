@@ -499,6 +499,17 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 			result.Items = append(result.Items, item)
 			continue
 		}
+		if input.Sync != nil && input.Sync.Record.Rename != 0 {
+			recorded, err := api.jobs.SyncRecorded(ctx, result.definition, file.Path)
+			if err != nil {
+				return fail(503, "transfer cache unavailable")
+			}
+			if recorded {
+				item.Status, item.Reason = "filtered", "source already recorded in transfer cache"
+				result.Items = append(result.Items, item)
+				continue
+			}
+		}
 		if disposition, excluded := dispositions[file.Path]; excluded {
 			item.Status, item.Reason = disposition.Status, disposition.Reason
 			result.Items = append(result.Items, item)

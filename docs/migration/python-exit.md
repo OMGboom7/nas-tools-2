@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-02 文件转移缓存已迁入 Go。旧 REST 接口 `POST /api/v1/organization/cache/empty`、网页命令 `truncate_blacklist` 和 React「服务 → 文件转移缓存」均使用同一事务清理转移路径和目录同步路径两组去重记录。管理员确认后才会从 React 发起清理。整理历史页面单独清理历史时沿用旧规则：有历史才一并清理转移路径，目录同步路径仍然保留。已删除两组缓存的 Python 数据模型及读写实现。旧文件整理、同步和消息分发器通过 Go 助手访问同一份数据。独立 Go 聊天接收器对 `/tbl` 的命令分发仍待迁移。[缓存实现](../../backend/internal/transfercache/cache.go)
+
+Go 识别整理在提交媒体历史的同一事务写入已处理路径。目录同步预览、创建及执行均核对旧去重记录，清理后可重新选中相应文件和配套字幕。临时数据库验证了重复写入、单路径移除和两组记录清理失败时整批回滚。隔离 Chrome 通过 React 服务页取消一次、确认一次，纯 Go 服务重启后两份去重记录均已清理，测试影片、整理历史和未识别记录仍在。1131 个顶层 HTTP 回归用例、整理及缓存模块竞态测试、361 个前端用例、前端生产构建和 Linux amd64 静态构建已通过。165 个旧 REST 接口中已有 148 个在 Go 注册，剩余 17 个，分布在 9 个领域。[接口回归](../../backend/internal/httpserver/transfer_cache_test.go)
+
 2026-12-02 媒体库手动同步已迁入 Go。旧客户端可通过 `POST /api/v1/library/sync/start` 或首页命令 `start_mediasync` 发起后台任务。请求返回时任务已登记，进度可通过 `/stream-progress?type=mediasync` 或原进度接口读取。传入库列表会保存选择，省略列表会读取已保存的选择。显式选择空列表会清空当前服务器的展示登记簿，首次调用且没有已保存选择时会提示选择。旧 Python 调度器和旧首页也改用同一个 Go 采集器，原 Python 清表、逐项插入及统计写入代码已删除。[同步实现](../../backend/internal/httpserver/media_sync_legacy.go)
 
 隔离验证覆盖混合与纯 Go 服务、两个发行程序、旧调度适配、重复请求、失败时保留原登记簿和真实进程重启。在临时 Emby 接口阻塞时关闭纯 Go 服务，重启后读取到中断记录和上次已发布的快照。后端 HTTP 回归共 1129 个顶层用例，分 20 个进程完成，另外为默认跳过的 7 个用例指定本机 Chrome 和 Rclone 补跑。其余后端包、同步模块的竞态检查和 Linux amd64 静态构建均已通过。165 个旧 REST 接口中已有 147 个在 Go 注册，剩余 18 个，分布在 10 个领域。媒体库领域的旧 REST 入口已全部注册，真实 NAS 和容器验收仍待完成。[回归测试](../../backend/internal/httpserver/media_sync_legacy_test.go)

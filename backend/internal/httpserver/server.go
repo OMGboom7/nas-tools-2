@@ -39,6 +39,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/sitestats"
 	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 	"github.com/0xforee/nas-tools/backend/internal/torrentremover"
+	"github.com/0xforee/nas-tools/backend/internal/transfercache"
 	"github.com/0xforee/nas-tools/backend/internal/wordconfig"
 )
 
@@ -1031,6 +1032,33 @@ func buildHandler(cfg config.Config, transport http.RoundTripper, runnerOut **rs
 		commandHandlers["start_mediasync"] = mediaSync.compatSyncStart
 	}
 	if nativeAuth != nil {
+		clearTransferRecords := func(history bool) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				if !(configurationAPI{authentication: nativeAuth}).requireAdministrator(w, r) {
+					return
+				}
+				if history {
+					if err := transfercache.ClearHistory(r.Context(), cfg.ApplicationConfigPath); err != nil {
+						writeAPIError(w, 503, 503, "媒体整理历史清理失败")
+						return
+					}
+					writeJSON(w, 200, map[string]any{"code": 0, "result": true})
+					return
+				}
+				if err := transfercache.Clear(r.Context(), cfg.ApplicationConfigPath); err != nil {
+					writeAPIError(w, 503, 503, "文件转移缓存清理失败")
+					return
+				}
+				if r.URL.Path == "/do" {
+					writeJSON(w, 200, map[string]any{"code": 0})
+					return
+				}
+				writeJSON(w, 200, map[string]any{"code": 0, "success": true, "message": "", "data": map[string]any{}})
+			}
+		}
+		commandHandlers["truncate_blacklist"] = clearTransferRecords(false)
+		commandHandlers["truncate_transfer_history"] = clearTransferRecords(true)
+		mux.HandleFunc("POST /api/v1/organization/cache/empty", commandHandlers["truncate_blacklist"])
 		commandHandlers["get_library_playhistory"] = dashboard.serveActivity
 	}
 	if nativeSystemConfig != nil {

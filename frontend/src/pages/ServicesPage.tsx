@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ApiError, deleteDownloaderConfig, getServices, setDefaultDownloader, testManagedService, type AuthSession, type ManagedService, type ServicesData, type ServiceTestResult } from "../api/client";
+import { ApiError, clearTransferCache, deleteDownloaderConfig, getServices, setDefaultDownloader, testManagedService, type AuthSession, type ManagedService, type ServicesData, type ServiceTestResult } from "../api/client";
 import { ServiceEditor } from "../components/ServiceEditor";
 import { WorkspaceLayout } from "../components/WorkspaceLayout";
 import { BackupRestorePanel } from "../components/BackupRestorePanel";
@@ -14,6 +14,32 @@ type ServicesPageProps = {
   onLogout: () => Promise<void>;
   onSessionExpired: () => void;
 };
+
+function TransferCachePanel({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
+  const [state, setState] = useState<"idle" | "confirm" | "busy">("idle");
+  const [notice, setNotice] = useState("");
+  async function clear() {
+    setState("busy");
+    try {
+      await clearTransferCache(token);
+      setNotice("文件转移缓存已清理");
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 401) onSessionExpired();
+      else setNotice(error instanceof Error ? error.message : "清理失败");
+    } finally {
+      setState("idle");
+    }
+  }
+  return <section className="service-card" aria-label="文件转移缓存">
+    <h2>文件转移缓存</h2>
+    {state === "idle" ? <button onClick={() => { setNotice(""); setState("confirm"); }}>清理转移缓存</button> : <>
+      <p>清理后，目录同步可以重新处理已转移过的文件。确认清理？</p>
+      <button disabled={state === "busy"} onClick={() => void clear()}>确认清理</button>
+      <button disabled={state === "busy"} onClick={() => setState("idle")}>取消</button>
+    </>}
+    {notice && <p role="status">{notice}</p>}
+  </section>;
+}
 
 type PageState = { kind: "loading" } | { kind: "ready"; data: ServicesData } | { kind: "error"; message: string };
 type TestState = ServiceTestResult | { pending: true };
@@ -150,7 +176,8 @@ export function ServicesPage({ session, currentPath, onNavigate, onLogout, onSes
         {filtered.length === 0 ? <div className="inline-empty">没有符合当前筛选条件的服务。</div> : <section className="service-grid" aria-label="服务列表">{filtered.map((service) => <ServiceCard key={testKey(service)} service={service} test={tests[testKey(service)]} batchTesting={batchTesting} onTest={() => void runTest(service)} onEdit={service.kind === "indexer" ? undefined : () => editService(service)} onDelete={service.kind === "downloader" ? () => { setDeleteText(""); setDeleting(service); } : undefined} onDefault={service.kind === "downloader" && !service.default ? () => void makeDefault(service) : undefined} />)}</section>}
       </>}
       {state.kind === "ready" && String(session.user.userid) === "0" &&
-        <RecognitionCachePanel key={session.token} token={session.token} onSessionExpired={onSessionExpired} />}
+        <><RecognitionCachePanel key={session.token} token={session.token} onSessionExpired={onSessionExpired} />
+          <TransferCachePanel key={`transfer-${session.token}`} token={session.token} onSessionExpired={onSessionExpired} /></>}
       {state.kind==="ready"&&<BackupExport token={session.token} onSessionExpired={onSessionExpired} />}
       {state.kind==="ready"&&<BackupRestorePanel token={session.token} onSessionExpired={onSessionExpired} />}
       {state.kind==="ready"&&<MediaRefreshManager token={session.token} onSessionExpired={onSessionExpired}/>}

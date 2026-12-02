@@ -472,15 +472,6 @@ class SITEUSERSEEDINGINFO(Base):
     URL = Column(Text, unique=True)
 
 
-class SYNCHISTORY(Base):
-    __tablename__ = 'SYNC_HISTORY'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    PATH = Column(Text, index=True)
-    SRC = Column(Text)
-    DEST = Column(Text)
-
-
 class SYSTEMDICT(Base):
     __tablename__ = 'SYSTEM_DICT'
     __table_args__ = (
@@ -492,13 +483,6 @@ class SYSTEMDICT(Base):
     KEY = Column(Text)
     VALUE = Column(Text)
     NOTE = Column(Text)
-
-
-class TRANSFERBLACKLIST(Base):
-    __tablename__ = 'TRANSFER_BLACKLIST'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    PATH = Column(Text, index=True)
 
 
 class TRANSFERHISTORY(Base):

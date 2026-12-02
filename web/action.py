@@ -3323,8 +3323,6 @@ class WebAction:
         """
         清空媒体整理历史记录
         """
-        if FileTransfer().get_transfer_history_count() < 1:
-            return { "code": 0, "result": True }
         FileTransfer().truncate_transfer_history_list()
         return { "code": 0, "result": True }
 

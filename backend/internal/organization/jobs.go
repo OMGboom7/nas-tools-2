@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/remotestore"
+	"github.com/0xforee/nas-tools/backend/internal/transfercache"
 
 	_ "modernc.org/sqlite"
 )
@@ -336,8 +337,11 @@ func createJobTx(ctx context.Context, tx *sql.Tx, fingerprint string, d Definiti
 	if err := verifyDownloadDefinition(ctx, tx, d, true); err != nil {
 		return "", err
 	}
-	if d.Sync != nil && d.Sync.Record.Rename == 0 {
+	if d.Sync != nil {
 		for _, entry := range d.Entries {
+			if d.Sync.Record.Rename != 0 && entry.Kind != "media" {
+				continue
+			}
 			exists, err := syncRecorded(ctx, tx, d, entry.Source)
 			if err != nil {
 				return "", err
@@ -828,7 +832,7 @@ func (s *Store) Complete(ctx context.Context, job Job, item JobItem) error {
 	if MoveMode(job.Definition.Mode) && (storedProof.SourceHold == "" || storedProof.SourceHoldIdentity == "" || storedProof.SourceParentIdentity == "") {
 		return ErrState
 	}
-	if job.Definition.Sync != nil && job.Definition.Sync.Record.Rename == 0 {
+	if job.Definition.Sync != nil && (job.Definition.Sync.Record.Rename == 0 || item.Kind == "media") {
 		exists, err := syncRecorded(ctx, tx, job.Definition, item.Source)
 		if err != nil {
 			return err
@@ -836,11 +840,10 @@ func (s *Store) Complete(ctx context.Context, job Job, item JobItem) error {
 		if exists {
 			return ErrState
 		}
-		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS SYNC_HISTORY(ID INTEGER PRIMARY KEY,PATH TEXT,SRC TEXT,DEST TEXT)`); err != nil {
-			return err
-		}
+	}
+	if job.Definition.Sync != nil && job.Definition.Sync.Record.Rename == 0 {
 		r := job.Definition.Sync.Record
-		if _, err := tx.ExecContext(ctx, `INSERT INTO SYNC_HISTORY(PATH,SRC,DEST) VALUES(?,?,?)`, filepath.Join(r.Source, item.Source), filepath.Clean(r.Source), filepath.Clean(r.Dest)); err != nil {
+		if err := transfercache.RecordSync(ctx, tx, filepath.Join(r.Source, item.Source), filepath.Clean(r.Source), filepath.Clean(r.Dest)); err != nil {
 			return err
 		}
 	} else if item.Kind == "media" {
@@ -854,6 +857,13 @@ func (s *Store) Complete(ctx context.Context, job Job, item JobItem) error {
 		}
 		if job.Definition.Sync != nil {
 			origin = "目录同步"
+		}
+		marker := source
+		if job.Definition.Sync != nil {
+			marker = filepath.Join(job.Definition.Sync.Record.Source, item.Source)
+		}
+		if err = transfercache.RecordPath(ctx, tx, marker); err != nil {
+			return err
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO TRANSFER_HISTORY (MODE,TYPE,CATEGORY,TMDBID,TITLE,YEAR,SEASON_EPISODE,SOURCE,SOURCE_PATH,SOURCE_FILENAME,DEST,DEST_PATH,DEST_FILENAME,DATE) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, ModeLabel(job.Definition.Mode), item.MediaType, item.Category, item.TMDBID, item.Title, item.Year, item.SeasonEpisode, origin, filepath.Dir(source), filepath.Base(source), job.Definition.TargetRoot, filepath.Dir(target), filepath.Base(target), time.Now().Format("2006-01-02 15:04:05")); err != nil {
 			return err
