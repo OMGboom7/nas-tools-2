@@ -17,6 +17,7 @@ import (
 )
 
 type intakeRequest struct {
+	Cleanup bool     `json:"cleanup,omitempty"`
 	Path    string   `json:"path"`
 	Files   []string `json:"files"`
 	Monitor bool     `json:"monitor"`
@@ -34,11 +35,13 @@ type intakeEpisode struct {
 	Part  *string `json:"part"`
 }
 type intakeResult struct {
-	Success  bool                     `json:"success"`
-	Message  string                   `json:"message,omitempty"`
-	Files    []string                 `json:"files"`
-	Discs    map[string]bool          `json:"discs"`
-	Episodes map[string]intakeEpisode `json:"episodes"`
+	Cleanup        *cleanupPlan             `json:"cleanup,omitempty"`
+	CleanupSkipped bool                     `json:"cleanupSkipped,omitempty"`
+	Success        bool                     `json:"success"`
+	Message        string                   `json:"message,omitempty"`
+	Files          []string                 `json:"files"`
+	Discs          map[string]bool          `json:"discs"`
+	Episodes       map[string]intakeEpisode `json:"episodes"`
 }
 
 func MinimumMediaMB(media map[string]any) (int64, error) {
@@ -367,6 +370,20 @@ func recognitionIntake(ctx context.Context, configPath string, q intakeRequest) 
 		s.result.Episodes, s.result.Discs = episodes, discs
 		if len(s.result.Files) == 0 {
 			s.result.Message = "没有新文件需要处理"
+		}
+	}
+	if q.Cleanup && info.IsDir() && len(s.result.Files) > 0 {
+		// Inability to prove cleanup eligibility must not prevent a media move.
+		s.result.CleanupSkipped = true
+		scan, scanErr := scanCleanup(ctx, q.Path, nil)
+		if scanErr == nil {
+			if raw, err := json.Marshal(scan.plan); err == nil && len(raw) <= 8<<20 {
+				s.result.Cleanup = scan.plan
+				s.result.CleanupSkipped = false
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return s.result, err
 		}
 	}
 	s.result.Success = true

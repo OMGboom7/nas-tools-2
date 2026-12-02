@@ -115,6 +115,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "cleanup-moved-source" {
+		if err := organization.ClassicCleanupCommand(context.Background(), os.Stdin, os.Stdout); err != nil {
+			slog.Error("清理整理源目录失败", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && (os.Args[1] == "recognition-intake" || os.Args[1] == "locate-disc") {
 		if err := organization.RecognitionIntakeCommand(context.Background(), config.ApplicationPath(), os.Args[1], os.Stdin, os.Stdout); err != nil {
 			slog.Error("recognized media selection failed", "error", err)

@@ -3,7 +3,6 @@ import json
 import os
 import random
 import re
-import shutil
 import subprocess
 import traceback
 from enum import Enum
@@ -311,6 +310,7 @@ class FileTransfer:
         request = {
             "path": os.fspath(in_path), "files": [os.fspath(path) for path in files] if files else [],
             "monitor": in_from == SyncType.MON, "episode": episode[0] or {},
+            "cleanup": rmt_mode == RmtMode.MOVE and not root_path,
             "minimum": str(min_filesize) if str(min_filesize).isdigit() else "",
         }
         try:
@@ -335,6 +335,7 @@ class FileTransfer:
         alert_count = 0
         alert_messages = []
         total_count = 0
+        completed_count = 0
 
         # 电视剧可能有多集，如果在循环里发消息就太多了，要在外面发消息
         message_medias = {}
@@ -519,6 +520,7 @@ class FileTransfer:
                     dest=dist_path,
                     media_info=media,
                     resolve=episode[1] is True)
+                completed_count += 1
                 # 电影立即发送消息
                 if media.type == MediaType.MOVIE:
                     if self._simplify_library_notification:
@@ -609,16 +611,17 @@ class FileTransfer:
             })
             # 发送消息
             self.message.send_transfer_fail_message(in_path, alert_count, reason)
-        elif failed_count == 0:
-            # 删除空目录
-            if rmt_mode == RmtMode.MOVE \
-                    and os.path.exists(in_path) \
-                    and os.path.isdir(in_path) \
-                    and not root_path \
-                    and not PathUtils.get_dir_files(in_path=in_path, exts=RMT_MEDIAEXT) \
-                    and not PathUtils.get_dir_files(in_path=in_path, exts=['.!qb', '.part']):
-                log.info("【Rmt】目录下已无媒体文件及正在下载的文件，移动模式下删除目录：%s" % in_path)
-                shutil.rmtree(in_path)
+        elif success_flag and failed_count == 0 and completed_count:
+            if selection.get("cleanupSkipped"):
+                log.info("【Rmt】保留源目录，未能确认可清理的范围：%s" % in_path)
+            elif selection.get("cleanup"):
+                try:
+                    removed = json.loads(run_go_helper("cleanup-moved-source",
+                                                       payload=json.dumps(selection["cleanup"], ensure_ascii=False).encode(),
+                                                       timeout=None))
+                except (OSError, subprocess.SubprocessError, ValueError):
+                    return __finish_transfer(False, "媒体已转移，清理源目录未完成，请核对：%s" % in_path)
+                log.info(("【Rmt】已清理移动后的源目录：%s" if removed else "【Rmt】保留移动后的源目录：%s") % in_path)
         return __finish_transfer(success_flag, error_message)
 
     def transfer_manually(self, s_path, t_path, mode):
