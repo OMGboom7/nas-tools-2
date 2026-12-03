@@ -2,11 +2,7 @@ package httpserver
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -47,27 +43,8 @@ func (service notificationService) sendNativeReply(ctx context.Context, kind str
 		if !validHTTPURL(address) {
 			return false, errors.New("invalid original reply endpoint")
 		}
-		caption := strings.ReplaceAll(url.PathEscape("*"+title+"*\n"+message), "%2F", "/")
-		payload, _ := json.Marshal(map[string]any{"text": caption, "user_ids": []int64{id}})
-		form := url.Values{"payload": {string(payload)}}
-		request, e := http.NewRequestWithContext(ctx, "POST", address, strings.NewReader(form.Encode()))
-		if e != nil {
-			return false, e
-		}
-		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		client := service.notificationHTTPClient()
-		response, e := client.Do(request)
-		if e != nil {
-			return false, e
-		}
-		defer response.Body.Close()
-		var result struct {
-			Success bool `json:"success"`
-		}
-		if response.StatusCode != 200 || json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&result) != nil {
-			return false, nil
-		}
-		return result.Success, nil
+		return postSynologyMessage(ctx, &client, address, id, synologyCaption(title, message, "", ""))
 	}
 	return false, errors.New("unsupported original reply channel")
 }

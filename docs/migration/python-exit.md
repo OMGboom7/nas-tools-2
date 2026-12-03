@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 群晖 Chat 的普通消息、指定用户、机器人可见用户广播、选片列表和原用户回复已统一使用 Go 投递。广播先核对完整的用户编号清单，同一编号只发送一次，任一投递失败即停止。修正原 Go 发送器重复转义正文的问题，中文、换行和链接按 JSON 写入表单。旧部署的群晖入站回调继续核对 IP、令牌并分发聊天命令。Webhook 和群晖复用过渡消息入口，移除了 2 个旧 Python 渠道文件。[群晖投递](../../backend/internal/httpserver/notification_synology.go) · [群晖官方消息格式](https://kb.synology.com/en-au/DSM/help/Chat/chat_integration?version=6)
+
+两个发行程序均通过旧消息入口、本机模拟群晖与 Webhook 的定向消息、列表广播和拒收中断验证。专项竞态回归、静态检查和 Linux amd64 构建通过。真实群晖设备及容器仍待验收。旧 REST 清单维持 165/165，仓库保留 215 个 Python 文件；混合部署中仍直接通过 Python 发送通知的渠道为企业微信和 Slack。[群晖回归](../../backend/internal/httpserver/notification_synology_test.go)
+
 2026-12-03 混合部署中，Bark、Chanify、Gotify、IYUU、ntfy、PushDeer、PushPlus、Server酱沿用原渠道配置，普通消息和配置测试都交给独立 Go 服务使用的发送器。已删除 8 个 Python 渠道文件和两份安装清单中的 pypushdeer 依赖。两个发行程序分别向本机模拟的 5 个可自定义地址的渠道投递一次，覆盖无协议地址、点击链接、优先级 0、中文文本和重复参数。固定服务地址的渠道用模拟传输验证。通知回归和 Go 静态检查通过，未使用真实通知账户。[发送实现](../../backend/internal/httpserver/notification_delivery.go) · [通知回归](../../backend/internal/httpserver/notifications_test.go)
 
 旧 REST 清单维持 165/165，Python 源文件由 225 减至 217。混合部署仍有 3 个直接通过 Python 投递的渠道（企业微信、Slack、Synology Chat），以及 5 处插件 Flask 调用。Telegram 和 Webhook 的旧适配器已委托 Go 发送。旧网页后端登记的 10 条内置聊天管理命令中，Go 接收端有站点统计 `/sta` 的直接处理，其余 9 条仍需逐条核实独立执行；签到和豆瓣同步是另行注册的插件命令。候选镜像实际启动、NAS 存量升级与回滚仍待验收。[聊天命令清单](../../web/action.py) · [Go 接收入口](../../backend/internal/httpserver/site_signin_remote.go)

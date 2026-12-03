@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 import subprocess
 import time
@@ -34,6 +35,42 @@ class _GoPushClient:
 
     def send_list_msg(self, **kwargs):
         return False, "该渠道不支持交互列表"
+
+
+class _GoMediaClient:
+    def __init__(self, channel, config):
+        self.channel = channel
+        self.config = config or {}
+
+    def check_token(self, token):
+        expected = self.config.get("token")
+        return bool(expected and isinstance(expected, str) and isinstance(token, str)
+                    and hmac.compare_digest(expected.encode(), token.encode()))
+
+    def _send(self, kind, variables):
+        try:
+            if self.channel == "synologychat" and variables["user_id"] is not None:
+                variables["user_id"] = str(variables["user_id"])
+            payload = json.dumps({"config": self.config, "variables": variables}, ensure_ascii=False)
+            # Each Synology recipient has a separate bounded HTTP request.
+            timeout = None if self.channel == "synologychat" else 25
+            run_go_helper("send-" + self.channel, kind, payload=payload.encode(), timeout=timeout)
+            return True, ""
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            return False, "消息渲染或投递失败"
+
+    def send_msg(self, title, text="", image="", url="", user_id=""):
+        return self._send("single", {"title": title, "text": text, "image": image, "url": url, "user_id": user_id})
+
+    def send_list_msg(self, medias: list, user_id="", title="", **kwargs):
+        if not title or not medias or not isinstance(medias, list):
+            return False, "标题或媒体列表为空"
+        try:
+            items = [{"title": media.get_title_string(), "url": media.get_detail_url(),
+                      "type": media.get_type_string(), "vote": media.get_vote_string()} for media in medias]
+        except Exception:
+            return False, "媒体列表读取失败"
+        return self._send("list", {"title": title, "user_id": user_id, "medias": items})
 
 
 @singleton
@@ -104,6 +141,8 @@ class Message(object):
                     client=self.__build_class(ctype=ctype, conf=record["config"]))
 
     def __build_class(self, ctype, conf):
+        if ctype in ("webhook", "synologychat"):
+            return _GoMediaClient(ctype, conf)
         if ctype in _GoPushClient.channels:
             return _GoPushClient(ctype, conf)
         for message_schema in self._message_schemas:

@@ -651,7 +651,11 @@ func TestNativeSynologyChatBroadcast(t *testing.T) {
 			Text    string  `json:"text"`
 			UserIDs []int64 `json:"user_ids"`
 		}
-		if err != nil || json.Unmarshal([]byte(form.Get("payload")), &payload) != nil || request.URL.Query().Get("method") != "incoming" || len(payload.UserIDs) != 1 || payload.Text == "" || !strings.Contains(payload.Text, "%") {
+		want := "*测试*\n这是一条测试消息"
+		if sendRequests > 2 {
+			want = "*今晚入库*\n两部影片已完成"
+		}
+		if err != nil || json.Unmarshal([]byte(form.Get("payload")), &payload) != nil || request.URL.Query().Get("method") != "incoming" || len(payload.UserIDs) != 1 || payload.Text != want {
 			t.Errorf("unexpected Synology payload: %s form=%v", request.URL.String(), form)
 		}
 		return jsonResponse(request, `{"success":true}`), nil
