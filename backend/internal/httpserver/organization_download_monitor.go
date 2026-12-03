@@ -568,32 +568,8 @@ func (api organizationAPI) runAutomaticDownload(ctx context.Context, lease organ
 		if err := api.downloadMonitorAuthorized(ctx); err != nil {
 			return err
 		}
-		if err := c.stop(ctx, event.TaskID); err != nil {
+		if err := stopCompletedTask(ctx, c, completion.DownloaderType, completion.Task); err != nil {
 			return err
-		}
-		var stopped bool
-		for i := 0; i < 5; i++ {
-			task, err := c.read(ctx, event.TaskID)
-			if err != nil {
-				return err
-			}
-			if !organization.DownloadTaskMatches(completion.Task, task, false) {
-				return organization.ErrState
-			}
-			if downloadTaskStopped(completion.DownloaderType, task.State) {
-				stopped = true
-				break
-			}
-			timer := time.NewTimer(200 * time.Millisecond)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
-			}
-		}
-		if !stopped {
-			return organization.ErrState
 		}
 	}
 	review, failure := api.planDownload(ctx, downloadCompletionInput{DownloaderID: event.DownloaderID, TaskID: event.TaskID}, "monitor:"+lease.Actor)
@@ -663,6 +639,37 @@ func (api organizationAPI) runAutomaticDownload(ctx context.Context, lease organ
 	}
 	return transition("completed", batch.ID, "")
 }
+func stopCompletedTask(ctx context.Context, c completionOrganizationClient, kind string, task downloadcompletion.Task) error {
+	if err := c.stop(ctx, task.ID); err != nil {
+		return err
+	}
+	var stopped bool
+	for i := 0; i < 5; i++ {
+		current, err := c.read(ctx, task.ID)
+		if err != nil {
+			return err
+		}
+		if !organization.DownloadTaskMatches(task, current, false) {
+			return organization.ErrState
+		}
+		if downloadTaskStopped(kind, current.State) {
+			stopped = true
+			break
+		}
+		timer := time.NewTimer(200 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	if !stopped {
+		return organization.ErrState
+	}
+	return nil
+}
+
 func startDownloadMonitorWorker(ctx context.Context, api *organizationAPI) func() {
 	if api == nil || !api.pureGo || api.jobs == nil {
 		return func() {}

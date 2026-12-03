@@ -32,7 +32,7 @@ func (api manualServiceAPI) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Item string
-		manualSyncOptions
+		manualDownloadOptions
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	web := r.URL.Path == "/do"
@@ -57,8 +57,15 @@ func (api manualServiceAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Item = r.PostForm.Get("item")
 		in.manualSyncOptions = manualSyncOptionsFrom(r.PostForm)
+		in.ConfirmPauseTasks = r.PostForm.Get("confirmPauseTasks") == "true"
+		in.ConfirmTaskRemoval = r.PostForm.Get("confirmTaskRemoval") == "true"
+		in.ConfirmExclusiveLabels = r.PostForm.Get("confirmExclusiveLabels") == "true"
+		in.ConfirmOmitted = r.PostForm.Get("confirmOmitted") == "true"
 	}
-	if failure := api.start(r.Context(), in.Item, claims.Username, in.manualSyncOptions); failure != nil {
+	if r.URL.Path == "/api/v1/organization/downloads/run" {
+		in.Item = "pttransfer"
+	}
+	if failure := api.start(r.Context(), in.Item, claims.Username, in.manualDownloadOptions); failure != nil {
 		writeAPIError(w, failure.status, failure.status, failure.message)
 		return
 	}
@@ -69,10 +76,10 @@ func (api manualServiceAPI) serve(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "message": "服务已启动", "data": map[string]string{"item": in.Item}})
 }
 
-func (api manualServiceAPI) start(ctx context.Context, item, actor string, options manualSyncOptions) *recognitionFailure {
+func (api manualServiceAPI) start(ctx context.Context, item, actor string, options manualDownloadOptions) *recognitionFailure {
 	switch item {
 	case "sync":
-		err := api.jobs.startDirectory(ctx, api.configPath, nil, actor, options)
+		err := api.jobs.startDirectory(ctx, api.configPath, nil, actor, options.manualSyncOptions)
 		if errors.Is(err, errManualRemoteConsent) {
 			return &recognitionFailure{409, err.Error()}
 		}
@@ -84,7 +91,7 @@ func (api manualServiceAPI) start(ctx context.Context, item, actor string, optio
 		}
 		return nil
 	case "pttransfer":
-		return &recognitionFailure{501, "下载完成后的手动整理尚未迁移"}
+		return api.jobs.startDownloadTransfer(ctx, actor, options)
 	case "rssdownload", "subscribe_search_all":
 	default:
 		return &recognitionFailure{400, "未知的服务名称"}

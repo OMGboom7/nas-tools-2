@@ -1097,7 +1097,12 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		}
 		services := manualServiceAPI{auth: nativeAuth, search: subscriptionRunner, jobs: mediaSync.manualJobs, configPath: cfg.ApplicationConfigPath}
 		mux.HandleFunc("POST /api/v1/service/run", services.serve)
+		mux.HandleFunc("POST /api/v1/organization/downloads/run", services.serve)
 		commandHandlers["sch"] = services.serve
+	} else {
+		mux.HandleFunc("POST /api/v1/organization/downloads/run", func(w http.ResponseWriter, r *http.Request) {
+			writeAPIError(w, 409, 409, "请在独立 Go 服务中运行下载文件转移")
+		})
 	}
 	if nativeWords != nil {
 		commandHandlers["media_info"] = titleCatalog.serveClassicInfo

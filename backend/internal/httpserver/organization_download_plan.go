@@ -17,12 +17,16 @@ type downloadOrganizationReview struct {
 }
 
 func (api organizationAPI) planDownload(ctx context.Context, input downloadCompletionInput, actor string) (downloadOrganizationReview, *recognitionFailure) {
-	fail := func(status int, message string) (downloadOrganizationReview, *recognitionFailure) {
-		return downloadOrganizationReview{}, &recognitionFailure{status, message}
-	}
 	completion, failure := api.reviewDownloadCompletion(ctx, input, actor)
 	if failure != nil {
 		return downloadOrganizationReview{}, failure
+	}
+	return api.planReviewedDownload(ctx, completion, actor)
+}
+
+func (api organizationAPI) planReviewedDownload(ctx context.Context, completion downloadCompletionReview, actor string) (downloadOrganizationReview, *recognitionFailure) {
+	fail := func(status int, message string) (downloadOrganizationReview, *recognitionFailure) {
+		return downloadOrganizationReview{}, &recognitionFailure{status, message}
 	}
 	if !completion.Eligible {
 		return fail(422, "download completion evidence is not eligible; use the readonly evidence review")

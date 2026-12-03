@@ -50,7 +50,6 @@ func TestManualServiceRSS(t *testing.T) {
 		}
 	}
 	post("rssdownload", "", 401)
-	post("pttransfer", f.token, 501)
 	post("invalid", f.token, 400)
 	search := f.runner.search
 	search.batchMu.Lock()

@@ -1935,7 +1935,7 @@ export function changeRecognitionCache(token: string, op: "rename" | "delete", r
   return recognitionCacheRequest(token, op, { key: row.key, expected: { id: String(row.entry.id), title: row.entry.title ?? "" }, title });
 }
 
-export type ManualService = "sync" | "rssdownload" | "subscribe_search_all";
+export type ManualService = "pttransfer" | "sync" | "rssdownload" | "subscribe_search_all";
 
 export type ManualSyncConsent = {
   confirmRemoteExclusive: boolean;
@@ -1944,12 +1944,20 @@ export type ManualSyncConsent = {
   confirmSourceRemoval: boolean;
 };
 
-export async function runManualService(token: string, item: ManualService, consent?: ManualSyncConsent): Promise<void> {
+export type ManualDownloadConsent = ManualSyncConsent & {
+  confirmPauseTasks: boolean;
+  confirmTaskRemoval: boolean;
+  confirmExclusiveLabels: boolean;
+  confirmOmitted: boolean;
+};
+
+export async function runManualService(token: string, item: ManualService, consent?: ManualSyncConsent | ManualDownloadConsent): Promise<void> {
   const body = new URLSearchParams({ item });
-  if (item === "sync" && consent) {
+  if ((item === "sync" || item === "pttransfer") && consent) {
     for (const [key, value] of Object.entries(consent)) body.set(key, String(value));
   }
-  const response = await fetch("/api/v1/service/run", {
+  const path = item === "pttransfer" ? "/api/v1/organization/downloads/run" : "/api/v1/service/run";
+  const response = await fetch(path, {
     method: "POST", headers: { Authorization: token }, body,
   });
   const result = await readResponse(response);

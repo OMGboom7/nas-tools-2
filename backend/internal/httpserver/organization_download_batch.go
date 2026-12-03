@@ -101,20 +101,27 @@ func (api organizationAPI) serveDownloadBatchSave(w http.ResponseWriter, r *http
 		writeAPIError(w, 409, 409, "fresh exact plan and independent omitted-file acknowledgement required")
 		return
 	}
+	batch, err := api.reserveDownload(ctx, review)
+	if err != nil {
+		writeOrganizationError(w, err)
+		return
+	}
+	writeJSON(w, 201, map[string]any{"code": 0, "success": true, "data": batch})
+}
+
+func (api organizationAPI) reserveDownload(ctx context.Context, review downloadOrganizationReview) (organization.DownloadBatch, error) {
 	definitions := []organization.Definition{}
 	for _, p := range review.Plans {
 		definitions = append(definitions, p.definition)
 	}
 	batch, definitions, err := api.jobs.BeginDownloadBatch(ctx, review.Fingerprint, review.origin, definitions, review.Omitted)
 	if err != nil {
-		writeOrganizationError(w, err)
-		return
+		return organization.DownloadBatch{}, err
 	}
 	for _, d := range definitions {
 		if _, err = api.jobs.Create(ctx, organization.Digest(d), d); err != nil {
 			api.failDownloadBatch(batch, "reservation interrupted; inspect linked jobs, never repeat saving")
-			writeOrganizationError(w, err)
-			return
+			return organization.DownloadBatch{}, err
 		}
 	}
 	batch, err = api.jobs.GetDownloadBatch(ctx, batch.ID)
@@ -126,15 +133,9 @@ func (api organizationAPI) serveDownloadBatchSave(w http.ResponseWriter, r *http
 	}
 	if err != nil {
 		api.failDownloadBatch(batch, "reservation receipt interrupted; inspect saved batch and all linked jobs")
-		writeOrganizationError(w, err)
-		return
+		return organization.DownloadBatch{}, err
 	}
-	batch, err = api.jobs.GetDownloadBatch(ctx, batch.ID)
-	if err != nil {
-		writeOrganizationError(w, err)
-		return
-	}
-	writeJSON(w, 201, map[string]any{"code": 0, "success": true, "data": batch})
+	return api.jobs.GetDownloadBatch(ctx, batch.ID)
 }
 func (api organizationAPI) failDownloadBatch(b organization.DownloadBatch, reason string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -18,19 +18,34 @@ import (
 )
 
 type downloadMonitorWire struct {
-	batch      *downloadBatchWire
-	ids        []string
-	version    string
-	pauseCalls int
-	lostPause  bool
-	listError  bool
-	onPause    func()
+	batch       *downloadBatchWire
+	ids         []string
+	version     string
+	pauseCalls  int
+	manualPause bool
+	lostPause   bool
+	listError   bool
+	onPause     func()
 }
 
 func downloadMonitorFixture(t *testing.T, kind, mode string, modern bool) (*subscriptionRunFixture, string, string, *downloadMonitorWire) {
 	t.Helper()
 	f, source, target, batch := downloadBatchFixture(t, kind, mode, modern)
 	wire := &downloadMonitorWire{batch: batch, ids: []string{downloadTaskID(kind)}, version: "v4.6.7"}
+	requirePauseReceipt := func() {
+		t.Helper()
+		if wire.manualPause {
+			b, err := f.runner.organizer.jobs.FindDownloadBatch(t.Context(), "1", completionHash)
+			if err != nil || b.State != "ready" {
+				t.Fatal("missing manual batch before pause", b.State, err)
+			}
+			return
+		}
+		var state string
+		if err := f.db.QueryRow("SELECT STATE FROM GO_DOWNLOAD_MONITOR_EVENTS WHERE TASK_ID=?", completionHash).Scan(&state); err != nil || state != "pausing" {
+			t.Fatal("missing durable pause intent", state, err)
+		}
+	}
 	base := f.transport
 	f.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Hostname() != "completion.test" {
@@ -61,10 +76,7 @@ func downloadMonitorFixture(t *testing.T, kind, mode string, modern bool) (*subs
 				if r.Method != "POST" || r.Form.Get("hashes") != completionHash || strings.HasPrefix(wire.version, "v5") != strings.HasSuffix(r.URL.Path, "/stop") {
 					t.Fatal("pause scope/version", r.URL, r.Form)
 				}
-				var state string
-				if err := f.db.QueryRow(`SELECT STATE FROM GO_DOWNLOAD_MONITOR_EVENTS WHERE TASK_ID=?`, completionHash).Scan(&state); err != nil || state != "pausing" {
-					t.Fatal("missing durable pause intent", state, err)
-				}
+				requirePauseReceipt()
 				wire.pauseCalls++
 				batch.opts.state = "pausedUP"
 				if strings.HasPrefix(wire.version, "v5") {
@@ -128,10 +140,7 @@ func downloadMonitorFixture(t *testing.T, kind, mode string, modern bool) (*subs
 				if len(ids) != 1 || ids[0] != completionHash {
 					t.Fatal("stop scope", ids)
 				}
-				var state string
-				if err := f.db.QueryRow(`SELECT STATE FROM GO_DOWNLOAD_MONITOR_EVENTS WHERE TASK_ID=?`, completionHash).Scan(&state); err != nil || state != "pausing" {
-					t.Fatal(state, err)
-				}
+				requirePauseReceipt()
 				wire.pauseCalls++
 				batch.opts.state = "stopped"
 				if wire.onPause != nil {
