@@ -5,6 +5,7 @@ backend-dev:
 		NASTOOL_CONFIG="$${NASTOOL_CONFIG:-$$root/.nastool-dev/config.yaml}" \
 		NASTOOL_SITE_CATALOG="$${NASTOOL_SITE_CATALOG:-$$root/web/backend/user.sites.bin}" \
 		NASTOOL_DEFAULT_CATEGORY="$${NASTOOL_DEFAULT_CATEGORY:-$$root/config/default-category.yaml}" \
+		NASTOOL_INIT_SQL_DIR="$${NASTOOL_INIT_SQL_DIR:-$$root/scripts/sqls}" \
 		go run ./cmd/server
 
 backend-test:

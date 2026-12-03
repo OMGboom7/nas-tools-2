@@ -34,7 +34,11 @@ else:
 if not db_binary.is_absolute() or not db_binary.is_file():
     sys.exit(f"找不到数据库初始化程序 {db_binary}。源码安装请先运行 make db-build，发行包请重新安装。")
 os.environ["NASTOOL_DB_BINARY"] = str(db_binary)
-subprocess.run([str(db_binary), "init-db"], check=True)
+init_env = os.environ.copy()
+installed_sql = Path(__file__).resolve().parent / "scripts" / "sqls"
+if installed_sql.is_dir():
+    init_env.setdefault("NASTOOL_INIT_SQL_DIR", str(installed_sql))
+subprocess.run([str(db_binary), "init-db"], check=True, env=init_env)
 
 if sys.argv[1:] == ["--init-db"]:
     sys.exit(0)
@@ -48,7 +52,6 @@ from config import Config
 import log
 from web.action import WebAction
 from web.main import App
-from app.db import init_data
 from app.helper import init_chrome
 from initializer import check_config, start_config_monitor, stop_config_monitor
 from version import APP_VERSION
@@ -116,8 +119,6 @@ signal.signal(signal.SIGTERM, sigal_handler)
 def init_system():
     # 配置
     log.console('NAStool 当前版本号：%s' % APP_VERSION)
-    # 数据初始化
-    init_data()
     # 检查配置文件
     check_config()
 

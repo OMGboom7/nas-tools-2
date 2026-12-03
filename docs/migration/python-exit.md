@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 启动时导入安装目录中额外 SQL 文件的逻辑已迁入 Go。源码入口和候选镜像使用安装目录的 `scripts/sqls`，直接启动 Go 时可通过 `NASTOOL_INIT_SQL_DIR` 指定绝对路径。原有 8 份内置脚本仍使用 Go 预设。额外文件沿用 `app.init_files` 中的执行记录，新脚本及其数据库执行记录一起提交，出错可修复后重试。旧启动程序已移除逐条执行 SQL 的 Python 代码。
+
+本机分别用新配置和含旧执行记录的临时配置运行安装入口，各启动两次。独立 Go 程序在空可执行文件搜索路径下两次通过健康检查，每个库内的测试脚本只写入一次。数据库、初始化、配置的竞态测试和两个 Linux amd64 程序的构建通过。完整旧接口仍为 162/165，剩余两种目录同步对已有目标的覆盖，以及手动下载整理。真实 NAS 配置卷升级、回滚和无 Python 容器仍待验收。[安装脚本实现](../../backend/internal/database/installed_scripts.go)
+
 2026-12-03 独立 Go 服务已接通远端未识别文件转移。识别完成且没有匹配时，单目录和全量同步按目录配置或默认未识别目录保存原名。普通影片保留上一层目录名，蓝光目录按旧布局逐个转移成员。遇到已占用的名称时保留源文件和目标原件。转移成功后记录去重标记，未识别记录仍待处理。任务沿用本次请求的 Rclone 或 MinIO 账户、源文件与目标内容核验、恢复副本及独立的移动确认。发布中断后可从原任务继续，恢复时重新核对目录配置和未识别记录。[远端未识别整理](../../backend/internal/httpserver/manual_unknown_remote.go) · [任务登记](../../backend/internal/organization/manual_unknown_remote.go)
 
 本机 Rclone 临时存储和模拟 MinIO 回归覆盖四种模式、同名冲突、重复扫描、单文件源、蓝光成员、发布中断及恢复。独立 Go 程序在空可执行文件搜索路径下使用显式 Rclone 路径，通过实际 HTTP 在重启前后各转移一份未识别影片，核对两份目标内容、原件和去重记录。目录同步仍缺已识别媒体对已有本地或远端目标的覆盖，手动下载整理 `pttransfer` 仍待接管。完整旧 REST 为 162/165，仓库保留 225 个 Python 文件。真实 NAS、MinIO、存量升级及容器仍待验收。[入口回归](../../backend/internal/httpserver/manual_unknown_remote_test.go)

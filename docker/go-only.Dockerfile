@@ -64,7 +64,9 @@ COPY --from=backend-builder /out/nas-tools-go /usr/local/bin/nas-tools-go
 COPY --from=backend-builder /out/licenses /usr/share/licenses/nas-tools-go
 COPY web/backend/user.sites.bin /app/user.sites.bin
 COPY config/default-category.yaml /app/default-category.yaml
-ENV NASTOOL_GO_ADDRESS="0.0.0.0:3000" \
+COPY scripts/sqls/ /app/scripts/sqls/
+ENV NASTOOL_INIT_SQL_DIR="/app/scripts/sqls" \
+    NASTOOL_GO_ADDRESS="0.0.0.0:3000" \
     NASTOOL_DISABLE_LEGACY="true" \
     NASTOOL_CONFIG="/config/config.yaml" \
     NASTOOL_FRONTEND_DIST="/app/frontend/dist" \

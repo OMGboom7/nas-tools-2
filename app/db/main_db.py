@@ -3,7 +3,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, scoped_session
 from sqlalchemy.pool import QueuePool
 
-from app.utils import ExceptionUtils, PathUtils
+from app.utils import ExceptionUtils
 from config import Config
 
 _Engine = create_engine(
@@ -26,33 +26,6 @@ class MainDb:
     @property
     def session(self):
         return _Session()
-
-    def init_data(self):
-        """
-        读取config目录下的sql文件，并初始化到数据库，只处理一次
-        """
-        config = Config().get_config()
-        init_files = Config().get_config("app").get("init_files") or []
-        if not init_files:
-            raise RuntimeError("无法读取 Go 写入的数据初始化记录")
-        config_dir = Config().get_script_path()
-        sql_files = PathUtils.get_dir_level1_files(in_path=config_dir, exts=".sql")
-        config_flag = False
-        for sql_file in sql_files:
-            if os.path.basename(sql_file) not in init_files:
-                config_flag = True
-                with open(sql_file, "r", encoding="utf-8") as f:
-                    sql_list = f.read().split(';\n')
-                    for sql in sql_list:
-                        try:
-                            self.excute(sql)
-                            self.commit()
-                        except Exception as err:
-                            print(str(err))
-                init_files.append(os.path.basename(sql_file))
-        if config_flag:
-            config['app']['init_files'] = init_files
-            Config().save_config(config)
 
     def insert(self, data):
         """

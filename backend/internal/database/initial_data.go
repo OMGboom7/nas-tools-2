@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -96,10 +97,14 @@ func InitializeUserData(databasePath, configPath string) error {
 	if err != nil {
 		return err
 	}
+	installed, err := runInstalledScripts(tx, os.Getenv("NASTOOL_INIT_SQL_DIR"), previous)
+	if err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if !needsMirror && legacy.Empty() && !resolvedSelection {
+	if !needsMirror && len(installed) == 0 && legacy.Empty() && !resolvedSelection {
 		return nil
 	}
 	// A crash after the commit leaves receipts in user.db. Re-entering this
@@ -109,7 +114,7 @@ func InitializeUserData(databasePath, configPath string) error {
 		return err
 	}
 	defer guard.Rollback()
-	if _, err := cfg.SyncInitializationFiles(initialScripts...); err != nil {
+	if _, err := cfg.SyncInitializationFiles(append(slices.Clone(initialScripts), installed...)...); err != nil {
 		return fmt.Errorf("record completed scripts in app.init_files: %w", err)
 	}
 	if !legacy.Empty() || resolvedSelection {

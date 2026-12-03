@@ -100,6 +100,13 @@ func prepareSchema(path, mode string, tables []initialTable, upgradeUser bool) e
 		return err
 	}
 	defer tx.Rollback()
+	if err := prepareTables(tx, tables, upgradeUser); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func prepareTables(tx *sql.Tx, tables []initialTable, upgradeUser bool) error {
 	for _, table := range tables {
 		present, err := hasInitialTable(tx, table.name)
 		if err != nil {
@@ -112,11 +119,9 @@ func prepareSchema(path, mode string, tables []initialTable, upgradeUser bool) e
 		}
 	}
 	if upgradeUser {
-		if err := upgradeUserTables(tx); err != nil {
-			return err
-		}
+		return upgradeUserTables(tx)
 	}
-	return tx.Commit()
+	return nil
 }
 
 func upgradeUserTables(tx *sql.Tx) error {
