@@ -212,9 +212,15 @@ func transfer(ctx context.Context, d Definition, item Entry, tempName string, st
 			return proof, ErrMode
 		}
 	}
-	var stat unix.Stat_t
-	if err := unix.Fstatat(int(targetParent.Fd()), targetName, &stat, unix.AT_SYMLINK_NOFOLLOW); err == nil || !errors.Is(err, unix.ENOENT) {
-		return proof, ErrClaimed
+	if item.Previous != nil {
+		if err := verifyOriginal(ctx, targetParent, item.Previous.Name, item.Previous.entry(), item.Previous.Digest); err != nil {
+			return proof, err
+		}
+	}
+	if item.Previous == nil || item.Previous.Name != targetName {
+		if _, err := lstatAt(targetParent, targetName); !errors.Is(err, unix.ENOENT) {
+			return proof, ErrClaimed
+		}
 	}
 	// A private directory prevents other directory writers from substituting
 	// the staging leaf between proof persistence and atomic publication.
@@ -348,6 +354,12 @@ func transfer(ctx context.Context, d Definition, item Entry, tempName string, st
 	}
 	// Keep the private staging inode alive until journal completion, so even
 	// inode reuse after a target deletion cannot masquerade as our publication.
+	if err := lockManualEditionSlot(targetParent, d, item); err != nil {
+		return proof, err
+	}
+	if item.Previous != nil {
+		return proof, publishEdition(ctx, targetParent, stage, item, proof)
+	}
 	if err = unix.Linkat(stageFD, "payload", int(targetParent.Fd()), targetName, 0); err != nil {
 		if errors.Is(err, unix.EEXIST) {
 			return proof, ErrClaimed
@@ -398,6 +410,14 @@ func VerifyPublished(ctx context.Context, d Definition, item Entry, p Proof) err
 	stageInfo, err := stage.Stat()
 	if err != nil || Identity(stageInfo) != p.StagingIdentity {
 		return ErrState
+	}
+	if item.Previous != nil {
+		if !validPriorEdition(d, item) {
+			return ErrState
+		}
+		if err := priorCaptured(ctx, parent, stage, item); err != nil {
+			return err
+		}
 	}
 	anchorName := "payload"
 	if p.Anchor {
@@ -506,6 +526,29 @@ func Cleanup(d Definition, item Entry, p Proof) error {
 	if err != nil || Identity(stageInfo) != p.StagingIdentity {
 		return ErrState
 	}
+	hasPrevious := false
+	if item.Previous != nil {
+		if !validPriorEdition(d, item) {
+			return ErrState
+		}
+		if _, err := lstatAt(stage, "previous"); err == nil {
+			if err := priorCaptured(context.Background(), parent, stage, item); err != nil {
+				return err
+			}
+			if err := verifyPreparedNamedObject(context.Background(), d, item, p, parent, filepath.Base(item.Target)); err != nil {
+				return err
+			}
+			hasPrevious = true
+		} else if !errors.Is(err, unix.ENOENT) {
+			return err
+		} else {
+			// Only an empty directory is a valid interrupted final cleanup.
+			names, err := stage.Readdirnames(-1)
+			if err != nil || len(names) != 0 {
+				return ErrState
+			}
+		}
+	}
 	if p.Anchor {
 		for _, leaf := range []string{"payload", "anchor"} {
 			stat, err := lstatAt(stage, leaf)
@@ -542,6 +585,11 @@ func Cleanup(d Definition, item Entry, p Proof) error {
 				return err
 			}
 		} else if !errors.Is(err, unix.ENOENT) {
+			return err
+		}
+	}
+	if hasPrevious {
+		if err = unix.Unlinkat(stageFD, "previous", 0); err != nil {
 			return err
 		}
 	}

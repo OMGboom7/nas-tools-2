@@ -32,6 +32,9 @@ func modeOperationError(err error) error {
 // ValidateMode is read-only. For hard links, the nearest existing target
 // ancestor determines the device of directories we will create later.
 func ValidateMode(ctx context.Context, d Definition, item Entry) error {
+	if item.Previous != nil && !validPriorEdition(d, item) {
+		return ErrState
+	}
 	if RemoteMode(d.Mode) {
 		if !remoteProfileValid(d) || MoveMode(d.Mode) && item.Source == "." {
 			return ErrMode

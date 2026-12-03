@@ -215,7 +215,7 @@ func (api organizationAPI) manualRelease(ctx context.Context, path string, roots
 				// An upstream failure is a blocked item. Only a completed miss is eligible for the unknown directory.
 				return false, api.manualUnknown(ctx, path, plan.definition, item, media)
 			}
-			if item.Status != "available" {
+			if item.Status != "available" && item.Status != "keep-existing" {
 				cause = errors.New(item.Reason + " (" + item.Status + ")")
 				continue
 			}
@@ -228,6 +228,9 @@ func (api organizationAPI) manualRelease(ctx context.Context, path string, roots
 				if best == "" || filepath.Clean(best) != filepath.Clean(target.Path) {
 					continue
 				}
+			}
+			if item.Status == "keep-existing" {
+				return false, nil
 			}
 			for _, c := range plan.Items {
 				if c.Kind != "media" && c.Status != "available" && c.Status != "filtered" {

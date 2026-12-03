@@ -521,3 +521,155 @@ func TestManualRecognizedRemoteBindsAccountBeforeWorker(t *testing.T) {
 		t.Fatal(entries, err)
 	}
 }
+
+func TestManualRecognizedLocalEdition(t *testing.T) {
+	const release = "Movie.2026.1080p"
+	const slot = "Movie (2026)/Movie (2026)-1080p"
+	for _, tc := range []struct {
+		name, mode, ext, old string
+		cover, replace       bool
+	}{
+		{"same-name", "copy", ".mkv", "old", true, true},
+		{"new-extension", "link", ".mp4", "old", true, true},
+		{"move", "move", ".mp4", "old", true, true},
+		{"disabled", "move", ".mp4", "old", false, false},
+		{"equal", "move", ".mkv", "original-media", true, false},
+		{"larger", "copy", ".mp4", "already a larger version", true, false},
+		{"softlink", "softlink", ".mp4", "old", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _, target, _ := organizationFixture(t)
+			source := t.TempDir()
+			quiet := time.Now().Add(-time.Hour)
+			for _, ext := range []string{".mkv", ".zh.srt", ".mka"} {
+				organizationFile(t, source, release+ext)
+				if err := os.Chtimes(filepath.Join(source, release+ext), quiet, quiet); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for ext, content := range map[string]string{tc.ext: tc.old, ".zh.srt": "old subtitle", ".mka": "old audio"} {
+				organizationFile(t, target, slot+ext)
+				if err := os.WriteFile(filepath.Join(target, slot+ext), []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := config.NewStore(f.path).Update(map[string]any{"security.api_key": "edition-test", "media.filesize_cover": tc.cover}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.db.Exec("INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,MODE,RENAME,ENABLED) VALUES(7,?,?,1,1)", source, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{"/api/v1/sync/directory/run?sid=7", "/api/v1/sync/run"} {
+				api := monitorRebuild(t, f)
+				r := httptest.NewRequest("GET", path, nil)
+				r.Header.Set("Authorization", "Bearer edition-test")
+				w := httptest.NewRecorder()
+				f.handler.ServeHTTP(w, r)
+				if w.Code != 200 {
+					t.Fatal(w.Code, w.Body.String())
+				}
+				waitManualService(f)
+				jobs, err := api.jobs.List(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertOrganizationMoveBytes(t, filepath.Join(target, slot+".zh.srt"), "old subtitle")
+				if !tc.replace {
+					if len(jobs) != 0 {
+						t.Fatal(jobs)
+					}
+					assertOrganizationMoveBytes(t, filepath.Join(target, slot+tc.ext), tc.old)
+					assertOrganizationMoveBytes(t, filepath.Join(source, release+".mkv"), "original-media")
+					if tc.ext != ".mkv" {
+						if _, err := os.Lstat(filepath.Join(target, slot+".mkv")); !os.IsNotExist(err) {
+							t.Fatal(err)
+						}
+					}
+					continue
+				}
+				if len(jobs) != 1 || jobs[0].State != "completed" {
+					t.Fatal(jobs)
+				}
+				for _, ext := range []string{".mkv", ".zh(1).srt", ".mka"} {
+					assertOrganizationMoveBytes(t, filepath.Join(target, slot+ext), "original-media")
+				}
+				if tc.ext != ".mkv" {
+					if _, err := os.Lstat(filepath.Join(target, slot+tc.ext)); !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+				}
+				if tc.mode == "move" {
+					if _, err := os.Lstat(filepath.Join(source, release+".mkv")); !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+				} else {
+					src, err := os.Stat(filepath.Join(source, release+".mkv"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					dst, err := os.Stat(filepath.Join(target, slot+".mkv"))
+					if err != nil || os.SameFile(src, dst) != (tc.mode == "link") {
+						t.Fatal(err)
+					}
+				}
+				var history int
+				if err := f.db.QueryRow("SELECT COUNT(*) FROM TRANSFER_HISTORY WHERE SOURCE='目录同步'").Scan(&history); err != nil || history != 1 {
+					t.Fatal(history, err)
+				}
+			}
+		})
+	}
+}
+
+func TestManualRecognizedEditionHistoryRecovery(t *testing.T) {
+	f, _, target, _ := organizationFixture(t)
+	source := t.TempDir()
+	const file = "Movie.2026.1080p.mkv"
+	const old = "Movie (2026)/Movie (2026)-1080p.mp4"
+	organizationFile(t, source, file)
+	quiet := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(source, file), quiet, quiet); err != nil {
+		t.Fatal(err)
+	}
+	organizationFile(t, target, old)
+	if err := os.WriteFile(filepath.Join(target, old), []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.NewStore(f.path).Update(map[string]any{"media.filesize_cover": true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec("INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,DEST,RENAME,MODE,ENABLED) VALUES(7,?,?,1,'copy',1)", source, target); err != nil {
+		t.Fatal(err)
+	}
+	sourceRestoreDenyHistory(t, f)
+	monitorRebuild(t, f)
+	resp := nativeJSONRequest(f.handler, "POST", "/do", f.token, `{"cmd":"sch","data":{"item":"sync"}}`)
+	if resp.Code != 200 {
+		t.Fatal(resp.Code, resp.Body.String())
+	}
+	waitManualService(f)
+	api := monitorRebuild(t, f)
+	jobs, err := api.jobs.List(t.Context())
+	if err != nil || len(jobs) != 1 || jobs[0].State != "needs_review" {
+		t.Fatal(jobs, err)
+	}
+	job := jobs[0]
+	stage := organizationMoveStage(target, job, 0)
+	assertOrganizationMoveBytes(t, filepath.Join(stage, "previous"), "old")
+	assertOrganizationMoveBytes(t, filepath.Join(target, job.Items[0].Target), "original-media")
+	if _, err := f.db.Exec("DROP TRIGGER deny_restore_history"); err != nil {
+		t.Fatal(err)
+	}
+	status, done, body := organizationJobRequest(t, f, job.ID, "resume-publication")
+	if status != 200 || done.State != "completed" {
+		t.Fatal(status, body)
+	}
+	if _, err := os.Lstat(stage); !os.IsNotExist(err) {
+		t.Fatal("unexpected private stage", err)
+	}
+	var history int
+	if err := f.db.QueryRow("SELECT COUNT(*) FROM TRANSFER_HISTORY").Scan(&history); err != nil || history != 1 {
+		t.Fatal(history, err)
+	}
+	assertOrganizationMoveBytes(t, filepath.Join(source, file), "original-media")
+}

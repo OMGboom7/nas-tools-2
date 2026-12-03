@@ -13,8 +13,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// PublishPrepared continues a saved, complete object, never re-copies data,
-// removes sources, overwrites a target, or adopts an unjournaled stage. The
+// PublishPrepared continues a saved, complete object. A manual replacement
+// uses the previous edition bound into the original job definition. The
 // callback revalidates the prepared ledger immediately before publication.
 func PublishPrepared(ctx context.Context, d Definition, item Entry, p Proof, beforePublish func() error) error {
 	if IsDisc(item) {
@@ -105,6 +105,19 @@ func PublishPrepared(ctx context.Context, d Definition, item Entry, p Proof, bef
 	}
 	if err = verifyPreparedObject(ctx, d, item, p, stage); err != nil {
 		return err
+	}
+	if err := lockManualEditionSlot(parent, d, item); err != nil {
+		return err
+	}
+	if item.Previous != nil {
+		if err = publishEdition(ctx, parent, stage, item, p); err != nil {
+			return err
+		}
+		check := d
+		if check.Mode == "move" {
+			check.Mode = "copy"
+		}
+		return VerifyPublished(ctx, check, item, p)
 	}
 	if err = unix.Linkat(fd, "payload", int(parent.Fd()), name, 0); err != nil && !errors.Is(err, unix.EEXIST) {
 		return modeOperationError(err)

@@ -67,6 +67,7 @@ type organizationPlanInput struct {
 	Assignments           []organizationMediaAssignment      `json:"assignments,omitempty"`
 }
 type organizationPlanItem struct {
+	previous            *organization.PriorEdition
 	FromDownloadHistory bool                   `json:"fromDownloadHistory,omitempty"`
 	Disc                *organization.DiscInfo `json:"disc,omitempty"`
 	PartOverride        *string                `json:"partOverride,omitempty"`
@@ -648,7 +649,11 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 			continue
 		}
 		item.Target = relative
-		item.Status, err = organizationTargetStatus(ctx, targetPath, relative, remote)
+		if input.Sync != nil && input.Sync.Manual && input.Sync.Record.Rename == 1 && api.manualRecord == input.Sync.Record.ID && remote == nil && file.Disc == nil {
+			item.Target, item.Status, item.previous, err = organization.ManualEditionStatus(ctx, result.definition, item.entry(), truthy(media["filesize_cover"]))
+		} else {
+			item.Status, err = organizationTargetStatus(ctx, targetPath, relative, remote)
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return fail(504, "organization preview was cancelled or timed out")
@@ -705,7 +710,11 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 		item.PartOverride = video.PartOverride
 		item.EpisodeFormat, item.EpisodeOffset = video.EpisodeFormat, video.EpisodeOffset
 		item.Title, item.Year, item.MediaType, item.Category, item.SeasonEpisode = video.Title, video.Year, video.MediaType, video.Category, video.SeasonEpisode
-		item.Status, err = organizationTargetStatus(ctx, targetPath, item.Target, remote)
+		if video.previous != nil {
+			item.Target, item.Status, item.previous, err = organization.ManualCompanionStatus(ctx, result.definition, item.entry())
+		} else {
+			item.Status, err = organizationTargetStatus(ctx, targetPath, item.Target, remote)
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return fail(504, "organization preview was cancelled or timed out")
@@ -743,7 +752,7 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 }
 
 func (item organizationPlanItem) entry() organization.Entry {
-	return organization.Entry{Disc: item.Disc, Source: item.Source, Target: item.Target, Kind: item.Kind, Size: item.Size, Modified: item.Modified, Identity: item.Identity, TMDBID: item.TMDBID, Title: item.Title, Year: item.Year, MediaType: item.MediaType, Category: item.Category, SeasonEpisode: item.SeasonEpisode, Assigned: item.Assigned, Part: item.Part, EpisodeFormat: item.EpisodeFormat, EpisodeOffset: item.EpisodeOffset, PartOverride: item.PartOverride}
+	return organization.Entry{Previous: item.previous, Disc: item.Disc, Source: item.Source, Target: item.Target, Kind: item.Kind, Size: item.Size, Modified: item.Modified, Identity: item.Identity, TMDBID: item.TMDBID, Title: item.Title, Year: item.Year, MediaType: item.MediaType, Category: item.Category, SeasonEpisode: item.SeasonEpisode, Assigned: item.Assigned, Part: item.Part, EpisodeFormat: item.EpisodeFormat, EpisodeOffset: item.EpisodeOffset, PartOverride: item.PartOverride}
 }
 
 func markOrganizationConflicts(items []organizationPlanItem) {

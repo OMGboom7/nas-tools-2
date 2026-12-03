@@ -1,0 +1,118 @@
+package organization
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+func manualLocalRename(d Definition) bool {
+	return d.Sync != nil && d.Sync.Manual && d.Sync.Record.Rename == 1 && d.Remote == nil && !RemoteMode(d.Mode)
+}
+
+func validPriorEdition(d Definition, e Entry) bool {
+	p := e.Previous
+	if !manualLocalRename(d) || d.Mode != "copy" && d.Mode != "link" && d.Mode != "move" {
+		return false
+	}
+	if p == nil || !validRelative(p.Name) || p.Name != filepath.Base(p.Name) || !validRelative(e.Target) || e.Disc != nil {
+		return false
+	}
+	if p.Identity == "" || p.Identity == e.Identity || p.Size < 0 || !recoveryHex(p.Digest, 64) {
+		return false
+	}
+	target := filepath.Base(e.Target)
+	return e.Kind == "media" && p.Size < e.Size && FileKind(p.Name) == "media" && companionStem(p.Name) == companionStem(target) ||
+		e.Kind == "audio" && p.Name == target && FileKind(target) == "audio"
+}
+
+// A different extension occupies the same named media slot. Do not guess
+// which edition to retire if a library already contains several candidates.
+func ManualEditionStatus(ctx context.Context, d Definition, e Entry, cover bool) (string, string, *PriorEdition, error) {
+	target := e.Target
+	status, err := TargetStatus(ctx, d.TargetRoot, e.Target)
+	if err != nil || status == "blocked" {
+		return target, status, nil, err
+	}
+	root, err := OpenRoot(d.TargetRoot)
+	if err != nil {
+		return target, "", nil, err
+	}
+	defer root.Close()
+	dir, err := root.Open(filepath.Dir(e.Target))
+	if errors.Is(err, os.ErrNotExist) {
+		return target, status, nil, nil
+	}
+	if err != nil {
+		return target, "", nil, err
+	}
+	defer dir.Close()
+	names, err := dir.ReadDir(-1)
+	if err != nil {
+		return target, "", nil, err
+	}
+	var name string
+	for _, f := range names {
+		if FileKind(f.Name()) != "media" || companionStem(f.Name()) != companionStem(filepath.Base(e.Target)) {
+			continue
+		}
+		if name != "" || !f.Type().IsRegular() {
+			return target, "conflict", nil, nil
+		}
+		name = f.Name()
+	}
+	if name == "" {
+		return target, status, nil, nil
+	}
+	if !cover || d.Mode == "softlink" {
+		return target, "keep-existing", nil, nil
+	}
+	relative := filepath.Join(filepath.Dir(e.Target), name)
+	f, err := SnapshotSelected(ctx, d.TargetRoot, relative)
+	if err != nil {
+		return target, "", nil, err
+	}
+	if f.Size >= e.Size || f.Identity == e.Identity {
+		return target, "keep-existing", nil, nil
+	}
+	// On a case-insensitive volume the requested extension can be another
+	// spelling of this directory entry. Publish at its actual occupied name.
+	if relative != target && status == "conflict" && strings.EqualFold(relative, target) {
+		alias, err := SnapshotSelected(ctx, d.TargetRoot, target)
+		if err != nil || alias.Identity != f.Identity {
+			return target, "conflict", nil, err
+		}
+		target = relative
+	}
+	status, prior, err := reviewedLocalEdition(ctx, d, f)
+	return target, status, prior, err
+}
+
+func ManualCompanionStatus(ctx context.Context, d Definition, e Entry) (string, string, *PriorEdition, error) {
+	target := e.Target
+	for i := 0; i < 6; i++ {
+		if i > 0 {
+			ext := filepath.Ext(e.Target)
+			target = fmt.Sprintf("%s(%d)%s", strings.TrimSuffix(e.Target, ext), i, ext)
+		}
+		status, err := TargetStatus(ctx, d.TargetRoot, target)
+		if err != nil || status != "conflict" {
+			return target, status, nil, err
+		}
+		f, err := SnapshotSelected(ctx, d.TargetRoot, target)
+		if err != nil {
+			return target, "blocked", nil, err
+		}
+		if f.Identity == e.Identity || e.Kind == "subtitle" && f.Size == e.Size {
+			return target, "filtered", nil, nil
+		}
+		if e.Kind == "audio" {
+			status, prior, err := reviewedLocalEdition(ctx, d, f)
+			return target, status, prior, err
+		}
+	}
+	return target, "conflict", nil, nil
+}

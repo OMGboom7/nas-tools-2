@@ -56,25 +56,35 @@ func SyncMode(value string) (string, bool) {
 	return "", false
 }
 
+// PriorEdition identifies the exact local file displaced by a manual sync.
+type PriorEdition struct {
+	Name     string `json:"name"`
+	Identity string `json:"identity"`
+	Modified int64  `json:"modified"`
+	Size     int64  `json:"size"`
+	Digest   string `json:"digest"`
+}
+
 type Entry struct {
-	Disc          *DiscInfo `json:"disc,omitempty"`
-	PartOverride  *string   `json:"partOverride,omitempty"`
-	EpisodeFormat string    `json:"episodeFormat,omitempty"`
-	EpisodeOffset int       `json:"episodeOffset,omitempty"`
-	Part          string    `json:"part,omitempty"`
-	Assigned      bool      `json:"assigned,omitempty"`
-	Source        string    `json:"source"`
-	Target        string    `json:"target"`
-	Kind          string    `json:"kind"`
-	Size          int64     `json:"size"`
-	Modified      string    `json:"modified"`
-	Identity      string    `json:"identity"`
-	TMDBID        string    `json:"tmdbId"`
-	Title         string    `json:"title"`
-	Year          string    `json:"year"`
-	MediaType     string    `json:"mediaType"`
-	Category      string    `json:"category"`
-	SeasonEpisode string    `json:"seasonEpisode"`
+	Previous      *PriorEdition `json:"previous,omitempty"`
+	Disc          *DiscInfo     `json:"disc,omitempty"`
+	PartOverride  *string       `json:"partOverride,omitempty"`
+	EpisodeFormat string        `json:"episodeFormat,omitempty"`
+	EpisodeOffset int           `json:"episodeOffset,omitempty"`
+	Part          string        `json:"part,omitempty"`
+	Assigned      bool          `json:"assigned,omitempty"`
+	Source        string        `json:"source"`
+	Target        string        `json:"target"`
+	Kind          string        `json:"kind"`
+	Size          int64         `json:"size"`
+	Modified      string        `json:"modified"`
+	Identity      string        `json:"identity"`
+	TMDBID        string        `json:"tmdbId"`
+	Title         string        `json:"title"`
+	Year          string        `json:"year"`
+	MediaType     string        `json:"mediaType"`
+	Category      string        `json:"category"`
+	SeasonEpisode string        `json:"seasonEpisode"`
 }
 
 type EpisodeSelection struct {
@@ -289,6 +299,12 @@ func createJobTx(ctx context.Context, tx *sql.Tx, fingerprint string, d Definiti
 	locations := []string{}
 	for _, e := range d.Entries {
 		locations = append(locations, filepath.Join(d.SourceRoot, e.Source), filepath.Join(d.TargetRoot, e.Target))
+		if p := e.Previous; p != nil {
+			if !validPriorEdition(d, e) {
+				return "", ErrState
+			}
+			locations = append(locations, filepath.Join(d.TargetRoot, filepath.Dir(e.Target), p.Name))
+		}
 	}
 	if err := mediaRemovalClaimed(ctx, tx, locations, nil, ""); err != nil {
 		return "", err
@@ -435,17 +451,22 @@ func createJobTx(ctx context.Context, tx *sql.Tx, fingerprint string, d Definiti
 		}
 	}
 	for index, entry := range d.Entries {
-		key := Digest(d.TargetIdentity + ":" + entry.Target)
-		result, err := tx.ExecContext(ctx, `INSERT INTO GO_ORGANIZATION_TARGETS VALUES (?,?) ON CONFLICT(TARGET_KEY) DO NOTHING`, key, id)
-		if err != nil {
-			return "", err
+		names := []string{entry.Target}
+		if p := entry.Previous; p != nil && p.Name != filepath.Base(entry.Target) {
+			names = append(names, filepath.Join(filepath.Dir(entry.Target), p.Name))
 		}
-		n, err := result.RowsAffected()
-		if err != nil {
-			return "", err
-		}
-		if n != 1 {
-			return "", ErrClaimed
+		for _, name := range names {
+			result, err := tx.ExecContext(ctx, `INSERT INTO GO_ORGANIZATION_TARGETS VALUES (?,?) ON CONFLICT(TARGET_KEY) DO NOTHING`, Digest(d.TargetIdentity+":"+name), id)
+			if err != nil {
+				return "", err
+			}
+			n, err := result.RowsAffected()
+			if err != nil {
+				return "", err
+			}
+			if n != 1 {
+				return "", ErrClaimed
+			}
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO GO_ORGANIZATION_ITEMS (JOB_ID,ORDINAL,STATE) VALUES (?,?,'planned')`, id, index); err != nil {
 			return "", err
