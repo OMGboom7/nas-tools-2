@@ -22,6 +22,7 @@ type SyncRecord struct {
 	NullFields    []string `json:"nullFields,omitempty"`
 }
 type SyncOrigin struct {
+	Unrecognized      string     `json:"unrecognized,omitempty"`
 	SingleFile        bool       `json:"singleFile,omitempty"`
 	Manual            bool       `json:"manual,omitempty"`
 	MonitorGeneration string     `json:"monitorGeneration,omitempty"`
@@ -41,6 +42,12 @@ func (s SyncOrigin) SourceDirectory() string {
 		return filepath.Dir(s.Record.Source)
 	}
 	return s.Record.Source
+}
+
+// A recognized release records only its primary. Raw and unrecognized
+// transfers record every file actually committed to the destination.
+func (s SyncOrigin) recordsFile(kind string) bool {
+	return s.Record.Rename == 0 || s.Unrecognized != "" || kind == "media"
 }
 
 const syncColumns = `ID,SOURCE,DEST,UNKNOWN,MODE,COMPATIBILITY,RENAME,ENABLED,NOTE,LOCATING`
@@ -167,6 +174,17 @@ func verifySyncRecord(ctx context.Context, reader syncReader, d Definition) erro
 	if SyncGraphDigest(records) != d.Sync.GraphDigest {
 		return ErrState
 	}
+	if d.Sync.Unrecognized != "" {
+		var pending bool
+		path := filepath.Join(d.Sync.SourceDirectory(), d.Sync.Unrecognized)
+		err := reader.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM TRANSFER_UNKNOWN WHERE PATH=? AND STATE='N')", path).Scan(&pending)
+		if err != nil {
+			return err
+		}
+		if !pending {
+			return ErrState
+		}
+	}
 	return nil
 }
 func (s *Store) VerifySync(ctx context.Context, job Job) error {
@@ -184,7 +202,7 @@ func (s *Store) VerifySync(ctx context.Context, job Job) error {
 		if item.State == "completed" {
 			continue
 		}
-		if job.Definition.Sync.Record.Rename != 0 && item.Kind != "media" {
+		if !job.Definition.Sync.recordsFile(item.Kind) {
 			continue
 		}
 		exists, err := syncRecorded(ctx, s.db, current.Definition, item.Source)

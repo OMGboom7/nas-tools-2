@@ -264,13 +264,9 @@ func (api organizationAPI) manualRelease(ctx context.Context, path string, roots
 
 func (api organizationAPI) manualUnknown(ctx context.Context, path string, d organization.Definition, item organizationPlanItem, media map[string]any) error {
 	r := d.Sync.Record
-	target := r.Unknown
-	if target == "" {
-		var err error
-		target, err = classicLibraryRoot(media, classicTargetQuery{Kind: "unknown", Source: filepath.Join(d.Sync.SourceDirectory(), d.Sync.Scope)})
-		if err != nil {
-			return err
-		}
+	target, err := manualUnknownRoot(*d.Sync, media)
+	if err != nil {
+		return err
 	}
 	if target != "" && !organization.RemoteMode(d.Mode) {
 		dest, err := configuredSyncPath(target)
@@ -321,9 +317,7 @@ func (api organizationAPI) manualUnknown(ctx context.Context, path string, d org
 		return err
 	}
 	if target != "" && organization.RemoteMode(d.Mode) {
-		// The classic tree helper uses the process-wide CLI account. It cannot
-		// be used for a transfer bound to the standalone provider profile.
-		return errors.New("已登记未识别文件，远端未识别目录待处理")
+		return api.transferRemoteUnknown(ctx, d, primary, target)
 	}
 	return organization.TransferManualUnknown(ctx, path, filepath.Join(d.Sync.SourceDirectory(), item.Source), target, d.Mode)
 }

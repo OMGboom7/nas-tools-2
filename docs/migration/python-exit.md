@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 独立 Go 服务已接通远端未识别文件转移。识别完成且没有匹配时，单目录和全量同步按目录配置或默认未识别目录保存原名。普通影片保留上一层目录名，蓝光目录按旧布局逐个转移成员。遇到已占用的名称时保留源文件和目标原件。转移成功后记录去重标记，未识别记录仍待处理。任务沿用本次请求的 Rclone 或 MinIO 账户、源文件与目标内容核验、恢复副本及独立的移动确认。发布中断后可从原任务继续，恢复时重新核对目录配置和未识别记录。[远端未识别整理](../../backend/internal/httpserver/manual_unknown_remote.go) · [任务登记](../../backend/internal/organization/manual_unknown_remote.go)
+
+本机 Rclone 临时存储和模拟 MinIO 回归覆盖四种模式、同名冲突、重复扫描、单文件源、蓝光成员、发布中断及恢复。独立 Go 程序在空可执行文件搜索路径下使用显式 Rclone 路径，通过实际 HTTP 在重启前后各转移一份未识别影片，核对两份目标内容、原件和去重记录。目录同步仍缺已识别媒体对已有本地或远端目标的覆盖，手动下载整理 `pttransfer` 仍待接管。完整旧 REST 为 162/165，仓库保留 225 个 Python 文件。真实 NAS、MinIO、存量升级及容器仍待验收。[入口回归](../../backend/internal/httpserver/manual_unknown_remote_test.go)
+
 2026-12-03 独立 Go 服务已接通手动目录同步的远端识别整理。单目录、全部目录、管理员服务页和旧网页命令可使用独立服务配置的 Rclone 或 MinIO 账户，将识别出的影片和字幕复制或移动到空闲目标。任务沿用原生整理的恢复副本、目标核验、历史和去重。React 在需要远端确认时显示选项。API 调用在本次请求传入 `confirmRemoteExclusive=true`、`confirmRemoteRecoveryCopy=true` 与 `confirmOldExecutorsStopped=true`，远端移动另需 `confirmSourceRemoval=true`。缺少确认时返回 409，整批尚未启动。账户和配置与本次请求绑定。
 
 本机 Rclone 临时存储及模拟 MinIO 验证了四种模式、字幕、两类账户入口、历史登记和重建服务后的去重，并验证更换 Rclone 账户后不会启动原任务。空可执行文件搜索路径下的 Go 发行程序使用显式 Rclone 路径和模拟识别缓存，经实际 HTTP 接收单目录及全量请求，重启后两份未识别影片各登记一次。Go 竞态回归、前端 367 项测试及构建、Linux amd64 两份入口构建通过。远端未识别文件已能登记，按原名转入配置的远端未识别目录尚待接入。独立目录同步覆盖已有本地或远端媒体、手动下载整理 `pttransfer` 也仍待完成。完整旧 REST 维持 162/165，仓库保留 225 个 Python 文件，真实 NAS、MinIO 及候选镜像仍待验收。[目录同步实现](../../backend/internal/httpserver/manual_recognition.go) · [入口回归](../../backend/internal/httpserver/manual_directory_sync_test.go)

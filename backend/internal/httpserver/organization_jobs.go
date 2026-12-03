@@ -217,7 +217,12 @@ func (api organizationAPI) validateJobConfiguration(ctx context.Context, job org
 		}
 		return false
 	}
-	if !find(roots.Sources, job.Definition.SourceID, job.Definition.SourceRoot, false) || !find(roots.Targets, job.Definition.TargetID, job.Definition.TargetRoot, job.Definition.Remote != nil) {
+	targetValid := find(roots.Targets, job.Definition.TargetID, job.Definition.TargetRoot, job.Definition.Remote != nil)
+	if s := job.Definition.Sync; s != nil && s.Unrecognized != "" {
+		target, err := manualUnknownRoot(*s, objectValue(snapshot["media"]))
+		targetValid = err == nil && job.Definition.Remote != nil && filepath.IsAbs(target) && filepath.Clean(target) == job.Definition.TargetRoot && job.Definition.TargetID == subscriptionResourceKey("unknown:"+job.TargetRoot)
+	}
+	if !find(roots.Sources, job.Definition.SourceID, job.Definition.SourceRoot, false) || !targetValid {
 		return organization.ErrState
 	}
 	if job.Definition.Remote != nil {

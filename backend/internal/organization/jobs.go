@@ -301,6 +301,13 @@ func createJobTx(ctx context.Context, tx *sql.Tx, fingerprint string, d Definiti
 			return "", ErrState
 		}
 		for _, entry := range d.Entries {
+			if d.Sync.Unrecognized != "" {
+				target, err := d.Sync.unknownEntryTarget(entry.Source)
+				if err != nil || d.Remote == nil || entry.Kind != "file" || entry.TMDBID != "" || entry.Disc != nil || entry.Target != target {
+					return "", ErrState
+				}
+				continue
+			}
 			if d.Sync.Record.Rename == 0 && (entry.Kind != "file" || entry.Source != entry.Target || entry.TMDBID != "") || d.Sync.Record.Rename == 1 && (entry.Kind == "file" || entry.TMDBID == "") {
 				return "", ErrState
 			}
@@ -353,7 +360,7 @@ func createJobTx(ctx context.Context, tx *sql.Tx, fingerprint string, d Definiti
 	}
 	if d.Sync != nil {
 		for _, entry := range d.Entries {
-			if d.Sync.Record.Rename != 0 && entry.Kind != "media" {
+			if !d.Sync.recordsFile(entry.Kind) {
 				continue
 			}
 			exists, err := syncRecorded(ctx, tx, d, entry.Source)
@@ -846,7 +853,7 @@ func (s *Store) Complete(ctx context.Context, job Job, item JobItem) error {
 	if MoveMode(job.Definition.Mode) && (storedProof.SourceHold == "" || storedProof.SourceHoldIdentity == "" || storedProof.SourceParentIdentity == "") {
 		return ErrState
 	}
-	if job.Definition.Sync != nil && (job.Definition.Sync.Record.Rename == 0 || item.Kind == "media") {
+	if job.Definition.Sync != nil && job.Definition.Sync.recordsFile(item.Kind) {
 		exists, err := syncRecorded(ctx, tx, job.Definition, item.Source)
 		if err != nil {
 			return err
@@ -858,6 +865,10 @@ func (s *Store) Complete(ctx context.Context, job Job, item JobItem) error {
 	if job.Definition.Sync != nil && job.Definition.Sync.Record.Rename == 0 {
 		r := job.Definition.Sync.Record
 		if err := transfercache.RecordSync(ctx, tx, filepath.Join(r.Source, item.Source), filepath.Clean(r.Source), filepath.Clean(r.Dest)); err != nil {
+			return err
+		}
+	} else if s := job.Definition.Sync; s != nil && s.Unrecognized != "" {
+		if err := transfercache.RecordPath(ctx, tx, filepath.Join(s.SourceDirectory(), item.Source)); err != nil {
 			return err
 		}
 	} else if item.Kind == "media" {
