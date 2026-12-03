@@ -110,7 +110,7 @@ func verifyRemotePrevious(ctx context.Context, c *remotestore.Client, d Definiti
 }
 
 func checkRemoteEditionSiblings(ctx context.Context, c *remotestore.Client, d Definition, e Entry) error {
-	if d.Sync == nil || !d.Sync.Manual || d.Sync.Record.Rename != 1 || e.Kind != "media" || e.Disc != nil {
+	if ManualEditionOrigin(d) == "" || e.Kind != "media" || e.Disc != nil {
 		return nil
 	}
 	nodes, err := remoteEditionSiblings(ctx, c, d, e.Target)

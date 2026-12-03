@@ -71,7 +71,7 @@ func priorCaptured(ctx context.Context, parent, stage *os.File, item Entry) erro
 // of the same title concurrently. Serialize the final slot check and publication
 // on the physical parent directory. Closing parent releases the lock.
 func lockManualEditionSlot(parent *os.File, d Definition, item Entry) error {
-	if !manualLocalRename(d) || item.Kind != "media" || item.Disc != nil {
+	if ManualEditionOrigin(d) == "" || d.Remote != nil || RemoteMode(d.Mode) || item.Kind != "media" || item.Disc != nil {
 		return nil
 	}
 	if err := unix.Flock(int(parent.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {

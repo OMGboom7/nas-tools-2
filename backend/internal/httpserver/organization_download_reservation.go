@@ -30,6 +30,7 @@ func (api organizationAPI) reviewDownloadReservation(ctx context.Context, b orga
 	if err != nil {
 		return r, err
 	}
+	api.manualDownload = b.Origin.Manual
 	fresh, failure := api.planDownload(ctx, downloadCompletionInput{DownloaderID: b.Origin.DownloaderID, TaskID: b.Origin.Task.ID}, b.Origin.Actor)
 	if failure != nil {
 		return r, organization.ErrState

@@ -96,6 +96,7 @@ func (jobs *manualSyncJobs) startDownloadTransfer(ctx context.Context, actor str
 }
 
 func (api organizationAPI) transferCompletedTask(ctx context.Context, scope downloadMonitorReview, input downloadCompletionInput, actor string, options manualDownloadOptions) error {
+	api.manualDownload = true
 	guard, err := api.jobs.AcquireJob(ctx, "download-completion:"+organization.DownloadTaskKey(input.DownloaderID, input.TaskID))
 	if err != nil {
 		return err

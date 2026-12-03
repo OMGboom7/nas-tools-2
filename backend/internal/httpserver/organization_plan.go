@@ -22,8 +22,9 @@ import (
 
 type organizationAPI struct {
 	// Only an internally selected classic sync record may expose its disabled roots.
-	manualRecord int64
-	manualRemote *manualRemoteRun
+	manualRecord   int64
+	manualDownload bool
+	manualRemote   *manualRemoteRun
 
 	downloadGeneration string
 	monitorGeneration  string
@@ -632,6 +633,19 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 			result.Items = append(result.Items, item)
 			continue
 		}
+		manualDownload := input.Download != nil && input.Download.Manual
+		if manualDownload {
+			library := map[string]string{"MOV": "movie", "TV": "tv", "ANIME": "anime"}[kind]
+			best, err := classicLibraryRoot(media, classicTargetQuery{Kind: library, Source: filepath.Join(sourcePath, file.Path), Size: file.Size})
+			if err != nil {
+				return fail(422, "download library routing configuration is invalid")
+			}
+			if best == "" || filepath.Clean(best) != filepath.Clean(target.Path) {
+				item.Status, item.Reason = "blocked", "media belongs to another configured library"
+				result.Items = append(result.Items, item)
+				continue
+			}
+		}
 		ext := filepath.Ext(file.Path)
 		if file.Disc != nil {
 			ext = ""
@@ -649,7 +663,8 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 			continue
 		}
 		item.Target = relative
-		if input.Sync != nil && input.Sync.Manual && input.Sync.Record.Rename == 1 && api.manualRecord == input.Sync.Record.ID && file.Disc == nil {
+		manualDirectory := input.Sync != nil && input.Sync.Manual && input.Sync.Record.Rename == 1 && api.manualRecord == input.Sync.Record.ID
+		if (manualDownload || manualDirectory) && file.Disc == nil {
 			cover := truthy(media["filesize_cover"])
 			if remote == nil {
 				item.Target, item.Status, item.previous, err = organization.ManualEditionStatus(ctx, result.definition, item.entry(), cover)

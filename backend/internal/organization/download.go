@@ -16,6 +16,7 @@ import (
 )
 
 type DownloadOrigin struct {
+	Manual            bool                    `json:"manual,omitempty"`
 	MonitorGeneration string                  `json:"monitorGeneration,omitempty"`
 	MonitorEvent      string                  `json:"monitorEvent,omitempty"`
 	BatchID           string                  `json:"batchId"`

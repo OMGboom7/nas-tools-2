@@ -294,7 +294,7 @@ func (api organizationAPI) serveJobAction(w http.ResponseWriter, r *http.Request
 			writeAPIError(w, 401, 401, "authorization expired")
 			return
 		}
-		api.remoteApproval = organization.RemoteApproval{Actor: claims.Username, Created: time.Now().UTC().Format(time.RFC3339Nano), Exclusive: true, RecoveryCopy: true}
+		api.remoteApproval = organization.RemoteApproval{Actor: claims.Username, Origin: organization.ManualEditionOrigin(job.Definition), Created: time.Now().UTC().Format(time.RFC3339Nano), Exclusive: true, RecoveryCopy: true}
 	}
 	if action == "resume-move" && !organization.MoveMode(job.Definition.Mode) {
 		writeOrganizationError(w, organization.ErrState)

@@ -12,13 +12,20 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/remotestore"
 )
 
-func manualLocalRename(d Definition) bool {
-	return d.Sync != nil && d.Sync.Manual && d.Sync.Record.Rename == 1 && d.Remote == nil && !RemoteMode(d.Mode)
+// ManualEditionOrigin identifies the saved workflow authorized to replace an existing edition.
+func ManualEditionOrigin(d Definition) string {
+	if d.Sync != nil && d.Sync.Manual && d.Sync.Record.Rename == 1 && d.Download == nil {
+		return "manual-directory"
+	}
+	if d.Download != nil && d.Download.Manual && d.Download.MonitorGeneration == "" && d.Download.MonitorEvent == "" && d.Sync == nil {
+		return "download-batch"
+	}
+	return ""
 }
 
 func validPriorEdition(d Definition, e Entry) bool {
 	p := e.Previous
-	if d.Sync == nil || !d.Sync.Manual || d.Sync.Record.Rename != 1 {
+	if ManualEditionOrigin(d) == "" {
 		return false
 	}
 	if p == nil || !validRelative(p.Name) || p.Name != filepath.Base(p.Name) || !validRelative(e.Target) || e.Disc != nil {
