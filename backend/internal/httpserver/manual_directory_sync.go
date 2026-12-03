@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -35,7 +36,12 @@ func (service siteService) manualDirectorySync(path string, jobs *manualSyncJobs
 			}
 			ids = []int64{id}
 		}
-		if err := jobs.startDirectory(r.Context(), path, ids); err != nil {
+		options := manualSyncOptionsFrom(r.URL.Query())
+		if err := jobs.startDirectory(r.Context(), path, ids, "api-key", options); err != nil {
+			if errors.Is(err, errManualRemoteConsent) {
+				writeAPIError(w, 409, 409, err.Error())
+				return
+			}
 			if errors.Is(err, organization.ErrSyncNeedsRecognition) {
 				if legacy == nil {
 					writeAPIError(w, 501, 501, "当前独立服务尚未接管所选目录的识别整理方式")
@@ -57,13 +63,32 @@ func (service siteService) manualDirectorySync(path string, jobs *manualSyncJobs
 	}
 }
 
-func (jobs *manualSyncJobs) startDirectory(ctx context.Context, path string, ids []int64) error {
+type manualSyncOptions struct {
+	ConfirmRemoteExclusive, ConfirmRemoteRecoveryCopy, ConfirmOldExecutorsStopped, ConfirmSourceRemoval bool
+}
+
+func manualSyncOptionsFrom(v url.Values) manualSyncOptions {
+	return manualSyncOptions{
+		ConfirmRemoteExclusive:     v.Get("confirmRemoteExclusive") == "true",
+		ConfirmRemoteRecoveryCopy:  v.Get("confirmRemoteRecoveryCopy") == "true",
+		ConfirmOldExecutorsStopped: v.Get("confirmOldExecutorsStopped") == "true",
+		ConfirmSourceRemoval:       v.Get("confirmSourceRemoval") == "true",
+	}
+}
+
+func (jobs *manualSyncJobs) startDirectory(ctx context.Context, path string, ids []int64, actor string, options manualSyncOptions) error {
 	jobs.mu.RLock()
 	if jobs.parent.Err() != nil {
 		jobs.mu.RUnlock()
 		return jobs.parent.Err()
 	}
-	err := organization.StartManualSyncRun(ctx, jobs.parent, path, ids, jobs.recognition, func(err error) {
+	var recognition *organization.ManualRecognition
+	if jobs.organizer != nil {
+		api := *jobs.organizer
+		api.manualRemote = &manualRemoteRun{actor: actor, options: options, records: make(map[int64]manualRemoteRecord)}
+		recognition = &organization.ManualRecognition{Check: api.checkManualRecognition, Run: api.runManualRecognition}
+	}
+	err := organization.StartManualSyncRun(ctx, jobs.parent, path, ids, recognition, func(err error) {
 		defer jobs.mu.RUnlock()
 		if err != nil {
 			slog.Error("manual directory synchronization did not finish", "error", err)

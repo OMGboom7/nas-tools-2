@@ -12,7 +12,24 @@ import (
 	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/organization"
+	"github.com/0xforee/nas-tools/backend/internal/remotestore"
 )
+
+var errManualRemoteConsent = errors.New("远端同步需要确认独占目标、旧写入器已停止和保留恢复副本；移动模式还需确认移除源文件")
+
+type manualRemoteRecord struct {
+	configDigest string
+	graphDigest  string
+	binding      remotestore.Binding
+}
+
+// This selection belongs only to the admitted request. The background worker
+// uses the same storage account and configuration that passed admission.
+type manualRemoteRun struct {
+	actor   string
+	options manualSyncOptions
+	records map[int64]manualRemoteRecord
+}
 
 var manualSample = regexp.MustCompile(`(?i)[./\s\[]+sample[/.\s\]]+`)
 
@@ -37,7 +54,7 @@ func (api organizationAPI) checkManualRecognition(ctx context.Context, r organiz
 		return err
 	}
 	mode := manualRecognitionMode(r, cfg)
-	if mode == "" || organization.RemoteMode(mode) {
+	if mode == "" {
 		return organization.ErrSyncNeedsRecognition
 	}
 	if info, err := os.Stat(r.Source); err == nil && !info.IsDir() {
@@ -50,7 +67,26 @@ func (api organizationAPI) checkManualRecognition(ctx context.Context, r organiz
 	if err != nil {
 		return err
 	}
-	return validateDirectSyncGraph(r, records, objectValue(cfg["media"]))
+	if err := validateDirectSyncGraph(r, records, objectValue(cfg["media"])); err != nil {
+		return err
+	}
+	if organization.RemoteMode(mode) {
+		factory := api.remoteFactory(mode)
+		if !factory.Available() {
+			return organization.ErrSyncNeedsRecognition
+		}
+		grant := api.manualRemote
+		if grant == nil || grant.actor == "" || !grant.options.ConfirmRemoteExclusive || !grant.options.ConfirmRemoteRecoveryCopy || !grant.options.ConfirmOldExecutorsStopped || organization.MoveMode(mode) && !grant.options.ConfirmSourceRemoval {
+			return errManualRemoteConsent
+		}
+		client, err := factory.Open(nil)
+		if err != nil {
+			return err
+		}
+		grant.records[r.ID] = manualRemoteRecord{organization.Digest(cfg), organization.SyncGraphDigest(records), client.Binding()}
+		return client.Close()
+	}
+	return nil
 }
 
 func (api organizationAPI) runManualRecognition(ctx context.Context, path string, r organization.SyncRecord, paths []string) error {
@@ -70,8 +106,28 @@ func (api organizationAPI) runManualRecognition(ctx context.Context, path string
 	}
 	media := objectValue(cfg["media"])
 	mode := manualRecognitionMode(r, cfg)
-	if mode == "" || organization.RemoteMode(mode) {
+	if mode == "" {
 		return organization.ErrSyncNeedsRecognition
+	}
+	var admission manualRemoteRecord
+	var admitted bool
+	if api.manualRemote != nil {
+		admission, admitted = api.manualRemote.records[r.ID]
+	}
+	if organization.RemoteMode(mode) != admitted {
+		return organization.ErrState
+	}
+	if admitted {
+		if admission.configDigest != organization.Digest(cfg) || admission.graphDigest != organization.SyncGraphDigest(records) {
+			return organization.ErrState
+		}
+		if err := api.remoteFactory(mode).Validate(admission.binding); err != nil {
+			return err
+		}
+		options := api.manualRemote.options
+		if err := api.approveLegacyRemote(api.manualRemote.actor, "manual-directory", options.ConfirmRemoteExclusive, options.ConfirmRemoteRecoveryCopy, options.ConfirmOldExecutorsStopped); err != nil {
+			return err
+		}
 	}
 	if err = validateDirectSyncGraph(r, records, media); err != nil {
 		return err
@@ -145,6 +201,9 @@ func (api organizationAPI) manualRelease(ctx context.Context, path string, roots
 			cause = errors.New(failure.message)
 			continue
 		}
+		if organization.RemoteMode(mode) && api.manualRemote.records[r.ID].configDigest != plan.definition.ConfigDigest {
+			return false, organization.ErrState
+		}
 		for _, item := range plan.Items {
 			if item.Source != rel || item.Kind != "media" {
 				continue
@@ -190,7 +249,7 @@ func (api organizationAPI) manualRelease(ctx context.Context, path string, roots
 			if err != nil {
 				return false, fmt.Errorf("登记整理任务: %w", err)
 			}
-			_, err = api.runSavedOrganizationJob(ctx, job, mode == "move")
+			_, err = api.runSavedOrganizationJob(ctx, job, mode == "move" || api.manualRemote != nil && api.manualRemote.options.ConfirmSourceRemoval)
 			if err != nil {
 				return false, fmt.Errorf("执行整理任务 %s: %w", job, err)
 			}
@@ -213,7 +272,7 @@ func (api organizationAPI) manualUnknown(ctx context.Context, path string, d org
 			return err
 		}
 	}
-	if target != "" {
+	if target != "" && !organization.RemoteMode(d.Mode) {
 		dest, err := configuredSyncPath(target)
 		if err != nil {
 			return err
@@ -260,6 +319,11 @@ func (api organizationAPI) manualUnknown(ctx context.Context, path string, d org
 	}
 	if err = api.jobs.RecordManualUnknown(ctx, d, item.Source); err != nil {
 		return err
+	}
+	if target != "" && organization.RemoteMode(d.Mode) {
+		// The classic tree helper uses the process-wide CLI account. It cannot
+		// be used for a transfer bound to the standalone provider profile.
+		return errors.New("已登记未识别文件，远端未识别目录待处理")
 	}
 	return organization.TransferManualUnknown(ctx, path, filepath.Join(d.Sync.SourceDirectory(), item.Source), target, d.Mode)
 }

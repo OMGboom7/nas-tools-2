@@ -22,9 +22,9 @@ import (
 // Hold the read lock until the collector releases its database and file lock.
 // Shutdown cancels the parent and waits for admitted collectors to finish.
 type manualSyncJobs struct {
-	recognition *organization.ManualRecognition
-	parent      context.Context
-	mu          sync.RWMutex
+	organizer *organizationAPI
+	parent    context.Context
+	mu        sync.RWMutex
 }
 
 var errMissingSyncSelection = errors.New("请先选择要同步的媒体库")

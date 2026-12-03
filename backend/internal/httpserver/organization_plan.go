@@ -23,6 +23,7 @@ import (
 type organizationAPI struct {
 	// Only an internally selected classic sync record may expose its disabled roots.
 	manualRecord int64
+	manualRemote *manualRemoteRun
 
 	downloadGeneration string
 	monitorGeneration  string

@@ -131,7 +131,15 @@ func (api organizationAPI) remoteRoot(ctx context.Context, root string, modes ..
 	if !api.pureGo {
 		return nil, organization.ErrMode
 	}
-	c, err := api.remoteFactory(remoteModeArgument(modes)).Open(nil)
+	var expected *remotestore.Binding
+	if api.manualRemote != nil && api.manualRecord > 0 {
+		record, ok := api.manualRemote.records[api.manualRecord]
+		if !ok {
+			return nil, organization.ErrState
+		}
+		expected = &record.binding
+	}
+	c, err := api.remoteFactory(remoteModeArgument(modes)).Open(expected)
 	if err != nil {
 		return nil, err
 	}

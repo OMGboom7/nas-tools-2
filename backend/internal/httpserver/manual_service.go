@@ -30,7 +30,10 @@ func (api manualServiceAPI) serve(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, 403, 403, "仅管理员可以启动服务")
 		return
 	}
-	var in struct{ Item string }
+	var in struct {
+		Item string
+		manualSyncOptions
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	web := r.URL.Path == "/do"
 	if web {
@@ -53,8 +56,9 @@ func (api manualServiceAPI) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		in.Item = r.PostForm.Get("item")
+		in.manualSyncOptions = manualSyncOptionsFrom(r.PostForm)
 	}
-	if failure := api.start(r.Context(), in.Item); failure != nil {
+	if failure := api.start(r.Context(), in.Item, claims.Username, in.manualSyncOptions); failure != nil {
 		writeAPIError(w, failure.status, failure.status, failure.message)
 		return
 	}
@@ -65,10 +69,13 @@ func (api manualServiceAPI) serve(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "message": "服务已启动", "data": map[string]string{"item": in.Item}})
 }
 
-func (api manualServiceAPI) start(ctx context.Context, item string) *recognitionFailure {
+func (api manualServiceAPI) start(ctx context.Context, item, actor string, options manualSyncOptions) *recognitionFailure {
 	switch item {
 	case "sync":
-		err := api.jobs.startDirectory(ctx, api.configPath, nil)
+		err := api.jobs.startDirectory(ctx, api.configPath, nil, actor, options)
+		if errors.Is(err, errManualRemoteConsent) {
+			return &recognitionFailure{409, err.Error()}
+		}
 		if errors.Is(err, organization.ErrSyncNeedsRecognition) {
 			return &recognitionFailure{501, "当前独立服务尚未接管所选目录的识别整理方式"}
 		}

@@ -1937,9 +1937,20 @@ export function changeRecognitionCache(token: string, op: "rename" | "delete", r
 
 export type ManualService = "sync" | "rssdownload" | "subscribe_search_all";
 
-export async function runManualService(token: string, item: ManualService): Promise<void> {
+export type ManualSyncConsent = {
+  confirmRemoteExclusive: boolean;
+  confirmRemoteRecoveryCopy: boolean;
+  confirmOldExecutorsStopped: boolean;
+  confirmSourceRemoval: boolean;
+};
+
+export async function runManualService(token: string, item: ManualService, consent?: ManualSyncConsent): Promise<void> {
+  const body = new URLSearchParams({ item });
+  if (item === "sync" && consent) {
+    for (const [key, value] of Object.entries(consent)) body.set(key, String(value));
+  }
   const response = await fetch("/api/v1/service/run", {
-    method: "POST", headers: { Authorization: token }, body: new URLSearchParams({ item }),
+    method: "POST", headers: { Authorization: token }, body,
   });
   const result = await readResponse(response);
   if (!result.success || result.code !== 0) throw new ApiError(result.message || "服务启动失败", result.code);

@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 独立 Go 服务已接通手动目录同步的远端识别整理。单目录、全部目录、管理员服务页和旧网页命令可使用独立服务配置的 Rclone 或 MinIO 账户，将识别出的影片和字幕复制或移动到空闲目标。任务沿用原生整理的恢复副本、目标核验、历史和去重。React 在需要远端确认时显示选项。API 调用在本次请求传入 `confirmRemoteExclusive=true`、`confirmRemoteRecoveryCopy=true` 与 `confirmOldExecutorsStopped=true`，远端移动另需 `confirmSourceRemoval=true`。缺少确认时返回 409，整批尚未启动。账户和配置与本次请求绑定。
+
+本机 Rclone 临时存储及模拟 MinIO 验证了四种模式、字幕、两类账户入口、历史登记和重建服务后的去重，并验证更换 Rclone 账户后不会启动原任务。空可执行文件搜索路径下的 Go 发行程序使用显式 Rclone 路径和模拟识别缓存，经实际 HTTP 接收单目录及全量请求，重启后两份未识别影片各登记一次。Go 竞态回归、前端 367 项测试及构建、Linux amd64 两份入口构建通过。远端未识别文件已能登记，按原名转入配置的远端未识别目录尚待接入。独立目录同步覆盖已有本地或远端媒体、手动下载整理 `pttransfer` 也仍待完成。完整旧 REST 维持 162/165，仓库保留 225 个 Python 文件，真实 NAS、MinIO 及候选镜像仍待验收。[目录同步实现](../../backend/internal/httpserver/manual_recognition.go) · [入口回归](../../backend/internal/httpserver/manual_directory_sync_test.go)
+
 2026-12-03 旧整理流程中，已识别普通影片的 Rclone 和 MinIO 复制、移动与覆盖执行已迁入 Go。Go 直接向存储端查询已有版本，按配置决定是否覆盖并核对旧版内容。当扩展名变化时，新版上传并读回校验后才移除旧版。同名覆盖先保存新版与旧版副本；最终写入结果不确定时，源文件和恢复副本保留。应用数据库锁协调使用同一数据库的执行器，外部写入者仍可能在最后一次核对与写入之间改动对象；中断后的远端副本需人工核对。[远端安装](../../backend/internal/organization/classic_install_remote.go) · [覆盖发布](../../backend/internal/filetransfer/remote_publish.go)
 
 两份发行程序通过旧文件转移函数验证了四种远端模式。真实 Rclone 本地存储和模拟 MinIO 客户端覆盖字幕、创建、变更扩展名、同名覆盖及旧内容变化后的拒绝；模拟 MinIO 在最终写入中断后保留了原始输入、旧版本和完整的新版本。文件转移与整理包的竞态回归、相关入口测试、静态检查及 Linux amd64 构建通过。远端目录同步的独立 Go 入口、本地已有目标覆盖和手动下载整理 `pttransfer` 仍待接管，旧 REST 完整接管数为 162/165。仓库保留 225 个 Python 文件，真实 NAS、MinIO 服务和候选容器仍待验收。

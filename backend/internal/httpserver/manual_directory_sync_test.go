@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -371,5 +372,152 @@ func TestManualRecognizedSyncFileMoveRecovery(t *testing.T) {
 	}
 	for _, file := range []string{source, neighbor, filepath.Join(target, job.Items[0].Target)} {
 		assertOrganizationMoveBytes(t, file, "original-media")
+	}
+}
+
+func TestManualRecognizedRemoteEndpoints(t *testing.T) {
+	for _, mode := range []string{"rclonecopy", "rclone", "miniocopy", "minio"} {
+		t.Run(mode, func(t *testing.T) {
+			f, source, _, _ := organizationFixture(t)
+			isMove := mode == "rclone" || mode == "minio"
+			var cfg config.Config
+			var readTarget func(string) string
+			logical := "/bucket/library"
+			if strings.HasPrefix(mode, "minio") {
+				s, c := minioHTTP(t, f)
+				cfg = c
+				readTarget = func(rel string) string {
+					data, _ := s.Get(strings.TrimPrefix(filepath.Join(logical, rel), "/"))
+					return string(data)
+				}
+			} else {
+				api, dest, target := remoteAutomationHTTP(t, f)
+				logical = dest
+				cfg = config.Config{ApplicationConfigPath: f.path, DisableLegacy: true, RcloneConfigFile: api.rclone.ConfigFile, RcloneBinary: api.rclone.Binary}
+				readTarget = func(rel string) string { data, _ := os.ReadFile(filepath.Join(target, rel)); return string(data) }
+			}
+			if _, err := f.db.Exec("INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,DEST,RENAME,MODE,ENABLED) VALUES(7,?,?,1,?,1)", source, logical, mode); err != nil {
+				t.Fatal(err)
+			}
+			files := []string{"Movie.2026.1080p.mkv", "Movie.2026.1080p.en.srt"}
+			old := time.Now().Add(-time.Hour)
+			for _, name := range files {
+				organizationFile(t, source, name)
+				if err := os.Chtimes(filepath.Join(source, name), old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			build := func() {
+				t.Helper()
+				var err error
+				f.handler, err = buildHandler(cfg, f.transport, &f.runner)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			call := func(endpoint string, status int) {
+				t.Helper()
+				req := httptest.NewRequest("GET", endpoint, nil)
+				req.Header.Set("Authorization", "Bearer native-services-secret")
+				w := httptest.NewRecorder()
+				f.handler.ServeHTTP(w, req)
+				if w.Code != status {
+					t.Fatal(w.Code, w.Body.String())
+				}
+				waitManualService(f)
+			}
+			build()
+			endpoint := "/api/v1/sync/directory/run?sid=7"
+			flags := "confirmRemoteExclusive=true&confirmRemoteRecoveryCopy=true&confirmOldExecutorsStopped=true"
+			call(endpoint, 409)
+			if isMove {
+				call(endpoint+"&"+flags, 409)
+			}
+			if jobs, err := f.runner.organizer.jobs.List(t.Context()); err != nil || len(jobs) != 0 {
+				t.Fatal(len(jobs), err)
+			}
+			if isMove {
+				flags += "&confirmSourceRemoval=true"
+			}
+			actor := "api-key"
+			switch mode {
+			case "miniocopy":
+				params, err := url.ParseQuery(flags)
+				if err != nil {
+					t.Fatal(err)
+				}
+				params.Set("item", "sync")
+				w := performFormRequest(f.handler, manualServicePath, f.token, params)
+				if w.Code != 200 {
+					t.Fatal(w.Code, w.Body.String())
+				}
+				waitManualService(f)
+				actor = "admin"
+			case "minio":
+				w := nativeJSONRequest(f.handler, "POST", "/do", f.token, `{"cmd":"sch","data":{"item":"sync","confirmRemoteExclusive":true,"confirmRemoteRecoveryCopy":true,"confirmOldExecutorsStopped":true,"confirmSourceRemoval":true}}`)
+				if w.Code != 200 {
+					t.Fatal(w.Code, w.Body.String())
+				}
+				waitManualService(f)
+				actor = "admin"
+			default:
+				call(endpoint+"&"+flags, 200)
+			}
+			build()
+			call("/api/v1/sync/run?"+flags, 200)
+			jobs, err := f.runner.organizer.jobs.List(t.Context())
+			if err != nil || len(jobs) != 1 {
+				t.Fatal(len(jobs), err)
+			}
+			j := jobs[0]
+			if j.State != "completed" || len(j.Items) != 2 || j.Sync == nil || !j.Sync.Manual {
+				t.Fatal(j.State, j.Items, j.Sync)
+			}
+			for _, it := range j.Items {
+				if it.Proof.Remote == nil || it.Proof.Remote.Approval.Origin != "manual-directory" || it.Proof.Remote.Approval.Actor != actor || readTarget(it.Target) != "original-media" {
+					t.Fatal(it)
+				}
+				_, err := os.Stat(filepath.Join(source, it.Source))
+				if isMove && !os.IsNotExist(err) || !isMove && err != nil {
+					t.Fatal(it.Source, err)
+				}
+			}
+			var count int
+			if err := f.db.QueryRow("SELECT count(*) FROM TRANSFER_HISTORY WHERE SOURCE='目录同步'").Scan(&count); err != nil || count != 1 {
+				t.Fatal(count, err)
+			}
+		})
+	}
+}
+
+func TestManualRecognizedRemoteBindsAccountBeforeWorker(t *testing.T) {
+	f, api, source, _, _ := remoteSyncFixture(t, "rclone", true)
+	api.manualRemote = &manualRemoteRun{
+		actor:   "fixture",
+		options: manualSyncOptions{ConfirmRemoteExclusive: true, ConfirmRemoteRecoveryCopy: true, ConfirmOldExecutorsStopped: true, ConfirmSourceRemoval: true},
+		records: make(map[int64]manualRemoteRecord),
+	}
+	record, err := api.jobs.GetSync(t.Context(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := api.checkManualRecognition(t.Context(), record); err != nil {
+		t.Fatal(err)
+	}
+	replacement := t.TempDir()
+	if err := os.WriteFile(api.rclone.ConfigFile, []byte("[NASTOOL]\ntype = alias\nremote = "+replacement+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err = api.runManualRecognition(t.Context(), f.path, record, []string{source})
+	if err == nil {
+		t.Fatal("worker accepted a different remote account")
+	}
+	jobs, err := api.jobs.List(t.Context())
+	if err != nil || len(jobs) != 0 {
+		t.Fatal(len(jobs), err)
+	}
+	entries, err := os.ReadDir(replacement)
+	if err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
 	}
 }
