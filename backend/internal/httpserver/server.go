@@ -25,6 +25,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/database"
 	"github.com/0xforee/nas-tools/backend/internal/downloaderconfig"
 	"github.com/0xforee/nas-tools/backend/internal/filterconfig"
+	"github.com/0xforee/nas-tools/backend/internal/mediaarchive"
 	"github.com/0xforee/nas-tools/backend/internal/mediasync"
 	"github.com/0xforee/nas-tools/backend/internal/notificationconfig"
 	"github.com/0xforee/nas-tools/backend/internal/organization"
@@ -131,7 +132,6 @@ func startRuntime(workerContext context.Context, cfg config.Config, transport ht
 		}
 		waitHelper := startDownloaderHelper(workerContext, runner.archivePlugin.helper)
 		waitIyuuSeeds := startIyuuSeeds(workerContext, runner.archivePlugin.iyuu)
-		waitArchive := startMediaArchiveWorker(workerContext, runner.archivePlugin)
 		waitAutoBackup := startAutoBackupWorker(workerContext, runner.autoBackup)
 		wait = func() {
 			waitExisting()
@@ -159,7 +159,6 @@ func startRuntime(workerContext context.Context, cfg config.Config, transport ht
 			waitTransferSchedule()
 			waitCookieCloud()
 			waitAutoBackup()
-			waitArchive()
 			waitDoubanSync()
 			waitRank()
 			waitRandom()
@@ -176,6 +175,7 @@ func startRuntime(workerContext context.Context, cfg config.Config, transport ht
 		}
 		waitBrushRSS := runner.brush.start(workerContext)
 		waitDisk := startDiskSpace(workerContext, runner.archivePlugin.disk)
+		waitArchive := startMediaArchiveWorker(workerContext, runner.archivePlugin)
 		waitFeed := startMTeamFeed(workerContext, runner.archivePlugin.mteamFeed)
 		waitIndexers := startIndexerPluginWorker(workerContext, runner.indexerPlugins)
 		wait = func() {
@@ -183,6 +183,7 @@ func startRuntime(workerContext context.Context, cfg config.Config, transport ht
 			waitBrushRSS()
 			waitBrush()
 			waitDisk()
+			waitArchive()
 			waitFeed()
 			waitIndexers()
 			runner.mediaSync.manualJobs.mu.Lock()
@@ -877,6 +878,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		businessMessages.queue = organizationJobs.BusinessEvents()
 	} else if !cfg.DisableLegacy && nativeUserDatabasePath != "" {
 		businessMessages.classicConfigPath = cfg.ApplicationConfigPath
+		businessMessages.managedArchive = cfg.ManagedMediaArchive
 	}
 	mediaWebhooks := &mediaWebhookAPI{connection: mediaSyncAPI{auth: nativeAuth, config: nativeConfig, guards: organizationJobs, transport: transport, pureGo: cfg.DisableLegacy}, events: businessMessages.queue}
 	if organizationJobs != nil {
@@ -949,6 +951,10 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	plugins.doubanSync = &doubanSyncAPI{runner: rssRunner, plugins: &plugins, subscriptions: subscriptions, login: nativeSiteLogin, pause: waitDouban}
 	nativeSiteSignin.douban = plugins.doubanSync
 	plugins.archiveMedia = &mediaSync
+	plugins.managedArchive = cfg.ManagedMediaArchive && !cfg.DisableLegacy
+	if plugins.managedArchive && (nativeAuth == nil || !plugins.nativeArchiveRunner(mediaarchive.Plugin)) {
+		return nil, fmt.Errorf("media archive requires local configuration, a user database and a supported filesystem")
+	}
 	rssRunner.archivePlugin = &plugins
 	plugins.autoBackup = backup
 	plugins.syncTimer = &organizer

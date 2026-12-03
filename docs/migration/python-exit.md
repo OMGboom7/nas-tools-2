@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 使用 React 和本机配套 Go 服务的混合容器已将媒体库归档交给 Go。两项服务读取同一归属设置，原插件管理器跳过该插件。Go 从原安装记录和配置恢复周期，接收已保存的一次性请求，保留未知配置字段。卸载会停止后续执行，重新安装后恢复仍启用的周期。归档完成通知沿用旧版的插件消息开关；混合服务仅投递自己生成的归档通知及原先负责的整理通知。[归档调度](../../backend/internal/httpserver/media_archive_worker.go) · [升级回归](../../backend/internal/httpserver/media_archive_worker_test.go)
+
+在空 PATH 下用同一份临时配置和数据库两次启动实际 Go 服务，本机模拟媒体库只被归档一次，生成一份 Markdown，并收到一次完成通知。重启后可读取配置和归档记录，模拟旧服务收到零次请求。专项竞态回归、关联包测试、静态检查以及两个发行入口的 Linux amd64 构建通过。独立 Go 已覆盖 165/165 个旧 REST 接口，混合部署的 13/13 个通知渠道已接入 Go 发送。仓库仍有 214 个 Python 文件和 5 处插件 Flask 回退调用；候选镜像及真实 NAS 的升级与回滚仍待验收。
+
 2026-12-03 Slack 的频道通知、指定用户回复、图文详情按钮、选片列表和提及后的确认消息已切换到 Go。频道查找沿用已保存的名称或默认「全体」，并支持翻页。选片按钮使用原结果序号；无海报的影片也可选择。较长列表按每条 24 项拆分，后续消息沿用原序号。任一页被拒绝即停止本批投递。配置测试即使使用开启交互的配置，也只测试发送。旧部署接收 Slack 消息、快捷方式和按钮事件时仍通过 Python Socket Mode 监听器转交聊天处理函数。[Slack 实现](../../backend/internal/httpserver/notification_slack.go) · [选片及回执回归](../../backend/internal/httpserver/notification_slack_test.go) · [Slack 消息块限制](https://docs.slack.dev/reference/block-kit/blocks/)
 
 混合部署 13/13 个通知渠道的消息发送现已接入 Go，旧 REST 清单为 165/165。仓库仍有 214 个 Python 源文件。两份发行入口均完成普通构建和 Linux amd64 构建，通知竞态回归和静态检查通过。在只为测试替换 TLS 信任及网络目的地址的程序中，通过原消息调用方与本机模拟 Slack 验证了跨页查频道、图文、跨页选片、线程回复、拒收和配置测试。真实 Slack 工作区、候选镜像和 NAS 存量升级回滚仍待验收。

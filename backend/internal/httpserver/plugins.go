@@ -22,6 +22,7 @@ type pluginService struct {
 	archiveMedia          *mediaSyncAPI
 	applicationConfigPath string
 	archiveContainer      bool
+	managedArchive        bool
 	legacyURL             string
 	client                *http.Client
 	system                *systemconfig.Store

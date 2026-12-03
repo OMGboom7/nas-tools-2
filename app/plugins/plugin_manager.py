@@ -133,6 +133,8 @@ class PluginManager:
         self._plugins = {}
         for plugin in plugins:
             module_id = plugin.__name__
+            if module_id == "MediaLibraryArchive" and os.environ.get("NASTOOL_MEDIA_ARCHIVE_OWNER") == "go":
+                continue
             if module_id == "DiskSpaceSaver" and os.environ.get("NASTOOL_DISK_SPACE_OWNER") == "go":
                 continue
             if module_id == "MteamRssGen" and os.environ.get("NASTOOL_MTEAM_RSS_OWNER") == "go":

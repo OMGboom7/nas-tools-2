@@ -254,8 +254,14 @@ func ClassicTransferNotice(kind, reference string) bool {
 	return (kind == "transfer_finished" || kind == "transfer_fail") && strings.HasPrefix(reference, "classic-transfer:")
 }
 
+const classicTransferFilter = "KIND IN ('transfer_finished','transfer_fail') AND REFERENCE GLOB 'classic-transfer:*'"
+
 func (s *Store) PendingClassicTransfers(ctx context.Context) ([]Delivery, error) {
-	return s.pending(ctx, " AND EVENT_ID IN (SELECT ID FROM GO_BUSINESS_EVENTS WHERE KIND IN ('transfer_finished','transfer_fail') AND REFERENCE GLOB 'classic-transfer:*')")
+	return s.pending(ctx, " AND EVENT_ID IN (SELECT ID FROM GO_BUSINESS_EVENTS WHERE "+classicTransferFilter+")")
+}
+
+func (s *Store) PendingTransfersAndManagedArchives(ctx context.Context) ([]Delivery, error) {
+	return s.pending(ctx, " AND EVENT_ID IN (SELECT ID FROM GO_BUSINESS_EVENTS WHERE ("+classicTransferFilter+") OR (KIND='plugin_message' AND REFERENCE GLOB 'managed-media-archive:*'))")
 }
 
 func (s *Store) PendingClassicNotices(ctx context.Context) ([]Delivery, error) {

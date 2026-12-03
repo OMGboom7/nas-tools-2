@@ -18,6 +18,7 @@ import (
 
 type businessNotifications struct {
 	classicConfigPath string
+	managedArchive    bool
 	organizer         *organizationAPI
 	service           notificationService
 	queue             *bus.Store
@@ -82,7 +83,11 @@ func (api *businessNotifications) dismiss(w http.ResponseWriter, r *http.Request
 }
 func (api *businessNotifications) tick(ctx context.Context) error {
 	if api != nil && api.classicConfigPath != "" {
-		return deliverScopedNoticePages(ctx, api.classicConfigPath, api.organizer.service.databasePath, (*bus.Store).PendingClassicTransfers, true)
+		list := (*bus.Store).PendingClassicTransfers
+		if api.managedArchive {
+			list = (*bus.Store).PendingTransfersAndManagedArchives
+		}
+		return deliverScopedNoticePages(ctx, api.classicConfigPath, api.organizer.service.databasePath, list, true)
 	}
 	if api == nil || api.organizer == nil || !api.organizer.pureGo || api.queue == nil {
 		return nil

@@ -3,17 +3,152 @@
 package httpserver
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/0xforee/nas-tools/backend/internal/bus"
 	"github.com/0xforee/nas-tools/backend/internal/config"
+	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 )
+
+func TestManagedMediaArchiveRestoresInstalledSchedule(t *testing.T) {
+	_, token, path := nativeServicesFixture(t, "media:\n  media_server: emby\nemby:\n  host: http://archive.test\n  api_key: fixture\n", nil, nil)
+	cfg := config.Config{ApplicationConfigPath: filepath.Join(filepath.Dir(path), "config.yaml"), LegacyBackendURL: "http://127.0.0.1:3002", ManagedMediaArchive: true}
+	store, err := systemconfig.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Set(t.Context(), "UserInstalledPlugins", `["MediaLibraryArchive"]`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set(t.Context(), archiveSettingsKey, `{"future":7,"enable":true,"cron":"0 0 1 jan *","run_once":true,"enable_notify":true}`); err != nil {
+		t.Fatal(err)
+	}
+	var sends, reads atomic.Int32
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sends.Add(1)
+		w.WriteHeader(200)
+	}))
+	defer hook.Close()
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	channel, _ := json.Marshal(map[string]string{"url": hook.URL, "method": "POST"})
+	if _, err := db.Exec(`INSERT INTO MESSAGE_CLIENT(ID,NAME,TYPE,CONFIG,SWITCHS,ENABLED) VALUES(51,'archive','webhook',?,'["custom_message"]',1)`, string(channel)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Transaction(t.Context(), func(tx *sql.Tx) error {
+		return bus.EmitData(t.Context(), tx, "plugin_message", "other", "other", "other plugin", "fixture", map[string]string{"plugin": "Other"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "archive.test" && r.Method == "GET" {
+			switch r.URL.Path {
+			case "/emby/Users":
+				return jsonResponse(r, `[{"Id":"u","Name":"viewer","Policy":{"IsAdministrator":true}}]`), nil
+			case "/emby/Users/u/Views":
+				return jsonResponse(r, `{"Items":[{"Id":"films","Name":"Films","CollectionType":"movies"}],"TotalRecordCount":1}`), nil
+			case "/emby/Users/u/Items":
+				reads.Add(1)
+				return jsonResponse(r, `{"Items":[{"Id":"m","Name":"Fixture","Type":"Movie"}],"TotalRecordCount":1}`), nil
+			}
+		}
+		t.Errorf("unexpected request %s %s", r.Method, r.URL)
+		return nil, fmt.Errorf("unexpected request")
+	})
+	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
+	h, join, err := newRuntimeHandler(ctx, cfg, transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { stop(); join() }()
+	for {
+		var sent int
+		if err := db.QueryRow("SELECT COUNT(*) FROM GO_NOTIFICATION_DELIVERIES WHERE STATE='sent'").Scan(&sent); err != nil {
+			t.Fatal(err)
+		}
+		if sent == 1 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("archive notification timed out")
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	stop()
+	join()
+	raw, err := store.ReadMany(t.Context(), archiveKeys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := decodeArchiveControl(raw[archiveControlKey])
+	if err != nil || !c.Once.IsZero() || c.Actor != "admin" || c.Next.IsZero() || !strings.Contains(c.Last, "已生成") || !strings.Contains(raw[archiveSettingsKey], `"future":7`) || !strings.Contains(raw[archiveSettingsKey], `"run_once":false`) {
+		t.Fatal(raw, err)
+	}
+	files, err := filepath.Glob(filepath.Join(filepath.Dir(path), "archive_file", "media_library", "*.md"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	pending, err := bus.New(db).Pending(t.Context())
+	if err != nil || len(pending) != 1 || pending[0].EventID != bus.Hash([]string{"plugin_message", "other"}) {
+		t.Fatal(pending, err)
+	}
+	var runner *rssRunAPI
+	h, err = buildHandler(cfg, transport, &runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := runner.archivePlugin
+	if err := service.archiveTick(t.Context(), time.Now()); err != nil || reads.Load() != 1 || sends.Load() != 1 {
+		t.Fatal(err, reads.Load(), sends.Load())
+	}
+	const api = "/api/v1/plugins/MediaLibraryArchive"
+	for _, endpoint := range []string{api, api + "/page"} {
+		if w := nativeJSONRequest(h, "GET", endpoint, token, ""); w.Code != 200 {
+			t.Fatal(endpoint, w.Code, w.Body.String())
+		}
+	}
+	if w := performFormRequest(h, "/api/v1/plugin/list", token, url.Values{"id": {"MediaLibraryArchive"}}); w.Code != 200 || !strings.Contains(w.Body.String(), "max_count") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := nativeJSONRequest(h, "DELETE", api, token, ""); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if err := service.archiveTick(t.Context(), c.Next); err != nil || reads.Load() != 1 {
+		t.Fatal(err, reads.Load())
+	}
+	if w := nativeJSONRequest(h, "POST", api+"/install", token, ""); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if err := service.archiveTick(t.Context(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = store.ReadMany(t.Context(), archiveKeys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := decodeArchiveControl(raw[archiveControlKey])
+	if err != nil || restored.Next != c.Next || !restored.Once.IsZero() || restored.Restore {
+		t.Fatal(restored, err)
+	}
+}
 
 func TestMediaArchiveRunsSavedOnceAndCronAcrossRestart(t *testing.T) {
 	dir := t.TempDir()

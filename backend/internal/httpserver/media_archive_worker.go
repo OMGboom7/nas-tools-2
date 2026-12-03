@@ -57,14 +57,33 @@ func (s pluginService) archiveTick(ctx context.Context, now time.Time) error {
 		return err
 	}
 	c, err := decodeArchiveControl(raw[archiveControlKey])
-	if err != nil || c.Actor == "" {
+	if err != nil {
 		return err
+	}
+	if s.managedArchive && (raw[archiveControlKey] == "" || c.Restore) {
+		cfg, _, err := mediaarchive.Parse(raw[archiveSettingsKey])
+		if err != nil || !cfg.Once && (!cfg.Enabled || cfg.Cron == "") {
+			return err
+		}
+		snapshot, err := s.archiveMedia.config.Snapshot()
+		if err != nil {
+			return err
+		}
+		actor := text(objectValue(snapshot["app"])["login_user"])
+		changes, err := s.configureArchive(actor, raw, nil, now)
+		if err != nil {
+			return err
+		}
+		return s.archiveSave(ctx, raw, changes)
+	}
+	if c.Actor == "" {
+		return nil
 	}
 	due := func(t time.Time) bool { return !t.IsZero() && !t.After(now) }
 	if !due(c.Once) && !due(c.Next) && !c.Running {
 		return nil
 	}
-	guard, err := s.archiveMedia.guards.AcquireJob(ctx, "media-library-archive")
+	guard, err := s.archiveMedia.syncLocks.AcquireJob(ctx, "media-library-archive")
 	if errors.Is(err, organization.ErrBusy) {
 		return nil
 	}
@@ -167,6 +186,10 @@ func (s pluginService) archiveTick(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		return bus.EmitData(ctx, tx, "plugin_message", id, id, "媒体库归档任务执行完成", fmt.Sprintf("归档文件: %s\n清理数量: %d", filepath.Join(dir, result.Name), result.Removed), map[string]string{"plugin": mediaarchive.Plugin})
+		reference := id
+		if s.managedArchive {
+			reference = "managed-media-archive:" + id
+		}
+		return bus.EmitData(ctx, tx, "plugin_message", id, reference, "媒体库归档任务执行完成", fmt.Sprintf("归档文件: %s\n清理数量: %d", filepath.Join(dir, result.Name), result.Removed), map[string]string{"plugin": mediaarchive.Plugin})
 	})
 }

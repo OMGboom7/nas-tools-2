@@ -24,6 +24,7 @@ type archiveControl struct {
 	Scope      string
 	Next, Once time.Time
 	Running    bool
+	Restore    bool `json:",omitempty"`
 	Last       string
 }
 
@@ -38,7 +39,7 @@ func decodeArchiveControl(raw string) (archiveControl, error) {
 }
 
 func (s pluginService) nativeArchiveRunner(id string) bool {
-	return s.nativeArchivePage(id) && s.archiveMedia != nil && s.archiveMedia.pureGo && s.archiveMedia.guards != nil
+	return s.nativeArchivePage(id) && s.archiveMedia != nil && s.archiveMedia.syncLocks != nil && (s.archiveMedia.pureGo || s.managedArchive)
 }
 
 func archiveFingerprint(actor string, raw map[string]string) string {
@@ -126,12 +127,12 @@ func (s pluginService) configureArchive(actor string, raw map[string]string, in 
 	if err != nil {
 		return nil, err
 	}
-	next, err := cookieCloudSchedule(cfg.Cron, loc, now)
-	if err != nil {
-		return nil, mediaarchive.ErrSettings
-	}
 	c := archiveControl{}
-	if cfg.Enabled && !next.IsZero() {
+	if cfg.Enabled {
+		next, err := cookieCloudSchedule(cfg.Cron, loc, now)
+		if err != nil {
+			return nil, mediaarchive.ErrSettings
+		}
 		c.Next = next.UTC()
 	}
 	if cfg.Once {
@@ -189,6 +190,10 @@ func (s pluginService) serveArchivePlugin(w http.ResponseWriter, r *http.Request
 		if action == "install" && !installed {
 			list = append(list, mediaarchive.Plugin)
 			changes[archiveControlKey] = "{}"
+			if s.managedArchive {
+				// As on first upgrade, restore an installed plugin's saved schedule.
+				changes[archiveControlKey] = `{"Restore":true}`
+			}
 		}
 		if action == "uninstall" {
 			list = slices.DeleteFunc(list, func(id string) bool { return id == mediaarchive.Plugin })

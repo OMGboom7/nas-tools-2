@@ -17,6 +17,7 @@ type Config struct {
 	DisableLegacy         bool
 	ManagedBrush          bool
 	ManagedDiskSpace      bool
+	ManagedMediaArchive   bool
 	ManagedMTeamFeed      bool
 	ManagedIndexerPlugins bool
 	HostsPath             string
@@ -54,6 +55,7 @@ func FromEnv() (Config, error) {
 		DisableLegacy:         native,
 		ManagedBrush:          os.Getenv("NASTOOL_BRUSH_MAINTENANCE_OWNER") == "go",
 		ManagedDiskSpace:      os.Getenv("NASTOOL_DISK_SPACE_OWNER") == "go",
+		ManagedMediaArchive:   os.Getenv("NASTOOL_MEDIA_ARCHIVE_OWNER") == "go",
 		ManagedMTeamFeed:      os.Getenv("NASTOOL_MTEAM_RSS_OWNER") == "go",
 		ManagedIndexerPlugins: os.Getenv("NASTOOL_INDEXER_PLUGINS_OWNER") == "go",
 		HostsPath:             os.Getenv("NASTOOL_GO_HOSTS_PATH"),
