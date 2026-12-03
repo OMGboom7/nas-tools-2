@@ -125,6 +125,7 @@ type LegacyRenameOptions struct {
 }
 
 type Definition struct {
+	DownloadMiss          *DownloadMiss             `json:"downloadMiss,omitempty"`
 	Retained              []RetainedDownload        `json:"retained,omitempty"`
 	LegacyBatch           *LegacyBatchRef           `json:"legacyBatch,omitempty"`
 	LegacyScope           string                    `json:"legacyScope,omitempty"`
@@ -892,6 +893,10 @@ func (s *Store) Complete(ctx context.Context, job Job, item JobItem) error {
 		}
 	} else if s := job.Definition.Sync; s != nil && s.Unrecognized != "" {
 		if err := transfercache.RecordPath(ctx, tx, filepath.Join(s.SourceDirectory(), item.Source)); err != nil {
+			return err
+		}
+	} else if job.Definition.DownloadMiss != nil {
+		if err := transfercache.RecordPath(ctx, tx, filepath.Join(job.Definition.DownloadMiss.MappedRoot, item.Source)); err != nil {
 			return err
 		}
 	} else if item.Kind == "media" {

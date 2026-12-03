@@ -22,7 +22,11 @@ func classicPageLink(path, page string) string {
 	if err != nil {
 		return ""
 	}
-	domain := strings.TrimRight(text(objectValue(cfg["app"])["domain"]), "/")
+	return classicPageURL(text(objectValue(cfg["app"])["domain"]), page)
+}
+
+func classicPageURL(domain, page string) string {
+	domain = strings.TrimRight(domain, "/")
 	if domain == "" {
 		return ""
 	}

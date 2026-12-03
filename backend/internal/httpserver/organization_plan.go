@@ -721,6 +721,10 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 				matches = append(matches, video)
 			}
 		}
+		if len(matches) == 1 && input.Download != nil && input.Download.Manual && matches[0].Status == "unrecognized" {
+			item.retainedWith = matches[0].Source
+			continue
+		}
 		if len(matches) == 1 && matches[0].Status == "keep-existing" && matches[0].retainedProof != "" {
 			item.Status, item.retainedWith = "keep-existing", matches[0].Source
 			continue

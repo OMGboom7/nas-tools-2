@@ -19,7 +19,7 @@ const transferConfirmations = {
   confirmPauseTasks: "移动前允许暂停仍在做种的任务",
   confirmSourceRemoval: "移动成功后允许移除已核验的源文件",
   confirmTaskRemoval: "允许移除移动完成的下载任务或 Aria2 完成记录，保留剩余文件",
-  confirmExclusiveLabels: "Transmission 标签仅由本程序写入",
+  confirmExclusiveLabels: "允许更新 Transmission 标签（含移动模式下的未识别任务），标签仅由本程序写入",
   confirmRemoteExclusive: "本次整理独占远端目标",
   confirmRemoteRecoveryCopy: "允许保留远端恢复副本",
   confirmOmitted: "允许跳过未纳入整理计划的附加文件",

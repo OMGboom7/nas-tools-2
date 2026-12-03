@@ -40,6 +40,7 @@ func (api organizationAPI) planReviewedDownload(ctx context.Context, completion 
 	covered := map[string]bool{}
 	filtered := map[string]bool{}
 	inputPlan := organizationPlanInput{SourceID: o.SourceID, Path: ".", Mode: completion.Mode, Download: &o}
+	var missed *organizationPlan
 	for _, target := range roots.Targets {
 		if target.Type == "" {
 			continue
@@ -54,6 +55,10 @@ func (api organizationAPI) planReviewedDownload(ctx context.Context, completion 
 		}
 		selected := map[string]bool{}
 		for _, item := range plan.Items {
+			if api.manualDownload && item.Status == "unrecognized" && missed == nil {
+				copy := plan
+				missed = &copy
+			}
 			if item.Status == "filtered" {
 				filtered[item.Source] = true
 				if item.Disc != nil {
@@ -139,6 +144,13 @@ func (api organizationAPI) planReviewedDownload(ctx context.Context, completion 
 			Items      []organizationPlanItem
 		}{plan.definition, plan.Items})
 		result.Plans = append(result.Plans, plan)
+	}
+	if missed != nil {
+		p, err := api.planDownloadMiss(ctx, *missed, completion.Location.Root, covered)
+		if err != nil {
+			return fail(422, "unrecognized download selection or destination changed: "+err.Error())
+		}
+		result.Plans = append(result.Plans, p)
 	}
 	for _, file := range completion.Files {
 		if covered[file.Path] {

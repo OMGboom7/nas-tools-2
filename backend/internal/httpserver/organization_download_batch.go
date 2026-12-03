@@ -175,6 +175,9 @@ func (api organizationAPI) serveDownloadBatchGet(w http.ResponseWriter, r *http.
 
 func (api organizationAPI) verifyRetainedDownload(ctx context.Context, b organization.DownloadBatch) error {
 	for _, d := range b.Retained {
+		if err := api.jobs.VerifyDownloadMissRecords(ctx, d); err != nil {
+			return err
+		}
 		job := organization.Job{Definition: d, Mode: d.Mode}
 		if err := api.validateJobConfiguration(ctx, job); err != nil {
 			return err
@@ -184,6 +187,9 @@ func (api organizationAPI) verifyRetainedDownload(ctx context.Context, b organiz
 			return err
 		}
 		err = organization.VerifyRetainedDownload(readCtx, d)
+		if err == nil {
+			err = organization.VerifyDownloadMiss(readCtx, d)
+		}
 		closeRead()
 		if err != nil {
 			return err
@@ -405,7 +411,7 @@ func (api organizationAPI) reviewDownloadResult(ctx context.Context, b organizat
 	}
 	mode := b.Mode
 	review := downloadResultReview{BatchID: b.ID, Actor: actor, Operation: "add-organized-label", BeforeLabels: task.Labels, AfterLabels: append([]string{}, task.Labels...)}
-	if organization.MoveMode(mode) {
+	if organization.MoveMode(mode) && b.UnknownMedia == 0 {
 		if !downloadTaskStopped(b.Origin.DownloaderType, task.State) {
 			return review, organization.ErrState
 		}
@@ -503,7 +509,7 @@ func (api organizationAPI) reconcileDownloadResult(ctx context.Context, b organi
 	if err != nil {
 		return err
 	}
-	remove := b.Origin.DownloaderType == "aria2" || organization.MoveMode(b.Mode)
+	remove := b.Origin.DownloaderType == "aria2" || organization.MoveMode(b.Mode) && b.UnknownMedia == 0
 	if remove {
 		if !strings.HasPrefix(intent.Operation, "remove-") {
 			return organization.ErrState

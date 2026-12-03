@@ -82,6 +82,9 @@ func RetainedTargetProof(ctx context.Context, d Definition, source, target strin
 }
 
 func validateRetainedDownload(d Definition) error {
+	if d.DownloadMiss != nil {
+		return validateDownloadMiss(d)
+	}
 	if len(d.Retained) == 0 {
 		if len(d.Entries) == 0 {
 			return ErrState
@@ -125,13 +128,18 @@ func validateRetainedDownload(d Definition) error {
 func (doc downloadBatchDocument) verifyRetainedCoverage() error {
 	hasRetained := false
 	for _, d := range doc.Definitions {
-		hasRetained = hasRetained || len(d.Retained) > 0
+		hasRetained = hasRetained || len(d.Retained) > 0 || d.DownloadMiss != nil
 	}
 	if !hasRetained {
 		return nil
 	}
 	count := map[string]int{}
 	for _, d := range doc.Definitions {
+		if d.DownloadMiss != nil {
+			for _, file := range d.DownloadMiss.Preserved {
+				count[file]++
+			}
+		}
 		for _, keep := range d.Retained {
 			for _, file := range keep.Files {
 				count[file]++

@@ -7,12 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/downloadcompletion"
 	"github.com/0xforee/nas-tools/backend/internal/downloaderconfig"
 	"github.com/0xforee/nas-tools/backend/internal/remotestore"
+	"github.com/0xforee/nas-tools/backend/internal/transferhistory"
 )
 
 type DownloadOrigin struct {
@@ -32,6 +34,7 @@ type DownloadOrigin struct {
 	Files             []File                  `json:"files"`
 }
 type DownloadBatch struct {
+	UnknownMedia  int                  `json:"unknownMedia,omitempty"`
 	Retained      []Definition         `json:"-"`
 	RetainedFiles int                  `json:"retainedFiles,omitempty"`
 	Remote        *remotestore.Summary `json:"remote,omitempty"`
@@ -117,7 +120,7 @@ func verifyDownloadDefinition(ctx context.Context, r unknownReader, d Definition
 	}
 	for _, expected := range doc.Definitions {
 		if Digest(expected) == Digest(d) {
-			return nil
+			return verifyDownloadMissRecords(ctx, r, d)
 		}
 	}
 	return ErrState
@@ -192,6 +195,26 @@ func (s *Store) BeginDownloadBatch(ctx context.Context, fp string, origin Downlo
 	if err := doc.verifyRetainedCoverage(); err != nil {
 		return DownloadBatch{}, nil, err
 	}
+	for _, d := range defs {
+		m := d.DownloadMiss
+		if m == nil {
+			continue
+		}
+		if err := retainedRoot(d.SourceRoot, d.SourceIdentity); err != nil {
+			return DownloadBatch{}, nil, err
+		}
+		if _, err := ScanSelected(ctx, d.SourceRoot, origin.Files); err != nil {
+			return DownloadBatch{}, nil, err
+		}
+		for _, media := range m.Media {
+			if err := transferhistory.RecordUnknownTx(ctx, tx, filepath.Join(m.MappedRoot, media), "", ModeLabel(d.Mode)); err != nil {
+				return DownloadBatch{}, nil, err
+			}
+		}
+		if err := verifyDownloadMissRecords(ctx, tx, d); err != nil {
+			return DownloadBatch{}, nil, err
+		}
+	}
 	raw, err := json.Marshal(doc)
 	if err != nil {
 		return DownloadBatch{}, nil, err
@@ -249,7 +272,10 @@ func (s *Store) GetDownloadBatch(ctx context.Context, id string) (DownloadBatch,
 		if len(d.Entries) != 0 {
 			b.Expected++
 		}
-		if len(d.Retained) != 0 {
+		if d.DownloadMiss != nil {
+			b.UnknownMedia += len(d.DownloadMiss.Media)
+		}
+		if len(d.Retained) != 0 || d.DownloadMiss != nil {
 			if d.Download == nil || Digest(*d.Download) != Digest(b.Origin) {
 				return b, ErrState
 			}
@@ -305,7 +331,7 @@ func (s *Store) SetDownloadBatchAuthorized(ctx context.Context, id, from, to, re
 			return err
 		}
 	}
-	if to == "result_pending" || to == "completed" {
+	if to == "files_done" || to == "result_pending" || to == "completed" {
 		var raw string
 		if err := tx.QueryRowContext(ctx, `SELECT DOCUMENT FROM GO_DOWNLOAD_ORGANIZATION_BATCHES WHERE ID=?`, id).Scan(&raw); err != nil {
 			return err
@@ -313,6 +339,11 @@ func (s *Store) SetDownloadBatchAuthorized(ctx context.Context, id, from, to, re
 		var doc downloadBatchDocument
 		if json.Unmarshal([]byte(raw), &doc) != nil {
 			return ErrState
+		}
+		if to == "files_done" {
+			if err := doc.emitDownloadMiss(ctx, tx); err != nil {
+				return err
+			}
 		}
 		if err := verifyDownloadConfig(ctx, tx, doc.Origin); err != nil {
 			return err

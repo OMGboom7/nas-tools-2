@@ -143,9 +143,20 @@ func (api organizationAPI) transferCompletedTask(ctx context.Context, scope down
 	for _, p := range review.Plans {
 		d := p.definition
 		if organization.RemoteMode(d.Mode) {
-			key := organization.RemoteProfileKey(d.TargetID, organization.RemoteDriver(d.Mode))
+			id := d.TargetID
+			if d.DownloadMiss != nil {
+				id = d.DownloadMiss.LibraryID
+			}
+			key := organization.RemoteProfileKey(id, organization.RemoteDriver(d.Mode))
 			if scope.Lease.Remote == nil || d.Remote == nil || scope.Lease.Remote.Profiles[key].Digest != organization.Digest(*d.Remote) {
 				return organization.ErrState
+			}
+		}
+	}
+	if review.origin.DownloaderType == "transmission" && !options.ConfirmExclusiveLabels {
+		for _, p := range review.Plans {
+			if p.definition.DownloadMiss != nil {
+				return errors.New("未识别文件需要确认 Transmission 标签独占写入")
 			}
 		}
 	}
