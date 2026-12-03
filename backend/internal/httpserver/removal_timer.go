@@ -33,7 +33,7 @@ func dueRemovalTasks(ctx context.Context, db *sql.DB, now int64) ([]removalTask,
 	}
 	var due []removalTask
 	for _, t := range tasks {
-		if t.Enabled != 1 || t.Interval <= 0 || t.Interval > (math.MaxInt64-now)/60 || len(t.Config) == 0 {
+		if !t.active() || t.Interval > (math.MaxInt64-now)/60 {
 			continue
 		}
 		hash, step := bus.Hash(t), t.Interval*60

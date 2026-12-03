@@ -128,6 +128,8 @@ func (api *siteSigninAPI) wechatHTTP(w http.ResponseWriter, r *http.Request, c s
 		content = m.Key
 		if len(parts) > 2 {
 			switch parts[2] {
+			case "_0_1":
+				content = "/ptr"
 			case "_0_2":
 				content = "/rss"
 			case "_0_3":

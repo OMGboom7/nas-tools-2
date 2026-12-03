@@ -38,6 +38,10 @@ type removalTask struct {
 	Config      map[string]any `json:"config"`
 }
 
+func (t removalTask) active() bool {
+	return t.Enabled == 1 && t.Interval > 0 && len(t.Config) != 0
+}
+
 const removalTaskSelect = `SELECT t.ID,COALESCE(t.NAME,''),COALESCE(t.ACTION,0),COALESCE(t.INTERVAL,0),COALESCE(t.ENABLED,0),COALESCE(t.SAMEDATA,0),COALESCE(t.ONLY_NASTOOL,0),COALESCE(CAST(d.ID AS TEXT),''),COALESCE(d.NAME,''),COALESCE(d.TYPE,''),COALESCE(NULLIF(t.CONFIG,''),'{}') FROM TORRENT_REMOVE_TASK t LEFT JOIN DOWNLOADER d ON d.ID=t.DOWNLOADER`
 
 func removalTasks(ctx context.Context, db subscriptionRowReader, id int64) ([]removalTask, error) {

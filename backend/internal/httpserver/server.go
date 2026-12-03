@@ -787,6 +787,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	nativeSiteSignin := &siteSigninAPI{subscriptions: subscriptionRunner, store: nativeSiteSignins, login: nativeSiteLogin, system: nativeSystemConfig, channels: nativeNotifications, cache: &sitesignin.FileCache{Directory: filepath.Dir(cfg.ApplicationConfigPath)}}
 	if cfg.DisableLegacy && organizationJobs != nil {
 		nativeSiteSignin.maintenance = maintenance
+		nativeSiteSignin.removal = &chatRemovalService{cfg.ApplicationConfigPath, subscriptions, downloads}
 	}
 	rssRunner.siteSignin = nativeSiteSignin
 	nativeStats := &siteStatisticsAPI{store: nativeStatistics, login: nativeSiteLogin, signin: nativeSiteSignin}

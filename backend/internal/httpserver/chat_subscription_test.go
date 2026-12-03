@@ -107,13 +107,13 @@ func TestChatSubscriptionSearchReportsUnknownDownload(t *testing.T) {
 	}
 	f.addError = true
 	api := f.runner.siteSignin
-	state, _ := runChatSubscriptionSearch(api, t.Context())
+	state, _ := runChatSubscriptionSearch(api, t.Context(), "")
 	if state != "failed" || f.adds != 1 {
 		t.Fatal(state, f.adds)
 	}
 	api.subscriptions.batchMu.Lock()
 	defer api.subscriptions.batchMu.Unlock()
-	state, _ = runChatSubscriptionSearch(api, t.Context())
+	state, _ = runChatSubscriptionSearch(api, t.Context(), "")
 	if state != "busy" || f.adds != 1 {
 		t.Fatal(state, f.adds)
 	}

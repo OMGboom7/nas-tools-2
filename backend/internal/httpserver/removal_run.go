@@ -295,15 +295,15 @@ func removalReview(task removalTask, item downloaderconfig.Downloader, selected 
 	return bus.Hash([]any{task, item, ids})
 }
 
-func runRemovalTask(ctx context.Context, path string, db *sql.DB, d downloadService, t removalTask, execute bool, review *string) ([]removalrule.Torrent, error) {
-	id, e := strconv.ParseInt(t.Downloader, 10, 64)
-	if e != nil {
-		return nil, e
+func removalTaskClient(ctx context.Context, db subscriptionRowReader, t removalTask) (downloaderconfig.Downloader, error) {
+	id, err := strconv.ParseInt(t.Downloader, 10, 64)
+	if err != nil {
+		return downloaderconfig.Downloader{}, downloaderconfig.ErrNotFound
 	}
-	item, e := d.downloaders.Get(ctx, id)
-	if e != nil {
-		return nil, e
-	}
+	return downloaderconfig.GetIn(ctx, db, id)
+}
+
+func runRemovalTask(ctx context.Context, path string, db *sql.DB, d downloadService, t removalTask, item downloaderconfig.Downloader, execute bool, review *string) ([]removalrule.Torrent, error) {
 	if item.Enabled == 0 {
 		return nil, errors.New("下载器未启用")
 	}
@@ -448,7 +448,7 @@ func removalRuntime(ctx context.Context, path, cmd string, in map[string]any, tr
 	service := downloadService{client: &http.Client{Transport: transport}, downloaders: clients, manualGuards: &jobs}
 	var failed error
 	for _, t := range tasks {
-		if len(ids) == 0 && (t.Enabled != 1 || t.Interval <= 0 || len(t.Config) == 0) || len(ids) > 0 && !slices.Contains(ids, t.ID) {
+		if len(ids) == 0 && !t.active() || len(ids) > 0 && !slices.Contains(ids, t.ID) {
 			continue
 		}
 		if expected := text(in["scheduled"]); expected != "" && (expected != bus.Hash(t) || t.Enabled != 1) {
@@ -458,7 +458,12 @@ func removalRuntime(ctx context.Context, path, cmd string, in map[string]any, tr
 		if v, ok := in["review"].(string); ok {
 			review = &v
 		}
-		selected, e := runRemovalTask(ctx, path, db, service, t, cmd == executeRemoval, review)
+		item, e := removalTaskClient(ctx, db, t)
+		if e != nil {
+			failed = e
+			continue
+		}
+		selected, e := runRemovalTask(ctx, path, db, service, t, item, cmd == executeRemoval, review)
 		if e != nil {
 			failed = e
 			continue

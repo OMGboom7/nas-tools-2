@@ -37,6 +37,7 @@ type siteSigninPrompt struct {
 type siteSigninAPI struct {
 	maintenance   func(bool) error
 	subscriptions *subscriptionSearchRunner
+	removal       *chatRemovalService
 	store         *sitesignin.Store
 	login         *siteLoginAPI
 	system        *systemconfig.Store

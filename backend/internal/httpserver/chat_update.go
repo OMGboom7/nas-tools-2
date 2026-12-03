@@ -16,10 +16,11 @@ import (
 // ledger and lock so pending updates survive upgrades.
 type chatJobSpec struct {
 	table, guard, event, title, interrupted string
-	run                                     func(*siteSigninAPI, context.Context) (string, string)
+	run                                     func(*siteSigninAPI, context.Context, string) (string, string)
 }
 
 var chatJobs = map[string]chatJobSpec{
+	"/ptr": {"GO_CHAT_REMOVALS", "chat-auto-remove", "chat_auto_remove", "自动删种", "上次自动删种结果未确认，请核对下载器状态和删种通知。", runChatRemoval},
 	"/udt": {"GO_CHAT_UPDATES", "chat-system-update", "system_update", "系统更新", "上次更新结果未确认，请查看套件版本和日志。", runChatUpdate},
 	"/rss": {"GO_CHAT_RSS_SCANS", "chat-subscription-rss", "subscription_rss", "RSS 订阅下载", "上次 RSS 下载结果未确认，请核对订阅与下载记录。", runChatRSS},
 	"/ssa": {"GO_CHAT_SUBSCRIPTION_SEARCHES", "chat-subscription-search", "subscription_search", "订阅搜索", "上次搜索结果未确认，请核对订阅与下载记录。", runChatSubscriptionSearch},
@@ -54,6 +55,11 @@ func (spec chatJobSpec) queue(ctx context.Context, tx *sql.Tx, id, source, user 
 	}
 	if n == 0 {
 		return bus.EmitChatJobResult(ctx, tx, spec.event+"_result", id, source, user, channel, spec.title, "已有"+spec.title+"请求正在处理。")
+	}
+	if spec.event == "chat_auto_remove" {
+		if err := freezeChatRemovalRules(ctx, tx, id); err != nil {
+			return err
+		}
 	}
 	return bus.EmitInteractiveReply(ctx, tx, spec.event+"_ack", id, id, source, user, channel)
 }
@@ -106,7 +112,7 @@ func (spec chatJobSpec) tick(ctx context.Context, api *siteSigninAPI) error {
 	if err != nil || !start {
 		return err
 	}
-	state, message := spec.run(api, ctx)
+	state, message := spec.run(api, ctx, job.id)
 	book, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	return spec.finish(book, api, job, state, message)
@@ -130,7 +136,7 @@ func (spec chatJobSpec) finish(ctx context.Context, api *siteSigninAPI, job chat
 	})
 }
 
-func runChatUpdate(api *siteSigninAPI, _ context.Context) (string, string) {
+func runChatUpdate(api *siteSigninAPI, _ context.Context, _ string) (string, string) {
 	err := api.maintenance(true)
 	if errors.Is(err, maintenance.ErrManualUpdate) {
 		return "manual", maintenance.ErrManualUpdate.Error()
@@ -141,7 +147,7 @@ func runChatUpdate(api *siteSigninAPI, _ context.Context) (string, string) {
 	return "finished", ""
 }
 
-func runChatRSS(api *siteSigninAPI, ctx context.Context) (string, string) {
+func runChatRSS(api *siteSigninAPI, ctx context.Context, _ string) (string, string) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	result, failure := api.subscriptions.feeds.execute(ctx)
@@ -158,7 +164,7 @@ func runChatRSS(api *siteSigninAPI, ctx context.Context) (string, string) {
 	return "finished", message
 }
 
-func runChatSubscriptionSearch(api *siteSigninAPI, ctx context.Context) (string, string) {
+func runChatSubscriptionSearch(api *siteSigninAPI, ctx context.Context, _ string) (string, string) {
 	search := api.subscriptions
 	if !search.batchMu.TryLock() {
 		return "busy", "订阅搜索正在运行。"

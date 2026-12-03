@@ -70,10 +70,15 @@ func (api *siteSigninAPI) chatReceiver(ctx context.Context, establish bool) (sit
 }
 
 func (api *siteSigninAPI) chatJobAvailable(command string) bool {
-	if command == "/udt" {
+	switch command {
+	case "/udt":
 		return api.maintenance != nil
+	case "/ptr":
+		return api.removal != nil
+	case "/ssa", "/rss":
+		return api.subscriptions != nil && api.subscriptions.planner.search != nil && api.subscriptions.feeds != nil
 	}
-	return api.subscriptions != nil && api.subscriptions.planner.search != nil && api.subscriptions.feeds != nil
+	return false
 }
 
 func (api *siteSigninAPI) systemChatCommand(ctx context.Context, c sitesignin.Control, source siteSigninRemoteSource, id, user, username, command string) error {
