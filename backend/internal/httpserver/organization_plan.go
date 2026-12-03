@@ -649,8 +649,13 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 			continue
 		}
 		item.Target = relative
-		if input.Sync != nil && input.Sync.Manual && input.Sync.Record.Rename == 1 && api.manualRecord == input.Sync.Record.ID && remote == nil && file.Disc == nil {
-			item.Target, item.Status, item.previous, err = organization.ManualEditionStatus(ctx, result.definition, item.entry(), truthy(media["filesize_cover"]))
+		if input.Sync != nil && input.Sync.Manual && input.Sync.Record.Rename == 1 && api.manualRecord == input.Sync.Record.ID && file.Disc == nil {
+			cover := truthy(media["filesize_cover"])
+			if remote == nil {
+				item.Target, item.Status, item.previous, err = organization.ManualEditionStatus(ctx, result.definition, item.entry(), cover)
+			} else {
+				item.Target, item.Status, item.previous, err = organization.ManualRemoteEditionStatus(ctx, remote, result.definition, item.entry(), cover)
+			}
 		} else {
 			item.Status, err = organizationTargetStatus(ctx, targetPath, relative, remote)
 		}
@@ -711,7 +716,7 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 		item.EpisodeFormat, item.EpisodeOffset = video.EpisodeFormat, video.EpisodeOffset
 		item.Title, item.Year, item.MediaType, item.Category, item.SeasonEpisode = video.Title, video.Year, video.MediaType, video.Category, video.SeasonEpisode
 		if video.previous != nil {
-			item.Target, item.Status, item.previous, err = organization.ManualCompanionStatus(ctx, result.definition, item.entry())
+			item.Target, item.Status, item.previous, err = organization.ManualCompanionStatus(ctx, result.definition, item.entry(), remote)
 		} else {
 			item.Status, err = organizationTargetStatus(ctx, targetPath, item.Target, remote)
 		}

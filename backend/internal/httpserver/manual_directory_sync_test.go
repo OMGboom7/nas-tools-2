@@ -673,3 +673,134 @@ func TestManualRecognizedEditionHistoryRecovery(t *testing.T) {
 	}
 	assertOrganizationMoveBytes(t, filepath.Join(source, file), "original-media")
 }
+
+func TestManualRecognizedRemoteEdition(t *testing.T) {
+	const release = "Movie.2026.1080p"
+	const slot = "Movie (2026)/Movie (2026)-1080p"
+	for _, mode := range []string{"miniocopy", "minio", "rclonecopy", "rclone"} {
+		t.Run(mode, func(t *testing.T) {
+			f, source, _, _ := organizationFixture(t)
+			var cfg config.Config
+			var put func(string, string)
+			var read func(string) (string, bool)
+			root := "/bucket/library"
+			isMinio := strings.HasPrefix(mode, "minio")
+			if isMinio {
+				s, c := minioHTTP(t, f)
+				cfg = c
+				put = func(rel, data string) { s.Put("bucket/library/"+rel, []byte(data)) }
+				read = func(rel string) (string, bool) { b, found := s.Get("bucket/library/" + rel); return string(b), found }
+			} else {
+				api, logical, physical := remoteAutomationHTTP(t, f)
+				root = logical
+				cfg = config.Config{ApplicationConfigPath: f.path, DisableLegacy: true, RcloneConfigFile: api.rclone.ConfigFile, RcloneBinary: api.rclone.Binary}
+				put = func(rel, data string) {
+					p := filepath.Join(physical, rel)
+					if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(p, []byte(data), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				read = func(rel string) (string, bool) {
+					b, err := os.ReadFile(filepath.Join(physical, rel))
+					if err != nil && !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+					return string(b), err == nil
+				}
+			}
+			if _, err := f.db.Exec("INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,DEST,MODE,RENAME,ENABLED) VALUES(7,?,?,?,1,1)", source, root, mode); err != nil {
+				t.Fatal(err)
+			}
+			isMove := mode == "minio" || mode == "rclone"
+			ext := ".mkv"
+			flags := "confirmRemoteExclusive=true&confirmRemoteRecoveryCopy=true&confirmOldExecutorsStopped=true"
+			if isMove {
+				ext = ".mp4"
+				flags += "&confirmSourceRemoval=true"
+			}
+			put(slot+ext, "old")
+			files := []string{".mkv"}
+			if isMinio {
+				files = append(files, ".en.srt", ".mka")
+				put(slot+".en.srt", "sub")
+				put(slot+".mka", "audio")
+			}
+			old := time.Now().Add(-time.Hour)
+			for _, ext := range files {
+				organizationFile(t, source, release+ext)
+				if err := os.Chtimes(filepath.Join(source, release+ext), old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run := func(endpoint string) {
+				t.Helper()
+				var err error
+				f.handler, err = buildHandler(cfg, f.transport, &f.runner)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r := httptest.NewRequest("GET", endpoint, nil)
+				r.Header.Set("Authorization", "Bearer native-services-secret")
+				w := httptest.NewRecorder()
+				f.handler.ServeHTTP(w, r)
+				if w.Code != 200 {
+					t.Fatal(w.Code, w.Body.String())
+				}
+				waitManualService(f)
+			}
+			if err := config.NewStore(f.path).Update(map[string]any{"media.filesize_cover": false}); err != nil {
+				t.Fatal(err)
+			}
+			run("/api/v1/sync/directory/run?sid=7&" + flags)
+			if jobs, err := f.runner.organizer.jobs.List(t.Context()); err != nil || len(jobs) != 0 {
+				t.Fatal(jobs, err)
+			}
+			if got, _ := read(slot + ext); got != "old" {
+				t.Fatal("cover disabled", got)
+			}
+			if err := config.NewStore(f.path).Update(map[string]any{"media.filesize_cover": true}); err != nil {
+				t.Fatal(err)
+			}
+			run("/api/v1/sync/run?" + flags)
+			run("/api/v1/sync/directory/run?sid=7&" + flags)
+			jobs, err := f.runner.organizer.jobs.List(t.Context())
+			if err != nil || len(jobs) != 1 || jobs[0].State != "completed" {
+				t.Fatal("jobs", jobs, err)
+			}
+			for _, it := range jobs[0].Items {
+				data, ok := read(it.Target)
+				if !ok || data != "original-media" {
+					t.Fatal(it.Target, data)
+				}
+				_, err := os.Lstat(filepath.Join(source, it.Source))
+				if isMove && !os.IsNotExist(err) || !isMove && err != nil {
+					t.Fatal(it.Source, err)
+				}
+				if it.Kind == "media" {
+					if data, ok := read(filepath.Join(it.Proof.Remote.Stage, "previous")); !ok || data != "old" {
+						t.Fatal("old recovery copy", data)
+					}
+				}
+			}
+			if isMinio {
+				for rel, want := range map[string]string{".en.srt": "sub", ".en(1).srt": "original-media", ".mka": "original-media"} {
+					if got, _ := read(slot + rel); got != want {
+						t.Fatal(rel, got)
+					}
+				}
+			}
+			if isMove {
+				if _, ok := read(slot + ext); ok {
+					t.Fatal("old extension remains")
+				}
+			}
+			var count int
+			if err := f.db.QueryRow("SELECT COUNT(*) FROM TRANSFER_HISTORY WHERE SOURCE='目录同步'").Scan(&count); err != nil || count != 1 {
+				t.Fatal(count, err)
+			}
+		})
+	}
+}

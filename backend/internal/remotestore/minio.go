@@ -244,6 +244,8 @@ func (f Factory) openMinio(expected *Binding) (*Client, error) {
 	return c, nil
 }
 
+type minioReplaceKey struct{}
+
 type minioSealedTransport struct {
 	c *Client
 	t http.RoundTripper
@@ -295,6 +297,15 @@ func (t minioSealedTransport) RoundTrip(r *http.Request) (*http.Response, error)
 		r = r.Clone(r.Context())
 		r.Header = r.Header.Clone()
 		r.Header.Set("If-Match", `"`+permit.etag+`"`)
+	}
+	// minio-go strips custom PUT headers when building a multipart completion
+	// request. Carry this replacement's condition to that one destination.
+	if old, ok := r.Context().Value(minioReplaceKey{}).(minioObjectCondition); ok && r.Method == http.MethodPost && r.URL.Query().Get("uploadId") != "" {
+		if !old.matchesObject(r) || len(r.URL.Query()) != 1 {
+			return nil, ErrChanged
+		}
+		r = r.Clone(r.Context())
+		r.Header.Set("If-Match", `"`+old.etag+`"`)
 	}
 	response, err := t.t.RoundTrip(r)
 	if err != nil {
@@ -569,6 +580,43 @@ func (c *Client) minioMkdir(ctx context.Context, location string) error {
 	opts := minio.PutObjectOptions{DisableMultipart: true, SendContentMd5: true}
 	opts.SetMatchETagExcept("*")
 	_, err = c.s3.client.PutObject(ctx, bucket, object+"/", bytes.NewReader(nil), 0, opts)
+	if err != nil {
+		return minioError(ctx, err)
+	}
+	return c.Current()
+}
+
+// Stream the retained new object using a pinned source and conditional
+// destination PUT, including the final multipart completion for large media.
+func (c *Client) minioReplace(ctx context.Context, from, to, previousETag string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+	sourceBucket, source, e1 := minioLocation(from)
+	bucket, dest, e2 := minioLocation(to)
+	if e1 != nil || e2 != nil || source == "" || dest == "" || previousETag == "" {
+		return ErrChanged
+	}
+	info, err := c.s3.client.StatObject(ctx, sourceBucket, source, minio.StatObjectOptions{})
+	if err != nil {
+		return minioError(ctx, err)
+	}
+	opts := minio.GetObjectOptions{}
+	if err := opts.SetMatchETag(info.ETag); err != nil {
+		return ErrChanged
+	}
+	reader, err := c.s3.client.GetObject(ctx, sourceBucket, source, opts)
+	if err != nil {
+		return minioError(ctx, err)
+	}
+	defer reader.Close()
+	write := minio.PutObjectOptions{NumThreads: 1, SendContentMd5: true}
+	write.SetMatchETag(previousETag)
+	endpoint := c.s3.client.EndpointURL()
+	if endpoint == nil {
+		return ErrUnavailable
+	}
+	call := context.WithValue(ctx, minioReplaceKey{}, minioObjectCondition{key: bucket + "/" + dest, etag: previousETag, endpoint: *endpoint})
+	_, err = c.s3.client.PutObject(call, bucket, dest, reader, info.Size, write)
 	if err != nil {
 		return minioError(ctx, err)
 	}

@@ -320,13 +320,8 @@ func (api organizationAPI) remoteItem(ctx context.Context, c *remotestore.Client
 		return err
 	}
 	if !item.Proof.Remote.PublicationIntent {
-		// Initial publication must not adopt even identical existing data.
-		status, err := organization.RemoteTargetStatus(ctx, c, job.TargetRoot, item.Target)
-		if err != nil {
+		if err := organization.CheckRemotePublicationSlot(ctx, c, job.Definition, item.Entry); err != nil {
 			return err
-		}
-		if status != "available" {
-			return organization.ErrState
 		}
 		intent := remoteProofCopy(item.Proof)
 		intent.Remote.PublicationIntent = true

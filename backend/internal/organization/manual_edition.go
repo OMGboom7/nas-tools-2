@@ -7,6 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/0xforee/nas-tools/backend/internal/filetransfer"
+	"github.com/0xforee/nas-tools/backend/internal/remotestore"
 )
 
 func manualLocalRename(d Definition) bool {
@@ -15,13 +18,20 @@ func manualLocalRename(d Definition) bool {
 
 func validPriorEdition(d Definition, e Entry) bool {
 	p := e.Previous
-	if !manualLocalRename(d) || d.Mode != "copy" && d.Mode != "link" && d.Mode != "move" {
+	if d.Sync == nil || !d.Sync.Manual || d.Sync.Record.Rename != 1 {
 		return false
 	}
 	if p == nil || !validRelative(p.Name) || p.Name != filepath.Base(p.Name) || !validRelative(e.Target) || e.Disc != nil {
 		return false
 	}
 	if p.Identity == "" || p.Identity == e.Identity || p.Size < 0 || !recoveryHex(p.Digest, 64) {
+		return false
+	}
+	if d.Remote != nil {
+		if !remoteProfileValid(d) || p.Remote == nil || p.Remote.IsDir || p.Remote.Path != p.Name || p.Remote.Size != p.Size || p.Identity != "remote:"+Digest(*p.Remote) {
+			return false
+		}
+	} else if p.Remote != nil || d.Mode != "copy" && d.Mode != "link" && d.Mode != "move" {
 		return false
 	}
 	target := filepath.Base(e.Target)
@@ -91,12 +101,32 @@ func ManualEditionStatus(ctx context.Context, d Definition, e Entry, cover bool)
 	return target, status, prior, err
 }
 
-func ManualCompanionStatus(ctx context.Context, d Definition, e Entry) (string, string, *PriorEdition, error) {
+func ManualCompanionStatus(ctx context.Context, d Definition, e Entry, remote *remotestore.Client) (string, string, *PriorEdition, error) {
 	target := e.Target
 	for i := 0; i < 6; i++ {
 		if i > 0 {
 			ext := filepath.Ext(e.Target)
 			target = fmt.Sprintf("%s(%d)%s", strings.TrimSuffix(e.Target, ext), i, ext)
+		}
+		if remote != nil {
+			n, err := remote.Entry(ctx, d.TargetRoot, target)
+			if err != nil || n == nil {
+				return target, "available", nil, err
+			}
+			if n.IsDir {
+				return target, "blocked", nil, nil
+			}
+			if e.Kind == "audio" {
+				if filetransfer.SameMountedFile(filepath.Join(d.SourceRoot, e.Source), filepath.Join(d.TargetRoot, target)) {
+					return target, "filtered", nil, nil
+				}
+				prior, err := reviewRemoteEdition(ctx, remote, d, target, *n)
+				return target, "available", prior, err
+			}
+			if e.Size == n.Size {
+				return target, "filtered", nil, nil
+			}
+			continue
 		}
 		status, err := TargetStatus(ctx, d.TargetRoot, target)
 		if err != nil || status != "conflict" {

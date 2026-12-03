@@ -17,13 +17,19 @@ import (
 // A private request capability, never a client-wide deletion switch. Existing
 // intake/publication clients remain unable to delete objects or buckets.
 type minioDeleteKey struct{}
-type minioDeletePermit struct {
+type minioObjectCondition struct {
 	key, etag string
 	endpoint  url.URL
 }
 
+type minioDeletePermit minioObjectCondition
+
 func (p minioDeletePermit) matches(r *http.Request) bool {
-	if r.Method != http.MethodDelete || r.URL == nil || r.URL.RawQuery != "" || r.URL.User != nil || p.etag == "" || r.URL.Scheme != p.endpoint.Scheme {
+	return r.Method == http.MethodDelete && r.URL != nil && r.URL.RawQuery == "" && minioObjectCondition(p).matchesObject(r)
+}
+
+func (p minioObjectCondition) matchesObject(r *http.Request) bool {
+	if r.URL == nil || r.URL.User != nil || p.etag == "" || r.URL.Scheme != p.endpoint.Scheme {
 		return false
 	}
 	bucket, object, ok := strings.Cut(p.key, "/")

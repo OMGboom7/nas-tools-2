@@ -63,13 +63,14 @@ type RemoteProof struct {
 	StageReady, PublicationIntent, TargetVerified bool
 }
 type remoteManifest struct {
+	Previous                *PriorEdition `json:"previous,omitempty"`
 	Operation, Target, Mode string
 	Files                   []RemoteFile
 	Directories             []string
 }
 
 func remoteManifestBytes(e Entry, mode string, p RemoteProof) []byte {
-	b, _ := json.Marshal(remoteManifest{p.Operation, e.Target, mode, p.Files, p.Directories})
+	b, _ := json.Marshal(remoteManifest{e.Previous, p.Operation, e.Target, mode, p.Files, p.Directories})
 	return b
 }
 func remoteFileTarget(e Entry, f RemoteFile) string {
@@ -88,6 +89,9 @@ func remoteProfileValid(d Definition) bool {
 	return RemoteMode(d.Mode) && d.Remote != nil && d.Remote.Driver == RemoteDriver(d.Mode) && d.Remote.Protocol == 1 && d.Remote.ConfigFile != "" && len(d.Remote.ConfigDigest) == 64 && path.IsAbs(d.TargetRoot) && path.Clean(d.TargetRoot) == d.TargetRoot && d.TargetRoot != "/" && !strings.ContainsAny(d.TargetRoot, "\\\x00\r\n") && d.TargetIdentity == RemoteTargetIdentityFor(d.Mode, d.TargetRoot)
 }
 func remoteProofValid(d Definition, e Entry, p Proof) error {
+	if e.Previous != nil && (!validPriorEdition(d, e) || p.Remote == nil || p.Remote.Approval.Origin != "manual-directory") {
+		return ErrState
+	}
 	if !remoteProfileValid(d) || p.Remote == nil || p.Remote.Operation == "" || len(p.Remote.Operation) != 32 || p.Remote.Stage != path.Join(".nastool-remote", p.Remote.Operation) || !p.Remote.Approval.Valid() || p.Remote.Manifest == "" || p.LinkTarget != "" || !p.Anchor || p.Identity != "remote:"+p.Remote.Operation || p.ParentIdentity != d.TargetIdentity || p.StagingIdentity != p.Remote.Manifest || len(p.Remote.Files) == 0 || len(p.Remote.Files)+len(p.Remote.Directories) > 20000 {
 		return ErrState
 	}
@@ -221,6 +225,12 @@ func verifyRemoteManifest(ctx context.Context, c *remotestore.Client, d Definiti
 		return err
 	}
 	wanted := map[string]bool{"manifest.json": true, "files": true}
+	if e.Previous != nil {
+		wanted["previous"] = true
+		if err := remoteHash(ctx, c, path.Join(d.TargetRoot, p.Remote.Stage, "previous"), e.Previous.Size, e.Previous.Digest); err != nil {
+			return err
+		}
+	}
 	for i := range p.Remote.Files {
 		wanted["files/"+strconv.Itoa(i)] = true
 	}
@@ -255,6 +265,12 @@ func VerifyRemoteTarget(ctx context.Context, c *remotestore.Client, d Definition
 	}
 	if p.Incomplete || !p.Remote.StageReady || !p.Remote.PublicationIntent {
 		return ErrState
+	}
+	if e.Previous != nil && e.Previous.Name != path.Base(e.Target) {
+		old, err := c.Entry(ctx, d.TargetRoot, path.Join(path.Dir(e.Target), e.Previous.Name))
+		if err != nil || old != nil {
+			return ErrState
+		}
 	}
 	if e.Disc != nil {
 		nodes, err := c.List(ctx, path.Join(d.TargetRoot, e.Target), true)
@@ -380,6 +396,18 @@ func UploadRemoteStage(ctx context.Context, c *remotestore.Client, d Definition,
 			return err
 		}
 	}
+	if e.Previous != nil {
+		if err := current(); err != nil {
+			return err
+		}
+		if err := verifyRemotePrevious(ctx, c, d, e); err != nil {
+			return err
+		}
+		old := path.Join(d.TargetRoot, path.Dir(e.Target), e.Previous.Name)
+		if err := c.Copy(ctx, old, path.Join(d.TargetRoot, p.Remote.Stage, "previous")); err != nil {
+			return err
+		}
+	}
 	return verifyRemoteManifest(ctx, c, d, e, p)
 }
 
@@ -392,6 +420,12 @@ func PublishRemote(ctx context.Context, c *remotestore.Client, d Definition, e E
 	}
 	if err := verifyRemoteManifest(ctx, c, d, e, p); err != nil {
 		return err
+	}
+	if err := checkRemoteEditionSiblings(ctx, c, d, e); err != nil {
+		return err
+	}
+	if e.Previous != nil {
+		return publishRemoteEdition(ctx, c, d, e, p, current)
 	}
 	if e.Disc != nil {
 		n, err := c.Entry(ctx, d.TargetRoot, e.Target)

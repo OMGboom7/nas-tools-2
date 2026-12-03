@@ -215,6 +215,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.Method == "POST" {
+			if match := r.Header.Get("If-Match"); match != "" {
+				old, exists := s.objects[key]
+				if !exists || strings.Trim(match, `"`) != etag(old.data) {
+					failure(w, 412, "PreconditionFailed")
+					return
+				}
+			}
 			var input struct {
 				Parts []struct {
 					Number int `xml:"PartNumber"`
@@ -304,6 +311,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				}
 				w.WriteHeader(http.StatusPartialContent)
 			}
+			// The immutable response snapshot can stream while a client uploads
+			// buffered parts to another key on this same S3 endpoint.
+			s.mu.Unlock()
+			defer s.mu.Lock()
 			_, _ = w.Write(data)
 		}
 		return

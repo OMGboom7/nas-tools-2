@@ -518,3 +518,31 @@ func (c *Client) Mkdir(ctx context.Context, location string) error {
 	}
 	return c.command(ctx, []string{"mkdir", a}, nil, io.Discard, 1<<20)
 }
+
+// ReplaceReviewedCopy publishes an already staged file over the exact old
+// object seen during review. The caller must hold exclusive writer access,
+// verify both payload digests and keep the old bytes in recovery storage.
+func (c *Client) ReplaceReviewedCopy(ctx context.Context, from, to string, previous Node) error {
+	if from == to || previous.IsDir || previous.Path != path.Base(to) {
+		return ErrChanged
+	}
+	n, err := c.Entry(ctx, path.Dir(to), path.Base(to))
+	if err != nil {
+		return err
+	}
+	if n == nil || *n != previous {
+		return ErrChanged
+	}
+	if c.s3 != nil {
+		return c.minioReplace(ctx, from, to, previous.ID)
+	}
+	a, err := address(from)
+	if err != nil {
+		return err
+	}
+	b, err := address(to)
+	if err != nil {
+		return err
+	}
+	return c.command(ctx, []string{"copyto", a, b, "--ignore-times"}, nil, io.Discard, 1<<20)
+}

@@ -296,3 +296,43 @@ func TestMinioLegacyV2AndEnvironmentAliasRemainExplicitAndSealed(t *testing.T) {
 		})
 	}
 }
+
+func TestMinioReviewedReplacementPinsMultipartDestination(t *testing.T) {
+	f, s := minioFixture(t)
+	c, err := f.Open(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	newVersion := bytes.Repeat([]byte("media!"), 4<<20)
+	s.Put("bucket/recovery/new", newVersion)
+	s.Put("bucket/Movie.mkv", []byte("old"))
+	prior, err := c.Entry(t.Context(), "/bucket", "Movie.mkv")
+	if err != nil || prior == nil {
+		t.Fatal(prior, err)
+	}
+	if err := c.ReplaceReviewedCopy(t.Context(), "/bucket/recovery/new", "/bucket/Movie.mkv", *prior); err != nil {
+		t.Fatal(err)
+	}
+	contents, ok := s.Get("bucket/Movie.mkv")
+	if !ok || !bytes.Equal(contents, newVersion) {
+		t.Fatal("replacement bytes differ")
+	}
+	for _, r := range s.Requests() {
+		if r.Key == "bucket/Movie.mkv" && r.Method == "POST" && strings.Contains(r.Query, "uploadId=") {
+			if strings.Trim(r.IfMatch, "\"") != prior.ID {
+				t.Fatal("missing old object condition on final publication", r.IfMatch)
+			}
+			// A different writer can replace the old object after admission.
+			s.Put("bucket/Movie.mkv", []byte("changed"))
+			if err := c.minioReplace(t.Context(), "/bucket/recovery/new", "/bucket/Movie.mkv", prior.ID); err == nil {
+				t.Fatal("accepted obsolete destination ETag")
+			}
+			if data, _ := s.Get("bucket/Movie.mkv"); string(data) != "changed" {
+				t.Fatal("lost changed edition")
+			}
+			return
+		}
+	}
+	t.Fatal("did not complete a multipart replacement")
+}

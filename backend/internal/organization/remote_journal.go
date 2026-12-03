@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"path"
 	"strings"
 	"time"
 
@@ -116,8 +117,15 @@ func reserveRemoteTargets(ctx context.Context, tx *sql.Tx, id string, d Definiti
 		return nil
 	}
 	fold := func(s string) string { return cases.Fold().String(norm.NFD.String(s)) }
+	var targets []string
 	for _, e := range d.Entries {
-		absolute := fold(strings.TrimRight(d.TargetRoot, "/") + "/" + e.Target)
+		targets = append(targets, e.Target)
+		if p := e.Previous; p != nil && p.Name != path.Base(e.Target) {
+			targets = append(targets, path.Join(path.Dir(e.Target), p.Name))
+		}
+	}
+	for _, target := range targets {
+		absolute := fold(path.Join(d.TargetRoot, target))
 		for _, part := range strings.Split(absolute, "/") {
 			if strings.HasPrefix(part, ".nastool-") {
 				return ErrPath

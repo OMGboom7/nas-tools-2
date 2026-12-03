@@ -58,11 +58,12 @@ func SyncMode(value string) (string, bool) {
 
 // PriorEdition identifies the exact local file displaced by a manual sync.
 type PriorEdition struct {
-	Name     string `json:"name"`
-	Identity string `json:"identity"`
-	Modified int64  `json:"modified"`
-	Size     int64  `json:"size"`
-	Digest   string `json:"digest"`
+	Remote   *remotestore.Node `json:"remote,omitempty"`
+	Name     string            `json:"name"`
+	Identity string            `json:"identity"`
+	Modified int64             `json:"modified"`
+	Size     int64             `json:"size"`
+	Digest   string            `json:"digest"`
 }
 
 type Entry struct {
