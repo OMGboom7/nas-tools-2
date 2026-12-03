@@ -214,14 +214,14 @@ func (s siteSigninRemoteSource) allowed(user, body string) bool {
 
 var errChatPluginDisabled = fmt.Errorf("chat command plugin is inactive: %w", sitesignin.ErrScope)
 var errChatCommandCommit = errors.New("chat command could not commit")
-var errChatMaintenanceUnavailable = errors.New("当前进程未接管系统维护")
+var errChatJobUnavailable = errors.New("当前进程无法执行此聊天任务")
 
 func writeRemoteCommandError(w http.ResponseWriter, err error) {
 	if errors.Is(err, errChatPluginDisabled) {
 		writeAPIError(w, 409, 409, "此插件的远程命令尚未启用或配置已变更")
 		return
 	}
-	if errors.Is(err, errChatMaintenanceUnavailable) {
+	if errors.Is(err, errChatJobUnavailable) {
 		writeAPIError(w, 503, 503, err.Error())
 		return
 	}
@@ -240,7 +240,8 @@ func (api *siteSigninAPI) incoming(ctx context.Context, c sitesignin.Control, s 
 	if id == "" || len(id) > 1000 || !sitelogin.Text(user, 512) || len(username) > 1000 || len(body) > 32000 || at.IsZero() || at.Before(created.Truncate(time.Second)) || at.After(time.Now().Add(2*time.Minute)) || !s.allowed(user, body) {
 		return sitesignin.ErrScope
 	}
-	systemCommand := body == "/tbl" || body == "/trh" || body == "/udt"
+	_, queued := chatJobs[body]
+	systemCommand := queued || body == "/tbl" || body == "/trh"
 	if c.Scope.PluginDigest == sitesignin.ChatReceiver && (body == "/pts" || body == "/sta" || body == "/db") {
 		return errChatPluginDisabled
 	}

@@ -13,7 +13,7 @@ import (
 
 func InteractiveReplyKind(kind string) bool {
 	switch kind {
-	case "site_signin_ack", "douban_sync_ack", "transfer_cache_ack", "rss_cache_ack", "system_update_ack", "system_update_result":
+	case "site_signin_ack", "douban_sync_ack", "transfer_cache_ack", "rss_cache_ack", "system_update_ack", "system_update_result", "subscription_rss_ack", "subscription_rss_result", "subscription_search_ack", "subscription_search_result":
 		return true
 	}
 	return false
@@ -32,6 +32,10 @@ func EmitInteractiveReply(ctx context.Context, tx *sql.Tx, kind, key, reference,
 		title, body = "已清理转移缓存", ""
 	case "rss_cache_ack":
 		title, body = "已清理RSS缓存", ""
+	case "subscription_rss_ack":
+		title = "已收到 RSS 订阅下载请求"
+	case "subscription_search_ack":
+		title = "已收到订阅搜索请求"
 	case "system_update_ack":
 		title, body = "已收到系统更新请求", ""
 	default:
@@ -40,8 +44,12 @@ func EmitInteractiveReply(ctx context.Context, tx *sql.Tx, kind, key, reference,
 	return emitReply(ctx, tx, kind, key, reference, source, user, channelID, title, body)
 }
 
-func EmitUpdateResult(ctx context.Context, tx *sql.Tx, key, source, user string, channelID int64, message string) error {
-	return emitReply(ctx, tx, "system_update_result", key, key, source, user, channelID, "系统更新", message)
+func EmitChatJobResult(ctx context.Context, tx *sql.Tx, kind, key, source, user string, channelID int64, title, message string) error {
+	switch kind {
+	case "system_update_result", "subscription_rss_result", "subscription_search_result":
+		return emitReply(ctx, tx, kind, key, key, source, user, channelID, title, message)
+	}
+	return ErrState
 }
 
 func interactiveChannel(ctx context.Context, tx *sql.Tx, source string, channelID int64) (notificationconfig.Channel, error) {

@@ -69,12 +69,20 @@ func (api *siteSigninAPI) chatReceiver(ctx context.Context, establish bool) (sit
 	return sitesignin.Control{Enabled: true, Scope: scope}, sources, nil
 }
 
+func (api *siteSigninAPI) chatJobAvailable(command string) bool {
+	if command == "/udt" {
+		return api.maintenance != nil
+	}
+	return api.subscriptions != nil && api.subscriptions.planner.search != nil && api.subscriptions.feeds != nil
+}
+
 func (api *siteSigninAPI) systemChatCommand(ctx context.Context, c sitesignin.Control, source siteSigninRemoteSource, id, user, username, command string) error {
 	if api.login == nil || !api.login.pureGo || api.system == nil || !validReplyRecipient(source.channel.Type, user) || !source.allowed(user, command) || api.remoteCurrent(ctx, c) != nil {
 		return sitesignin.ErrScope
 	}
-	if command == "/udt" && api.maintenance == nil {
-		return errChatMaintenanceUnavailable
+	spec, queued := chatJobs[command]
+	if queued && !api.chatJobAvailable(command) {
+		return errChatJobUnavailable
 	}
 	// A provider can redeliver an update after a restart or a credential
 	// rotation. A duplicate must not clear newly populated cache rows.
@@ -96,10 +104,11 @@ func (api *siteSigninAPI) systemChatCommand(ctx context.Context, c sitesignin.Co
 		if err := bus.PublishSignal(ctx, tx, "message.incoming", key, source.digest, remoteMessageData(source.channel.Type, user, username, command)); err != nil {
 			return err
 		}
+		if queued {
+			return spec.queue(ctx, tx, key, source.digest, user, source.channel.ID)
+		}
 		var reply string
 		switch command {
-		case "/udt":
-			return queueChatUpdate(ctx, tx, key, source.digest, user, source.channel.ID)
 		case "/tbl":
 			reply = "transfer_cache_ack"
 			err = transfercache.ClearTx(ctx, tx)

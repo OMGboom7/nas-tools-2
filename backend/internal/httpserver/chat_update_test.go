@@ -62,7 +62,7 @@ func TestChatSystemUpdateWechatMenuAndTelegramAdmin(t *testing.T) {
 		if w.Code != want {
 			t.Fatal(path, w.Code, w.Body.String())
 		}
-		if err := runner.siteSignin.chatUpdateTick(t.Context(), time.Now()); err != nil {
+		if err := chatJobs["/udt"].tick(t.Context(), runner.siteSignin); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -123,7 +123,7 @@ func TestChatSystemUpdateAcrossRestart(t *testing.T) {
 	}
 	tick := func() {
 		t.Helper()
-		if err := runner.siteSignin.chatUpdateTick(ctx, time.Now()); err != nil {
+		if err := chatJobs["/udt"].tick(ctx, runner.siteSignin); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -156,7 +156,7 @@ func TestChatSystemUpdateAcrossRestart(t *testing.T) {
 		return maintenance.ErrManualUpdate
 	})
 	done := make(chan error, 1)
-	go func() { done <- runner.siteSignin.chatUpdateTick(ctx, time.Now()) }()
+	go func() { done <- chatJobs["/udt"].tick(ctx, runner.siteSignin) }()
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):

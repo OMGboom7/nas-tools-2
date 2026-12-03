@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -301,19 +302,20 @@ func (api *subscriptionSearchRunner) searchBatchGroups(ctx context.Context, stat
 
 // A manual request selects R jobs independently of the timer configuration.
 // Both paths recheck each selected subscription before submitting anything.
-func (api *subscriptionSearchRunner) runSearchGroups(ctx context.Context, groups [][]scheduledSubscription, interval *time.Duration) {
+func (api *subscriptionSearchRunner) runSearchGroups(ctx context.Context, groups [][]scheduledSubscription, interval *time.Duration) int {
 	var executions sync.WaitGroup
-	defer executions.Wait()
+	var failed atomic.Int64
 	capacity := make(chan struct{}, 4)
+dispatch:
 	for _, group := range groups {
 		select {
 		case <-ctx.Done():
-			return
+			break dispatch
 		case capacity <- struct{}{}:
 		}
 		if ctx.Err() != nil {
 			<-capacity
-			return
+			break dispatch
 		}
 		executions.Add(1)
 		go func(group []scheduledSubscription) {
@@ -325,10 +327,14 @@ func (api *subscriptionSearchRunner) runSearchGroups(ctx context.Context, groups
 					continue
 				}
 				var result subscriptionSearchRunResult
+				var failure *recognitionFailure
 				if interval != nil {
-					result = api.executeScheduledSearch(ctx, job, *interval)
+					result, failure = api.executeScheduledSearch(ctx, job, *interval)
 				} else {
-					result = api.executeBatchMember(ctx, job)
+					result, failure = api.executeBatchMember(ctx, job)
+				}
+				if failure != nil {
+					failed.Add(1)
 				}
 				for _, member := range result.Seasons {
 					completed[member.SubscriptionID] = member.Completed
@@ -336,30 +342,32 @@ func (api *subscriptionSearchRunner) runSearchGroups(ctx context.Context, groups
 			}
 		}(group)
 	}
+	executions.Wait()
+	return int(failed.Load())
 }
 
-func (api *subscriptionSearchRunner) executeScheduledSearch(ctx context.Context, job scheduledSubscription, interval time.Duration) subscriptionSearchRunResult {
+func (api *subscriptionSearchRunner) executeScheduledSearch(ctx context.Context, job scheduledSubscription, interval time.Duration) (subscriptionSearchRunResult, *recognitionFailure) {
 	if ctx.Err() != nil {
-		return subscriptionSearchRunResult{}
+		return subscriptionSearchRunResult{}, nil
 	}
 	if job.state == "R" {
 		current, _, err := api.recurringInterval()
 		if err != nil || current == 0 || current != interval {
-			return subscriptionSearchRunResult{}
+			return subscriptionSearchRunResult{}, nil
 		}
 	}
 	return api.executeBatchMember(ctx, job)
 }
 
-func (api *subscriptionSearchRunner) executeBatchMember(ctx context.Context, job scheduledSubscription) subscriptionSearchRunResult {
+func (api *subscriptionSearchRunner) executeBatchMember(ctx context.Context, job scheduledSubscription) (subscriptionSearchRunResult, *recognitionFailure) {
 	result, failure := api.executeForState(ctx, job.kind, job.id, job.state)
 	if failure != nil {
 		if ctx.Err() == nil {
 			slog.Warn("native subscription scheduled search failed or requires verification", "type", job.kind, "subscription_id", job.id, "status", failure.status)
 		}
-		return result
+		return result, failure
 	}
 	// No title, torrent URL, path, token or upstream error text in worker logs.
 	slog.Info("native subscription scheduled search finished", "type", job.kind, "subscription_id", job.id, "submitted", result.Submitted, "remaining", len(result.Remaining), "completed", result.Completed)
-	return result
+	return result, nil
 }

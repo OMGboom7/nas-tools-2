@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/bus"
@@ -11,24 +12,39 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/organization"
 )
 
-type chatUpdate struct {
+// Table and event names are fixed by the server. Keep the original update
+// ledger and lock so pending updates survive upgrades.
+type chatJobSpec struct {
+	table, guard, event, title, interrupted string
+	run                                     func(*siteSigninAPI, context.Context) (string, string)
+}
+
+var chatJobs = map[string]chatJobSpec{
+	"/udt": {"GO_CHAT_UPDATES", "chat-system-update", "system_update", "系统更新", "上次更新结果未确认，请查看套件版本和日志。", runChatUpdate},
+	"/rss": {"GO_CHAT_RSS_SCANS", "chat-subscription-rss", "subscription_rss", "RSS 订阅下载", "上次 RSS 下载结果未确认，请核对订阅与下载记录。", runChatRSS},
+	"/ssa": {"GO_CHAT_SUBSCRIPTION_SEARCHES", "chat-subscription-search", "subscription_search", "订阅搜索", "上次搜索结果未确认，请核对订阅与下载记录。", runChatSubscriptionSearch},
+}
+
+type chatJob struct {
 	id, source, user, state string
 	channel                 int64
 }
 
-func queueChatUpdate(ctx context.Context, tx *sql.Tx, id, source, user string, channel int64) error {
+func (spec chatJobSpec) queue(ctx context.Context, tx *sql.Tx, id, source, user string, channel int64) error {
 	if !organization.CopySupported {
-		// Package updates only run on Linux. Hosts without process file locks
-		// can return the release instructions in the original transaction.
-		return bus.EmitUpdateResult(ctx, tx, id, source, user, channel, maintenance.ErrManualUpdate.Error())
+		message := "当前平台不支持运行此聊天任务。"
+		if spec.event == "system_update" {
+			message = maintenance.ErrManualUpdate.Error()
+		}
+		return bus.EmitChatJobResult(ctx, tx, spec.event+"_result", id, source, user, channel, spec.title, message)
 	}
-	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS GO_CHAT_UPDATES(
-		ID TEXT PRIMARY KEY, SOURCE TEXT NOT NULL, USER_ID TEXT NOT NULL, CHANNEL_ID INTEGER NOT NULL, STATE TEXT NOT NULL);
-		CREATE INDEX IF NOT EXISTS GO_CHAT_UPDATES_STATE ON GO_CHAT_UPDATES(STATE)`); err != nil {
+	table := spec.table
+	if _, err := tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS "+table+`(
+		ID TEXT PRIMARY KEY, SOURCE TEXT NOT NULL, USER_ID TEXT NOT NULL, CHANNEL_ID INTEGER NOT NULL, STATE TEXT NOT NULL);`+
+		"CREATE INDEX IF NOT EXISTS "+table+"_STATE ON "+table+"(STATE)"); err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO GO_CHAT_UPDATES SELECT ?,?,?,?,'queued'
-		WHERE NOT EXISTS(SELECT 1 FROM GO_CHAT_UPDATES WHERE STATE IN ('queued','running'))`, id, source, user, channel)
+	result, err := tx.ExecContext(ctx, "INSERT INTO "+table+" SELECT ?,?,?,?,'queued' WHERE NOT EXISTS(SELECT 1 FROM "+table+" WHERE STATE IN ('queued','running'))", id, source, user, channel)
 	if err != nil {
 		return err
 	}
@@ -37,20 +53,19 @@ func queueChatUpdate(ctx context.Context, tx *sql.Tx, id, source, user string, c
 		return err
 	}
 	if n == 0 {
-		return bus.EmitUpdateResult(ctx, tx, id, source, user, channel, "已有系统更新请求正在处理。")
+		return bus.EmitChatJobResult(ctx, tx, spec.event+"_result", id, source, user, channel, spec.title, "已有"+spec.title+"请求正在处理。")
 	}
-	return bus.EmitInteractiveReply(ctx, tx, "system_update_ack", id, id, source, user, channel)
+	return bus.EmitInteractiveReply(ctx, tx, spec.event+"_ack", id, id, source, user, channel)
 }
 
-func (api *siteSigninAPI) chatUpdateTick(ctx context.Context, _ time.Time) error {
-	var job chatUpdate
+func (spec chatJobSpec) tick(ctx context.Context, api *siteSigninAPI) error {
+	var job chatJob
 	err := api.system.Transaction(ctx, func(tx *sql.Tx) error {
 		var exists bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='GO_CHAT_UPDATES')").Scan(&exists); err != nil || !exists {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)", spec.table).Scan(&exists); err != nil || !exists {
 			return err
 		}
-		return tx.QueryRowContext(ctx, `SELECT ID,SOURCE,USER_ID,CHANNEL_ID,STATE FROM GO_CHAT_UPDATES
-			WHERE STATE IN ('queued','running') LIMIT 1`).Scan(&job.id, &job.source, &job.user, &job.channel, &job.state)
+		return tx.QueryRowContext(ctx, "SELECT ID,SOURCE,USER_ID,CHANNEL_ID,STATE FROM "+spec.table+" WHERE STATE IN ('queued','running') LIMIT 1").Scan(&job.id, &job.source, &job.user, &job.channel, &job.state)
 	})
 	if errors.Is(err, sql.ErrNoRows) || err == nil && job.id == "" {
 		return nil
@@ -58,7 +73,7 @@ func (api *siteSigninAPI) chatUpdateTick(ctx context.Context, _ time.Time) error
 	if err != nil {
 		return err
 	}
-	guard, err := (*api.login.guards).AcquireJob(ctx, "chat-system-update")
+	guard, err := (*api.login.guards).AcquireJob(ctx, spec.guard)
 	if errors.Is(err, organization.ErrBusy) {
 		return nil
 	}
@@ -68,9 +83,9 @@ func (api *siteSigninAPI) chatUpdateTick(ctx context.Context, _ time.Time) error
 	defer guard.Close()
 
 	if job.state == "running" {
-		// The previous worker released its process lock without recording an
-		// outcome. The package manager might already have replaced the binary.
-		return api.finishChatUpdate(ctx, job, "interrupted", "上次更新结果未确认，请查看套件版本和日志。")
+		// A worker released its process lock without recording an outcome.
+		// The package manager or downloader might already have acted.
+		return spec.finish(ctx, api, job, "interrupted", spec.interrupted)
 	}
 	start := false
 	err = api.system.Transaction(ctx, func(tx *sql.Tx) error {
@@ -80,7 +95,7 @@ func (api *siteSigninAPI) chatUpdateTick(ctx context.Context, _ time.Time) error
 		} else if err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, "UPDATE GO_CHAT_UPDATES SET STATE=? WHERE ID=? AND STATE='queued'", state, job.id)
+		result, err := tx.ExecContext(ctx, "UPDATE "+spec.table+" SET STATE=? WHERE ID=? AND STATE='queued'", state, job.id)
 		if err != nil {
 			return err
 		}
@@ -91,23 +106,15 @@ func (api *siteSigninAPI) chatUpdateTick(ctx context.Context, _ time.Time) error
 	if err != nil || !start {
 		return err
 	}
-	// Use the same package detection, update lock and graceful restart as
-	// the system settings page. No application transaction spans the update.
-	state, message := "finished", ""
-	if err := api.maintenance(true); err != nil {
-		state, message = "failed", "系统更新未完成，请检查套件状态和服务日志。"
-		if errors.Is(err, maintenance.ErrManualUpdate) {
-			state, message = "manual", maintenance.ErrManualUpdate.Error()
-		}
-	}
+	state, message := spec.run(api, ctx)
 	book, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	return api.finishChatUpdate(book, job, state, message)
+	return spec.finish(book, api, job, state, message)
 }
 
-func (api *siteSigninAPI) finishChatUpdate(ctx context.Context, job chatUpdate, state, message string) error {
+func (spec chatJobSpec) finish(ctx context.Context, api *siteSigninAPI, job chatJob, state, message string) error {
 	return api.system.Transaction(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, "UPDATE GO_CHAT_UPDATES SET STATE=? WHERE ID=? AND STATE='running'", state, job.id)
+		result, err := tx.ExecContext(ctx, "UPDATE "+spec.table+" SET STATE=? WHERE ID=? AND STATE='running'", state, job.id)
 		if err != nil {
 			return err
 		}
@@ -115,11 +122,61 @@ func (api *siteSigninAPI) finishChatUpdate(ctx context.Context, job chatUpdate, 
 		if err != nil || n == 0 || message == "" {
 			return err
 		}
-		err = bus.EmitUpdateResult(ctx, tx, job.id, job.source, job.user, job.channel, message)
+		err = bus.EmitChatJobResult(ctx, tx, spec.event+"_result", job.id, job.source, job.user, job.channel, spec.title, message)
 		if errors.Is(err, bus.ErrState) {
-			// A changed or removed channel can no longer receive the result.
-			return nil
+			return nil // The original channel can no longer receive this result.
 		}
 		return err
 	})
+}
+
+func runChatUpdate(api *siteSigninAPI, _ context.Context) (string, string) {
+	err := api.maintenance(true)
+	if errors.Is(err, maintenance.ErrManualUpdate) {
+		return "manual", maintenance.ErrManualUpdate.Error()
+	}
+	if err != nil {
+		return "failed", "系统更新未完成，请检查套件状态和服务日志。"
+	}
+	return "finished", ""
+}
+
+func runChatRSS(api *siteSigninAPI, ctx context.Context) (string, string) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	result, failure := api.subscriptions.feeds.execute(ctx)
+	if failure != nil {
+		if failure.status == 409 {
+			return "busy", "RSS 订阅下载正在运行。"
+		}
+		return "failed", "RSS 订阅下载未完成，请核对订阅与下载记录。"
+	}
+	message := fmt.Sprintf("本次扫描 %d 项订阅，已提交 %d 项下载，失败 %d 项。", result.Subscriptions, result.Submitted, result.Failed)
+	if result.Failed > 0 {
+		return "failed", message
+	}
+	return "finished", message
+}
+
+func runChatSubscriptionSearch(api *siteSigninAPI, ctx context.Context) (string, string) {
+	search := api.subscriptions
+	if !search.batchMu.TryLock() {
+		return "busy", "订阅搜索正在运行。"
+	}
+	defer search.batchMu.Unlock()
+	groups, err := search.searchBatchGroups(ctx, []string{"R"})
+	if err != nil {
+		return "failed", "无法读取订阅搜索队列。"
+	}
+	failed := search.runSearchGroups(ctx, groups, nil)
+	if ctx.Err() != nil {
+		return "interrupted", "订阅搜索已中断，请核对订阅与下载记录。"
+	}
+	if failed > 0 {
+		return "failed", fmt.Sprintf("%d 项订阅搜索失败或需要核对，请查看订阅与下载记录。", failed)
+	}
+	if len(groups) == 0 {
+		return "finished", "当前没有待搜索的订阅。"
+	}
+	return "finished", "订阅搜索已结束，请查看订阅与下载记录。"
 }

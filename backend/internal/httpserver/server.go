@@ -116,9 +116,15 @@ func startRuntime(workerContext context.Context, cfg config.Config, transport ht
 		waitFuzzy := startFuzzySubscriptionWorker(workerContext, runner.search.fuzzy)
 		waitSiteLogin := startSiteLoginWorker(workerContext, runner.siteLogin)
 		waitSiteSignin := startSiteSigninWorker(workerContext, runner.siteSignin)
-		waitChatUpdate := func() {}
-		if runner.siteSignin.maintenance != nil && organization.CopySupported {
-			waitChatUpdate = startOneShotWorker(workerContext, "聊天系统更新", runner.siteSignin.chatUpdateTick)
+		var waitChatJobs []func()
+		if organization.CopySupported {
+			for command, spec := range chatJobs {
+				if runner.siteSignin.chatJobAvailable(command) {
+					waitChatJobs = append(waitChatJobs, startOneShotWorker(workerContext, spec.title, func(ctx context.Context, _ time.Time) error {
+						return spec.tick(ctx, runner.siteSignin)
+					}))
+				}
+			}
 		}
 		waitCloudflare := startCloudflareWorker(workerContext, runner.cloudflare)
 		waitStatistics := startSiteStatisticsWorker(workerContext, runner.siteStatistics)
@@ -155,7 +161,9 @@ func startRuntime(workerContext context.Context, cfg config.Config, transport ht
 			waitFuzzy()
 			waitSiteLogin()
 			waitSiteSignin()
-			waitChatUpdate()
+			for _, join := range waitChatJobs {
+				join()
+			}
 			waitCloudflare()
 			waitStatistics()
 			waitTorrentRemover()
@@ -776,7 +784,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 
 	nativeSiteLogin := &siteLoginAPI{store: nativeSiteLogins, sites: nativeSites, config: nativeConfig, auth: nativeAuth, browser: nativeBrowser, transport: transport, catalogPath: cfg.SiteCatalogPath, limits: siteLimits, guards: &organizationJobs, pureGo: cfg.DisableLegacy}
 	rssRunner.siteLogin = nativeSiteLogin
-	nativeSiteSignin := &siteSigninAPI{store: nativeSiteSignins, login: nativeSiteLogin, system: nativeSystemConfig, channels: nativeNotifications, cache: &sitesignin.FileCache{Directory: filepath.Dir(cfg.ApplicationConfigPath)}}
+	nativeSiteSignin := &siteSigninAPI{subscriptions: subscriptionRunner, store: nativeSiteSignins, login: nativeSiteLogin, system: nativeSystemConfig, channels: nativeNotifications, cache: &sitesignin.FileCache{Directory: filepath.Dir(cfg.ApplicationConfigPath)}}
 	if cfg.DisableLegacy && organizationJobs != nil {
 		nativeSiteSignin.maintenance = maintenance
 	}
