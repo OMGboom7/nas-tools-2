@@ -497,6 +497,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 3 && os.Args[1] == "send-slack" {
+		if err := httpserver.SendSlackCommand(context.Background(), os.Args[2], os.Stdin); err != nil {
+			slog.Error("Slack delivery failed")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "send-telegram" {
 		if err := httpserver.SendTelegramCommand(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin); err != nil {
 			slog.Error("Telegram notification failed")

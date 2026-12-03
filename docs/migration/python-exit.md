@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 Slack 的频道通知、指定用户回复、图文详情按钮、选片列表和提及后的确认消息已切换到 Go。频道查找沿用已保存的名称或默认「全体」，并支持翻页。选片按钮使用原结果序号；无海报的影片也可选择。较长列表按每条 24 项拆分，后续消息沿用原序号。任一页被拒绝即停止本批投递。配置测试即使使用开启交互的配置，也只测试发送。旧部署接收 Slack 消息、快捷方式和按钮事件时仍通过 Python Socket Mode 监听器转交聊天处理函数。[Slack 实现](../../backend/internal/httpserver/notification_slack.go) · [选片及回执回归](../../backend/internal/httpserver/notification_slack_test.go) · [Slack 消息块限制](https://docs.slack.dev/reference/block-kit/blocks/)
+
+混合部署 13/13 个通知渠道的消息发送现已接入 Go，旧 REST 清单为 165/165。仓库仍有 214 个 Python 源文件。两份发行入口均完成普通构建和 Linux amd64 构建，通知竞态回归和静态检查通过。在只为测试替换 TLS 信任及网络目的地址的程序中，通过原消息调用方与本机模拟 Slack 验证了跨页查频道、图文、跨页选片、线程回复、拒收和配置测试。真实 Slack 工作区、候选镜像和 NAS 存量升级回滚仍待验收。
+
 2026-12-03 企业微信的文字、图文、选片列表和配置测试均已切换到 Go。现有企业 ID、应用 ID、密钥和代理路径继续可用。默认发送给全员，交互回复沿用原用户。选片列表使用连续编号，第一项用消息封面，其余用海报，并保留各自的评分和详情链接。旧部署通过私有管道调用 Go，一个渠道复用同一发送进程和有效期内的令牌。失效回执使下一条消息重新取令牌，本次失败不重发。关闭渠道或完成配置测试后回收发送进程。[发送实现](../../backend/internal/httpserver/notification_wechat.go) · [令牌和列表回归](../../backend/internal/httpserver/notification_wechat_test.go)
 
 两份发行程序均经原消息入口与本机模拟服务验证，包括并发调用、进程意外终止后的下次发送、代理和配置测试。专项竞态回归、静态检查和 Linux amd64 构建通过。已删除原企业微信 Python 发送器，仓库保留 214 个 Python 文件。13 个通知渠道中，12 个在混合部署的发送路径已使用 Go，剩下 Slack。企业微信真实账号、旧部署的入站聊天分发、5 处插件 Flask 回退和最终容器、NAS 升级回滚仍需分别处理。
