@@ -55,7 +55,7 @@ func (api organizationAPI) planReviewedDownload(ctx context.Context, completion 
 		}
 		selected := map[string]bool{}
 		for _, item := range plan.Items {
-			if api.manualDownload && item.Status == "unrecognized" && missed == nil {
+			if (api.manualDownload || api.processUnknownDownloads) && item.Status == "unrecognized" && missed == nil {
 				copy := plan
 				missed = &copy
 			}

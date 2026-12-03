@@ -17,6 +17,7 @@ import (
 )
 
 type downloadMonitorInput struct {
+	ProcessUnrecognized        bool     `json:"processUnrecognized,omitempty"`
 	ConfirmRemoteExclusive     bool     `json:"confirmRemoteExclusive,omitempty"`
 	ConfirmRemoteRecoveryCopy  bool     `json:"confirmRemoteRecoveryCopy,omitempty"`
 	IDs                        []string `json:"ids"`
@@ -69,6 +70,14 @@ func (api organizationAPI) downloadMonitorScope(ctx context.Context, ids []strin
 		return fail(503, "configuration unavailable")
 	}
 	review.Lease.ConfigDigest = organization.Digest(cfg)
+	var unknownPaths []string
+	if api.processUnknownDownloads {
+		unknownPaths, err = mediaLibraryPaths(objectValue(cfg["media"]), "unknown_path")
+		if err != nil {
+			return fail(422, "invalid configured unrecognized media directories")
+		}
+		review.Lease.UnknownPaths = make(map[string][]string)
+	}
 	for _, id := range ids {
 		n, err := syncConfigID(id)
 		if err != nil || seen[id] {
@@ -113,11 +122,27 @@ func (api organizationAPI) downloadMonitorScope(ctx context.Context, ids []strin
 			source.Directories = append(source.Directories, location.Root)
 			review.Lease.Roots = append(review.Lease.Roots, "source:"+id+":"+root+":"+organization.Identity(info))
 		}
+		if api.processUnknownDownloads {
+			paths := []string{}
+			for _, path := range unknownPaths {
+				var dest string
+				if organization.RemoteMode(mode) {
+					dest, err = logicalRemoteRoot(path)
+				} else {
+					dest, err = configuredSyncPath(path)
+				}
+				if err != nil {
+					return fail(422, "unrecognized media destination unavailable")
+				}
+				paths = append(paths, dest)
+			}
+			review.Lease.UnknownPaths[id] = paths
+		}
 		review.Sources = append(review.Sources, source)
 		review.NeedsSourceRemoval = review.NeedsSourceRemoval || organization.MoveMode(mode)
 		review.NeedsPauseTasks = review.NeedsPauseTasks || organization.MoveMode(mode) && item.Type != "aria2"
 		review.NeedsTaskRemoval = review.NeedsTaskRemoval || organization.MoveMode(mode) || item.Type == "aria2"
-		review.NeedsExclusiveLabels = review.NeedsExclusiveLabels || item.Type == "transmission" && !organization.MoveMode(mode)
+		review.NeedsExclusiveLabels = review.NeedsExclusiveLabels || item.Type == "transmission" && (!organization.MoveMode(mode) || api.processUnknownDownloads)
 		if enumerate {
 			c, err := api.clientFromDownloader(item)
 			if err != nil {
@@ -197,11 +222,12 @@ func (api organizationAPI) downloadMonitorAuthorized(ctx context.Context) error 
 	if api.auth == nil || !api.auth.service.IsAdministrator(c.Lease.Actor) {
 		return organization.ErrState
 	}
+	api.processUnknownDownloads = c.Lease.UnknownPaths != nil
 	current, failure := api.downloadMonitorScope(ctx, c.Lease.IDs, false, c.Lease.Remote)
 	if failure != nil {
 		return organization.ErrState
 	}
-	if current.Lease.ConfigDigest != c.Lease.ConfigDigest || organization.Digest(current.Lease.Roots) != organization.Digest(c.Lease.Roots) {
+	if current.Lease.ConfigDigest != c.Lease.ConfigDigest || organization.Digest(current.Lease.UnknownPaths) != organization.Digest(c.Lease.UnknownPaths) || organization.Digest(current.Lease.Roots) != organization.Digest(c.Lease.Roots) {
 		return organization.ErrState
 	}
 	if current.Lease.Remote != nil && !c.Lease.Remote.Valid() {
@@ -230,6 +256,7 @@ func (api organizationAPI) serveDownloadMonitorEnable(w http.ResponseWriter, r *
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
+	api.processUnknownDownloads = input.ProcessUnrecognized
 	review, failure := api.downloadMonitorScope(ctx, input.IDs, true)
 	if failure != nil {
 		writeAPIError(w, failure.status, failure.status, failure.message)
@@ -383,6 +410,7 @@ func (api organizationAPI) downloadMonitorTick(ctx context.Context, now time.Tim
 	ctx = organization.AutomaticRemoteContext(ctx, "download-monitor", lease.Generation)
 	worker := api
 	worker.downloadGeneration = lease.Generation
+	worker.processUnknownDownloads = lease.UnknownPaths != nil
 	if lease.Remote != nil {
 		worker.remoteApproval = lease.Remote.Approval(lease.Actor, "download-monitor", lease.Generation)
 	}

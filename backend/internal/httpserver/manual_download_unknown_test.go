@@ -14,7 +14,10 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/testutil/s3test"
 )
 
-func TestManualDownloadUnknown(t *testing.T) {
+func TestManualDownloadUnknown(t *testing.T)  { testDownloadUnknown(t, false) }
+func TestDownloadMonitorUnknown(t *testing.T) { testDownloadUnknown(t, true) }
+
+func testDownloadUnknown(t *testing.T, automatic bool) {
 	for _, tc := range []struct {
 		name, client, mode                       string
 		destination, disc, occupied, mixed, lost bool
@@ -99,11 +102,39 @@ func TestManualDownloadUnknown(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			wire.manualPause = true
+			wire.manualPause = !automatic
 			wire.batch.lostAck = tc.lost
 			move := organization.MoveMode(tc.mode)
 			flags := map[string]bool{"confirmOldExecutorsStopped": true, "confirmSourceRemoval": move, "confirmTaskRemoval": true, "confirmPauseTasks": move, "confirmExclusiveLabels": true, "confirmRemoteExclusive": true, "confirmRemoteRecoveryCopy": true}
-			manualTransferRequest(t, f, false, flags, 200)
+			now := time.Now()
+			var generation string
+			if automatic {
+				control := enableDownloadMonitorScope(t, f, downloadMonitorInput{IDs: []string{"1"}, IncludeExisting: true, ProcessUnrecognized: true})
+				generation = control.Lease.Generation
+				wantDest := dest
+				if dest != "" && !organization.RemoteMode(tc.mode) {
+					var err error
+					wantDest, err = configuredSyncPath(dest)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				paths, reviewed := control.Lease.UnknownPaths["1"]
+				if !reviewed || (dest == "" && len(paths) != 0) || (dest != "" && (len(paths) != 1 || paths[0] != wantDest)) {
+					t.Fatal("wrong reviewed directory", paths)
+				}
+				downloadMonitorTick(t, f, now)
+				if _, err := f.runner.organizer.jobs.FindDownloadBatch(t.Context(), "1", downloadTaskID(tc.client)); !errors.Is(err, organization.ErrNotFound) {
+					t.Fatal("first observation created a batch", err)
+				}
+				restart()
+				err := f.runner.organizer.downloadMonitorTick(t.Context(), now.Add(31*time.Second))
+				if (err != nil) != tc.lost {
+					t.Fatal(err, downloadMonitorEvents(t, f))
+				}
+			} else {
+				manualTransferRequest(t, f, false, flags, 200)
+			}
 			batch := func() organization.DownloadBatch {
 				t.Helper()
 				b, err := f.runner.organizer.jobs.FindDownloadBatch(t.Context(), "1", downloadTaskID(tc.client))
@@ -113,6 +144,9 @@ func TestManualDownloadUnknown(t *testing.T) {
 				return b
 			}
 			b := batch()
+			if automatic && (b.Origin.Manual || b.Origin.MonitorGeneration != generation || b.Origin.MonitorEvent != organization.DownloadMonitorEventKey(generation, "1", downloadTaskID(tc.client))) {
+				t.Fatal("missing automatic origin", b.Origin)
+			}
 			if tc.lost {
 				if b.State != "result_pending" {
 					t.Fatal(b.State, b.Reason)
@@ -124,7 +158,11 @@ func TestManualDownloadUnknown(t *testing.T) {
 				}
 			}
 			restart()
-			manualTransferRequest(t, f, true, flags, 200)
+			if automatic {
+				downloadMonitorTick(t, f, now.Add(70*time.Second))
+			} else {
+				manualTransferRequest(t, f, true, flags, 200)
+			}
 			b = batch()
 			if b.State != "completed" || b.UnknownMedia != 1 || wire.batch.markCalls+wire.batch.removeCalls != 1 || (wire.batch.removeCalls == 1) != (tc.client == "aria2") {
 				t.Fatal(b, wire)
@@ -271,5 +309,84 @@ func TestManualDownloadUnknownRecoveryAfterReservation(t *testing.T) {
 	assertOrganizationMoveBytes(t, filepath.Join(source, wire.batch.files[0]), "original-media")
 	if wire.batch.removeCalls+wire.batch.markCalls != 0 {
 		t.Fatal(wire)
+	}
+}
+
+func TestDownloadMonitorUnknownDestinationRelinkPauses(t *testing.T) {
+	f, source, _, wire := downloadMonitorFixture(t, "qbittorrent", "copy", false)
+	dest := filepath.Join(t.TempDir(), "inbox")
+	first, replacement := t.TempDir(), t.TempDir()
+	if err := os.Symlink(first, dest); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.NewStore(f.path).Update(map[string]any{"media.unknown_path": dest}); err != nil {
+		t.Fatal(err)
+	}
+	monitorRebuild(t, f)
+	enableDownloadMonitorScope(t, f, downloadMonitorInput{IDs: []string{"1"}, IncludeExisting: true, ProcessUnrecognized: true})
+	now := time.Now()
+	downloadMonitorTick(t, f, now)
+	if err := os.Remove(dest); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(replacement, dest); err != nil {
+		t.Fatal(err)
+	}
+	downloadMonitorTick(t, f, now.Add(31*time.Second))
+	control, err := f.runner.organizer.jobs.DownloadMonitorControl(t.Context())
+	if err != nil || control.State != "paused" {
+		t.Fatal(control, err)
+	}
+	for _, dir := range []string{first, replacement} {
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 0 {
+			t.Fatal(entries, err)
+		}
+	}
+	assertOrganizationMoveBytes(t, filepath.Join(source, wire.batch.files[0]), "original-media")
+	if wire.batch.markCalls+wire.batch.removeCalls != 0 {
+		t.Fatal("changed destination received downloader result")
+	}
+}
+
+func TestDownloadMonitorUnknownRequiresReviewedScopeAndCompletedLookup(t *testing.T) {
+	for _, outage := range []bool{false, true} {
+		name := "previous-lease"
+		if outage {
+			name = "metadata-outage"
+		}
+		t.Run(name, func(t *testing.T) {
+			f, _, _, wire := downloadMonitorFixture(t, "qbittorrent", "copy", false)
+			base := f.transport
+			f.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Hostname() == "tmdb.test" {
+					if outage {
+						return nil, errors.New("fixture service outage")
+					}
+					return jsonResponse(r, `{"results":[]}`), nil
+				}
+				return base.RoundTrip(r)
+			})
+			monitorRebuild(t, f)
+			control := enableDownloadMonitorScope(t, f, downloadMonitorInput{IDs: []string{"1"}, IncludeExisting: true, ProcessUnrecognized: outage})
+			if !outage && control.Lease.UnknownPaths != nil {
+				t.Fatal(control.Lease)
+			}
+			now := time.Now()
+			downloadMonitorTick(t, f, now)
+			if err := f.runner.organizer.downloadMonitorTick(t.Context(), now.Add(31*time.Second)); err == nil {
+				t.Fatal("unreviewed or unavailable lookup accepted")
+			}
+			if _, err := f.runner.organizer.jobs.FindDownloadBatch(t.Context(), "1", completionHash); !errors.Is(err, organization.ErrNotFound) {
+				t.Fatal(err)
+			}
+			var tables int
+			if err := f.db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name='TRANSFER_UNKNOWN'").Scan(&tables); err != nil || tables != 0 {
+				t.Fatal(tables, err)
+			}
+			if wire.batch.markCalls+wire.batch.removeCalls != 0 {
+				t.Fatal("unexpected downloader change")
+			}
+		})
 	}
 }

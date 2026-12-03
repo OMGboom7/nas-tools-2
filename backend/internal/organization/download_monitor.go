@@ -14,20 +14,21 @@ import (
 )
 
 type DownloadMonitorLease struct {
-	Remote          *RemoteAutomation `json:"remote,omitempty"`
-	Generation      string            `json:"generation"`
-	Actor           string            `json:"actor"`
-	IDs             []string          `json:"ids"`
-	Downloaders     map[string]string `json:"downloaders"`
-	ConfigDigest    string            `json:"configDigest"`
-	Roots           []string          `json:"roots"`
-	IncludeExisting bool              `json:"includeExisting"`
-	SourceRemoval   bool              `json:"sourceRemoval"`
-	PauseTasks      bool              `json:"pauseTasks"`
-	ResultWrites    bool              `json:"resultWrites"`
-	TaskRemoval     bool              `json:"taskRemoval"`
-	ExclusiveLabels bool              `json:"exclusiveLabels"`
-	AllowOmitted    bool              `json:"allowOmitted"`
+	UnknownPaths    map[string][]string `json:"unknownPaths,omitempty"`
+	Remote          *RemoteAutomation   `json:"remote,omitempty"`
+	Generation      string              `json:"generation"`
+	Actor           string              `json:"actor"`
+	IDs             []string            `json:"ids"`
+	Downloaders     map[string]string   `json:"downloaders"`
+	ConfigDigest    string              `json:"configDigest"`
+	Roots           []string            `json:"roots"`
+	IncludeExisting bool                `json:"includeExisting"`
+	SourceRemoval   bool                `json:"sourceRemoval"`
+	PauseTasks      bool                `json:"pauseTasks"`
+	ResultWrites    bool                `json:"resultWrites"`
+	TaskRemoval     bool                `json:"taskRemoval"`
+	ExclusiveLabels bool                `json:"exclusiveLabels"`
+	AllowOmitted    bool                `json:"allowOmitted"`
 }
 type DownloadMonitorControl struct {
 	State  string               `json:"state"`

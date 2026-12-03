@@ -31,6 +31,12 @@ func (api organizationAPI) reviewDownloadReservation(ctx context.Context, b orga
 		return r, err
 	}
 	api.manualDownload = b.Origin.Manual
+	for _, d := range saved.Definitions {
+		if d.DownloadMiss != nil && b.Origin.MonitorGeneration != "" {
+			api.processUnknownDownloads = true
+			break
+		}
+	}
 	fresh, failure := api.planDownload(ctx, downloadCompletionInput{DownloaderID: b.Origin.DownloaderID, TaskID: b.Origin.Task.ID}, b.Origin.Actor)
 	if failure != nil {
 		return r, organization.ErrState

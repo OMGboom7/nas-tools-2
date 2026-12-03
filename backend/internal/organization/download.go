@@ -200,6 +200,15 @@ func (s *Store) BeginDownloadBatch(ctx context.Context, fp string, origin Downlo
 		if m == nil {
 			continue
 		}
+		if origin.MonitorGeneration != "" {
+			control, err := readDownloadMonitor(ctx, tx)
+			if err != nil {
+				return DownloadBatch{}, nil, err
+			}
+			if !control.Lease.allowsMiss(d) {
+				return DownloadBatch{}, nil, ErrState
+			}
+		}
 		if err := retainedRoot(d.SourceRoot, d.SourceIdentity); err != nil {
 			return DownloadBatch{}, nil, err
 		}

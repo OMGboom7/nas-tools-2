@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/0xforee/nas-tools/backend/internal/bus"
@@ -53,7 +55,8 @@ func validateDownloadMiss(d Definition) error {
 	if !filepath.IsAbs(m.MappedRoot) || filepath.Clean(m.MappedRoot) != m.MappedRoot {
 		return ErrPath
 	}
-	if ManualEditionOrigin(d) != "download-batch" || len(m.Media) == 0 || m.LibraryID == "" || d.ScraperEnabled || len(d.Retained) != 0 || d.SourceRoot != d.Download.SourceRoot || d.SourceIdentity != d.Download.SourceIdentity || d.SourceID != d.Download.SourceID {
+	monitored := d.Download != nil && !d.Download.Manual && d.Sync == nil && recoveryHex(d.Download.MonitorGeneration, 32) && d.Download.MonitorEvent == DownloadMonitorEventKey(d.Download.MonitorGeneration, d.Download.DownloaderID, d.Download.Task.ID)
+	if (!monitored && ManualEditionOrigin(d) != "download-batch") || len(m.Media) == 0 || m.LibraryID == "" || d.ScraperEnabled || len(d.Retained) != 0 || d.SourceRoot != d.Download.SourceRoot || d.SourceIdentity != d.Download.SourceIdentity || d.SourceID != d.Download.SourceID {
 		return ErrState
 	}
 	selected := map[string]File{}
@@ -90,7 +93,7 @@ func validateDownloadMiss(d Definition) error {
 	for _, entry := range d.Entries {
 		name := names[entry.Source]
 		file := selected[entry.Source]
-		if m.Destination == "" || name == "" || entry.Kind != "file" || entry.TMDBID != "" || entry.Disc != nil || entry.Previous != nil || entry.Size != file.Size || entry.Identity != file.Identity || !validRelative(entry.Target) || filepath.Join(d.TargetRoot, entry.Target) != filepath.Join(m.Destination, name) {
+		if m.Destination == "" || name == "" || entry.Kind != "file" || entry.TMDBID != "" || entry.Disc != nil || entry.Previous != nil || entry.Size != file.Size || entry.Modified != strconv.FormatInt(file.Modified, 10) || entry.Identity != file.Identity || !validRelative(entry.Target) || filepath.Join(d.TargetRoot, entry.Target) != filepath.Join(m.Destination, name) {
 			return ErrState
 		}
 		delete(names, entry.Source)
@@ -105,6 +108,22 @@ func validateDownloadMiss(d Definition) error {
 		return ErrState
 	}
 	return nil
+}
+
+// A lease created before unknown-file handling has no reviewed destinations.
+func (l DownloadMonitorLease) allowsMiss(d Definition) bool {
+	m, origin := d.DownloadMiss, d.Download
+	if origin == nil || m == nil || origin.MonitorGeneration != l.Generation || origin.Actor != "monitor:"+l.Actor || d.ConfigDigest != l.ConfigDigest || origin.ConfigDigest != l.Downloaders[origin.DownloaderID] {
+		return false
+	}
+	paths, ok := l.UnknownPaths[origin.DownloaderID]
+	if !ok || origin.DownloaderType == "transmission" && !l.ExclusiveLabels {
+		return false
+	}
+	if m.Destination == "" {
+		return len(paths) == 0 && len(d.Entries) == 0
+	}
+	return slices.Contains(paths, m.Destination) && (d.Remote == nil || m.Destination == d.TargetRoot)
 }
 
 func VerifyDownloadMiss(ctx context.Context, d Definition) error {

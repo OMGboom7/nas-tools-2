@@ -22,9 +22,10 @@ import (
 
 type organizationAPI struct {
 	// Only an internally selected classic sync record may expose its disabled roots.
-	manualRecord   int64
-	manualDownload bool
-	manualRemote   *manualRemoteRun
+	manualRecord            int64
+	manualDownload          bool
+	processUnknownDownloads bool
+	manualRemote            *manualRemoteRun
 
 	downloadGeneration string
 	monitorGeneration  string
@@ -721,7 +722,7 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 				matches = append(matches, video)
 			}
 		}
-		if len(matches) == 1 && input.Download != nil && input.Download.Manual && matches[0].Status == "unrecognized" {
+		if len(matches) == 1 && input.Download != nil && (input.Download.Manual || api.processUnknownDownloads) && matches[0].Status == "unrecognized" {
 			item.retainedWith = matches[0].Source
 			continue
 		}

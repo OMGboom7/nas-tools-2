@@ -118,6 +118,13 @@ func verifyRemoteExecution(ctx context.Context, r unknownReader, d Definition, p
 		if !selected || d.Download.Actor != "monitor:"+c.Lease.Actor || c.Lease.Downloaders[d.Download.DownloaderID] != d.Download.ConfigDigest || MoveMode(d.Mode) && !c.Lease.SourceRemoval {
 			return ErrState
 		}
+		if d.DownloadMiss != nil {
+			if !c.Lease.allowsMiss(d) {
+				return ErrState
+			}
+			// Unknown-path routing uses the remote account of its reviewed media library.
+			d.TargetID = d.DownloadMiss.LibraryID
+		}
 		grant, actor = c.Lease.Remote, c.Lease.Actor
 	default:
 		return ErrState

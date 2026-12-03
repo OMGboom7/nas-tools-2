@@ -180,7 +180,11 @@ func downloadMonitorFixture(t *testing.T, kind, mode string, modern bool) (*subs
 }
 func downloadMonitorEnable(t *testing.T, f *subscriptionRunFixture, existing, omitted bool) organization.DownloadMonitorControl {
 	t.Helper()
-	input := downloadMonitorInput{IDs: []string{"1"}, IncludeExisting: existing, AllowOmitted: omitted}
+	return enableDownloadMonitorScope(t, f, downloadMonitorInput{IDs: []string{"1"}, IncludeExisting: existing, AllowOmitted: omitted})
+}
+
+func enableDownloadMonitorScope(t *testing.T, f *subscriptionRunFixture, input downloadMonitorInput) organization.DownloadMonitorControl {
+	t.Helper()
 	raw, _ := json.Marshal(input)
 	w := nativeJSONRequest(f.handler, "POST", "/api/v1/organization/downloads/monitor/review", f.token, string(raw))
 	var review struct{ Data downloadMonitorReview }
@@ -195,6 +199,8 @@ func downloadMonitorEnable(t *testing.T, f *subscriptionRunFixture, existing, om
 	input.ConfirmPauseTasks = review.Data.NeedsPauseTasks
 	input.ConfirmTaskRemoval = review.Data.NeedsTaskRemoval
 	input.ConfirmExclusiveLabels = review.Data.NeedsExclusiveLabels
+	input.ConfirmRemoteExclusive = len(review.Data.RemoteTargets) != 0
+	input.ConfirmRemoteRecoveryCopy = input.ConfirmRemoteExclusive
 	raw, _ = json.Marshal(input)
 	w = nativeJSONRequest(f.handler, "POST", "/api/v1/organization/downloads/monitor/activate", f.token, string(raw))
 	var result struct {
