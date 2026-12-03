@@ -92,7 +92,8 @@ func (api *siteSigninAPI) slackSocket(parent context.Context, c sitesignin.Contr
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if api.remoteCurrent(ctx, c) != nil {
+				current, _, err := api.remoteControl(ctx)
+				if err != nil || current.Scope.ID != c.Scope.ID {
 					cancel()
 					return
 				}

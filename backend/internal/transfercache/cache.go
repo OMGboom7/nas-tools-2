@@ -175,7 +175,7 @@ func apply(ctx context.Context, tx *sql.Tx, op string, q query) (any, error) {
 		}
 		return true, removeRows(ctx, tx, []string{"TRANSFER_HISTORY", "TRANSFER_BLACKLIST"}, "")
 	case "clear":
-		return true, removeRows(ctx, tx, []string{"TRANSFER_BLACKLIST", "SYNC_HISTORY", "GO_DIRECT_SYNC_RECEIPTS", "GO_CLASSIC_TREE_PENDING"}, "")
+		return true, ClearTx(ctx, tx)
 	default:
 		return nil, errInput
 	}
@@ -235,6 +235,10 @@ func Unprocessed(ctx context.Context, configPath string, paths []string) ([]stri
 		}
 	}
 	return out, nil
+}
+
+func ClearTx(ctx context.Context, tx *sql.Tx) error {
+	return removeRows(ctx, tx, []string{"TRANSFER_BLACKLIST", "SYNC_HISTORY", "GO_DIRECT_SYNC_RECEIPTS", "GO_CLASSIC_TREE_PENDING"}, "")
 }
 
 func Clear(ctx context.Context, path string) error {

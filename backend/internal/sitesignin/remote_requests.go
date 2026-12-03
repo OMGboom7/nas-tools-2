@@ -8,9 +8,10 @@ import (
 )
 
 const DoubanReceiver = "native-douban-sync"
+const ChatReceiver = "native-chat"
 
 func (scope Scope) ExternalReceiver() bool {
-	return scope.PluginDigest == "native-site-statistics" || scope.PluginDigest == DoubanReceiver
+	return scope.PluginDigest == "native-site-statistics" || scope.PluginDigest == DoubanReceiver || scope.PluginDigest == ChatReceiver
 }
 
 func (s *Store) RemoteIntent(ctx context.Context, scope Scope, source, kind string, guard func(context.Context) error) (string, error) {

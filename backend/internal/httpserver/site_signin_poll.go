@@ -19,6 +19,13 @@ import (
 )
 
 func (api *siteSigninAPI) remoteCurrent(ctx context.Context, c sitesignin.Control) error {
+	if c.Scope.PluginDigest == sitesignin.ChatReceiver {
+		current, _, err := api.chatReceiver(ctx, false)
+		if err != nil || current.Scope.ID != c.Scope.ID {
+			return sitesignin.ErrScope
+		}
+		return nil
+	}
 	if c.Scope.PluginDigest == sitesignin.DoubanReceiver {
 		// The transport journal holds the sign-in store transaction here.
 		// Check the owning plugin through its independent settings store.
@@ -109,8 +116,13 @@ func (api *siteSigninAPI) pollTelegram(ctx context.Context, c sitesignin.Control
 	if e != nil {
 		return e
 	}
+	return api.pollSources(ctx, c, sources, now)
+}
+
+func (api *siteSigninAPI) pollSources(ctx context.Context, c sitesignin.Control, sources []siteSigninRemoteSource, now time.Time) error {
 	api.ensureSlack(ctx, c, sources, now)
 	var release func()
+	var e error
 	for _, source := range sources {
 		if source.channel.Type != "telegram" {
 			continue
@@ -218,7 +230,7 @@ func (api *siteSigninAPI) pollTelegram(ctx context.Context, c sitesignin.Control
 
 // Keep an independently enabled plugin connected when sign-in is inactive.
 func (api *siteSigninAPI) pollPluginReceiver(ctx context.Context, now time.Time) {
-	control, _, err := api.remoteControl(ctx)
+	control, sources, err := api.remoteControl(ctx)
 	if err != nil || !control.Scope.ExternalReceiver() {
 		return
 	}
@@ -227,5 +239,5 @@ func (api *siteSigninAPI) pollPluginReceiver(ctx context.Context, now time.Time)
 		return
 	}
 	defer guard.Close()
-	_ = api.pollTelegram(ctx, control, now)
+	_ = api.pollSources(ctx, control, sources, now)
 }

@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -56,55 +57,70 @@ func (api *siteSigninAPI) remoteSources(ctx context.Context) ([]siteSigninRemote
 	if api.channels == nil {
 		return out, sitelogin.Hash(out), nil
 	}
-	all, e := api.channels.List(ctx)
-	if e != nil {
-		return nil, "", e
-	}
 	cfg, e := api.login.config.Snapshot()
 	if e != nil {
 		return nil, "", e
 	}
+	return api.configuredRemoteSources(ctx, cfg, true)
+}
+
+func (api *siteSigninAPI) configuredRemoteSources(ctx context.Context, cfg map[string]any, requireAll bool) ([]siteSigninRemoteSource, string, error) {
+	all, err := api.channels.List(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	out := []siteSigninRemoteSource{}
+	snapshots := []notificationconfig.Channel{}
 	for _, c := range all {
 		if c.Enabled == 0 || c.Interactive == 0 || !interactiveNotificationTypes[c.Type] {
 			continue
 		}
-		var conf map[string]any
-		d := json.NewDecoder(strings.NewReader(c.Config))
-		d.UseNumber()
-		if d.Decode(&conf) != nil || conf == nil {
-			return nil, "", sitesignin.ErrScope
+		source, err := configuredRemoteSource(c, cfg)
+		if err != nil {
+			if requireAll {
+				return nil, "", err
+			}
+			continue
 		}
-		s := siteSigninRemoteSource{channel: c, config: conf, digest: sitelogin.Hash(c), mode: "webhook", receiver: "本机已配置回调"}
-		switch c.Type {
-		case "telegram":
-			if e := s.configureTelegram(cfg); e != nil {
-				return nil, "", e
-			}
-		case "slack":
-			s.mode = "socket"
-			s.receiver = "https://slack.com/api/apps.connections.open 及返回的 *.slack.com 实时连接"
-			if text(conf["app_token"]) == "" || text(conf["bot_token"]) == "" {
-				return nil, "", sitesignin.ErrScope
-			}
-		case "synologychat":
-			if text(conf["token"]) == "" {
-				return nil, "", sitesignin.ErrScope
-			}
-			s.receiver = "原 /synology 回调、API key、机器人 token 与 IP 范围"
-		case "wechat":
-			if text(conf["token"]) == "" || text(conf["encodingAESKey"]) == "" || text(conf["corpid"]) == "" {
-				return nil, "", sitesignin.ErrScope
-			}
-			s.receiver = "原 /wechat 加密回调、签名及企业身份"
-		}
-		out = append(out, s)
-	}
-	snapshots := []notificationconfig.Channel{}
-	for _, s := range out {
-		snapshots = append(snapshots, s.channel)
+		out = append(out, source)
+		snapshots = append(snapshots, c)
 	}
 	return out, sitelogin.Hash(snapshots), nil
 }
+
+func configuredRemoteSource(c notificationconfig.Channel, cfg map[string]any) (siteSigninRemoteSource, error) {
+	var conf map[string]any
+	d := json.NewDecoder(strings.NewReader(c.Config))
+	d.UseNumber()
+	if d.Decode(&conf) != nil || conf == nil {
+		return siteSigninRemoteSource{}, sitesignin.ErrScope
+	}
+	s := siteSigninRemoteSource{channel: c, config: conf, digest: sitelogin.Hash(c), mode: "webhook", receiver: "本机已配置回调"}
+	switch c.Type {
+	case "telegram":
+		if e := s.configureTelegram(cfg); e != nil {
+			return siteSigninRemoteSource{}, e
+		}
+	case "slack":
+		s.mode = "socket"
+		s.receiver = "https://slack.com/api/apps.connections.open 及返回的 *.slack.com 实时连接"
+		if text(conf["app_token"]) == "" || text(conf["bot_token"]) == "" {
+			return siteSigninRemoteSource{}, sitesignin.ErrScope
+		}
+	case "synologychat":
+		if text(conf["token"]) == "" {
+			return siteSigninRemoteSource{}, sitesignin.ErrScope
+		}
+		s.receiver = "原 /synology 回调、API key、机器人 token 与 IP 范围"
+	case "wechat":
+		if text(conf["token"]) == "" || text(conf["encodingAESKey"]) == "" || text(conf["corpid"]) == "" {
+			return siteSigninRemoteSource{}, sitesignin.ErrScope
+		}
+		s.receiver = "原 /wechat 加密回调、签名及企业身份"
+	}
+	return s, nil
+}
+
 func (s *siteSigninRemoteSource) configureTelegram(cfg map[string]any) error {
 	if !validTelegramToken(text(s.config["token"])) {
 		return sitesignin.ErrScope
@@ -144,14 +160,19 @@ func (api *siteSigninAPI) remoteControl(ctx context.Context) (sitesignin.Control
 		}
 	}
 	if api.douban.available() {
-		return api.douban.remoteScope(ctx)
+		if control, sources, err := api.douban.remoteScope(ctx); err == nil {
+			return control, sources, nil
+		}
 	}
-	return c, nil, sitesignin.ErrScope
+	return api.chatReceiver(ctx, true)
 }
 func (api *siteSigninAPI) publishCommand(ctx context.Context, key, origin, source string) error {
 	c, sources, e := api.remoteControl(ctx)
 	if e != nil {
 		return e
+	}
+	if c.Scope.ExternalReceiver() {
+		return sitesignin.ErrScope
 	}
 	if source != "" {
 		found := false
@@ -190,6 +211,22 @@ func (s siteSigninRemoteSource) allowed(user, body string) bool {
 	}
 	return true
 }
+
+var errChatPluginDisabled = fmt.Errorf("chat command plugin is inactive: %w", sitesignin.ErrScope)
+var errChatCacheCommit = errors.New("chat cache command could not commit")
+
+func writeRemoteCommandError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errChatPluginDisabled) {
+		writeAPIError(w, 409, 409, "此插件的远程命令尚未启用或配置已变更")
+		return
+	}
+	if errors.Is(err, errChatCacheCommit) {
+		writeAPIError(w, 503, 503, "缓存清理未确认，请重试原消息")
+		return
+	}
+	writeAPIError(w, 403, 403, "消息权限、时间或原执行范围无效")
+}
+
 func (api *siteSigninAPI) incoming(ctx context.Context, c sitesignin.Control, s siteSigninRemoteSource, id, user, username, body string, at time.Time, raw []byte) error {
 	created, e := time.Parse(time.RFC3339Nano, c.Scope.Created)
 	if e != nil {
@@ -198,7 +235,11 @@ func (api *siteSigninAPI) incoming(ctx context.Context, c sitesignin.Control, s 
 	if id == "" || len(id) > 1000 || !sitelogin.Text(user, 512) || len(username) > 1000 || len(body) > 32000 || at.IsZero() || at.Before(created.Truncate(time.Second)) || at.After(time.Now().Add(2*time.Minute)) || !s.allowed(user, body) {
 		return sitesignin.ErrScope
 	}
-	if s.channel.Type == "telegram" && (!c.Scope.ExternalReceiver() || body == "/sta" || body == "/db") {
+	cacheCommand := body == "/tbl" || body == "/trh"
+	if c.Scope.PluginDigest == sitesignin.ChatReceiver && (body == "/pts" || body == "/sta" || body == "/db") {
+		return errChatPluginDisabled
+	}
+	if s.channel.Type == "telegram" && (!c.Scope.ExternalReceiver() || c.Scope.PluginDigest == sitesignin.ChatReceiver || body == "/sta" || body == "/db" || cacheCommand) {
 		update, err := strconv.ParseInt(id, 10, 64)
 		if err != nil {
 			return sitesignin.ErrScope
@@ -211,6 +252,9 @@ func (api *siteSigninAPI) incoming(ctx context.Context, c sitesignin.Control, s 
 			return nil
 		}
 	}
+	if cacheCommand {
+		return api.clearChatCache(ctx, c, s, id, user, username, body)
+	}
 	if body == "/db" && api.douban.available() {
 		return api.douban.queueCommand(ctx, s, id, user, username, at)
 	}
@@ -220,6 +264,9 @@ func (api *siteSigninAPI) incoming(ctx context.Context, c sitesignin.Control, s 
 			return sitesignin.ErrScope
 		}
 		return err
+	}
+	if c.Scope.PluginDigest == sitesignin.ChatReceiver {
+		return api.store.Incoming(ctx, c.Scope, s.digest, id, user, s.channel.ID, json.RawMessage(raw), remoteMessageData(s.channel.Type, user, username, body), false, func(ctx context.Context) error { return api.remoteCurrent(ctx, c) })
 	}
 	if c.Scope.ExternalReceiver() {
 		return sitesignin.ErrScope
@@ -314,6 +361,10 @@ func (api *siteSigninAPI) remoteHTTP(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, 409, 409, "原交互渠道未启用")
 		return
 	}
+	if typeName == "telegram" && source.mode != "webhook" {
+		writeAPIError(w, 409, 409, "当前 Telegram 渠道使用轮询接收")
+		return
+	}
 	if typeName == "wechat" {
 		api.wechatHTTP(w, r, c, *source)
 		return
@@ -372,7 +423,7 @@ func (api *siteSigninAPI) remoteHTTP(w http.ResponseWriter, r *http.Request) {
 		e = api.incoming(r.Context(), c, *source, values.Get("post_id"), values.Get("user_id"), values.Get("username"), values.Get("text"), time.Unix(at, 0), payload)
 	}
 	if e != nil {
-		writeAPIError(w, 403, 403, "消息权限、时间或原执行范围无效")
+		writeRemoteCommandError(w, e)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")

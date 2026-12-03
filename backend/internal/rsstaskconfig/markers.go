@@ -2,6 +2,7 @@ package rsstaskconfig
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 )
 
@@ -45,11 +46,16 @@ func (store *Store) ClearSubscriptionCache(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "DELETE FROM RSS_TORRENTS"); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM RSS_TV_EPISODES"); err != nil {
+	if err := ClearSubscriptionCacheTx(ctx, tx); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func ClearSubscriptionCacheTx(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM RSS_TORRENTS"); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM RSS_TV_EPISODES")
+	return err
 }

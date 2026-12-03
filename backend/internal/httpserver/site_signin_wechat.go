@@ -132,6 +132,12 @@ func (api *siteSigninAPI) wechatHTTP(w http.ResponseWriter, r *http.Request, c s
 				content = "/pts"
 			case "_1_1":
 				content = "/db"
+			case "_2_2":
+				content = "/tbl"
+			case "_2_3":
+				content = "/trh"
+			case "_2_4":
+				content = "/sta"
 			}
 		}
 		id = sitelogin.Hash([]any{m.From, m.Created, m.Agent, m.Event, m.Key})
@@ -147,7 +153,7 @@ func (api *siteSigninAPI) wechatHTTP(w http.ResponseWriter, r *http.Request, c s
 	// encrypted envelope, callback credentials or unknown XML fields.
 	private, _ := json.Marshal(map[string]any{"message_id": id, "user": m.From, "created": m.Created, "content": content, "agent": m.Agent})
 	if e = api.incoming(r.Context(), c, s, id, m.From, m.From, content, time.Unix(m.Created, 0), private); e != nil {
-		writeAPIError(w, 403, 403, "消息权限或原执行范围无效")
+		writeRemoteCommandError(w, e)
 		return
 	}
 	_, _ = w.Write([]byte("ok"))

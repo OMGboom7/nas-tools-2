@@ -29,9 +29,17 @@ func (s *Store) Incoming(ctx context.Context, scope Scope, source, key, user str
 		return e
 	}
 	defer tx.Rollback()
-	current, e := readControl(ctx, tx)
-	if e != nil || !current.Enabled || sitelogin.Hash(current.Scope) != sitelogin.Hash(scope) {
-		return ErrScope
+	if scope.PluginDigest == ChatReceiver {
+		// An enabled messaging channel may retain ordinary input, but only
+		// the sign-in plugin's own control may enqueue a /pts job.
+		if command {
+			return ErrScope
+		}
+	} else {
+		current, e := readControl(ctx, tx)
+		if e != nil || !current.Enabled || sitelogin.Hash(current.Scope) != sitelogin.Hash(scope) {
+			return ErrScope
+		}
 	}
 	if _, e = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS GO_SITE_SIGNIN_INBOX(ID TEXT PRIMARY KEY,SOURCE TEXT NOT NULL,SCOPE_ID TEXT NOT NULL,STATE TEXT NOT NULL,DOCUMENT TEXT NOT NULL,CREATED TEXT NOT NULL)`); e != nil {
 		return e

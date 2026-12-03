@@ -249,23 +249,8 @@ func TestDoubanSyncWechatMenuAndSlackMentionPublishOriginalEvents(t *testing.T) 
 	}
 	wechat := func(user string, want int) {
 		t.Helper()
-		doc := "<xml><ToUserName>fixture-corp</ToUserName><FromUserName>" + user + "</FromUserName><CreateTime>" + stamp + "</CreateTime><MsgType>event</MsgType><AgentID>5</AgentID><Event>click</Event><EventKey>fixture#menu#_1_1</EventKey></xml>"
-		raw := make([]byte, 20)
-		binary.BigEndian.PutUint32(raw[16:], uint32(len(doc)))
-		raw = append(raw, doc...)
-		raw = append(raw, "fixture-corp"...)
-		padding := 32 - len(raw)%32
-		raw = append(raw, bytes.Repeat([]byte{byte(padding)}, padding)...)
-		block, err := aes.NewCipher(key)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cipher.NewCBCEncrypter(block, key[:16]).CryptBlocks(raw, raw)
-		encoded := base64.StdEncoding.EncodeToString(raw)
-		parts := []string{"fixture-wechat", stamp, "nonce", encoded}
-		sort.Strings(parts)
-		query := url.Values{"timestamp": {stamp}, "nonce": {"nonce"}, "msg_signature": {fmt.Sprintf("%x", sha1.Sum([]byte(strings.Join(parts, ""))))}}
-		check("/wechat?"+query.Encode(), "<xml><Encrypt>"+encoded+"</Encrypt></xml>", want)
+		path, body := encryptedWechatMenu(t, key, stamp, user, "_1_1")
+		check(path, body, want)
 	}
 	wechat("guest", 403)
 	wechat("owner", 200)
@@ -289,4 +274,25 @@ func TestDoubanSyncWechatMenuAndSlackMentionPublishOriginalEvents(t *testing.T) 
 			t.Fatal(query, n, err)
 		}
 	}
+}
+
+func encryptedWechatMenu(t *testing.T, key []byte, stamp, user, menu string) (string, string) {
+	t.Helper()
+	doc := "<xml><ToUserName>fixture-corp</ToUserName><FromUserName>" + user + "</FromUserName><CreateTime>" + stamp + "</CreateTime><MsgType>event</MsgType><AgentID>5</AgentID><Event>click</Event><EventKey>fixture#menu#" + menu + "</EventKey></xml>"
+	raw := make([]byte, 20)
+	binary.BigEndian.PutUint32(raw[16:], uint32(len(doc)))
+	raw = append(raw, doc...)
+	raw = append(raw, "fixture-corp"...)
+	padding := 32 - len(raw)%32
+	raw = append(raw, bytes.Repeat([]byte{byte(padding)}, padding)...)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cipher.NewCBCEncrypter(block, key[:16]).CryptBlocks(raw, raw)
+	encoded := base64.StdEncoding.EncodeToString(raw)
+	parts := []string{"fixture-wechat", stamp, "nonce", encoded}
+	sort.Strings(parts)
+	query := url.Values{"timestamp": {stamp}, "nonce": {"nonce"}, "msg_signature": {fmt.Sprintf("%x", sha1.Sum([]byte(strings.Join(parts, ""))))}}
+	return "/wechat?" + query.Encode(), "<xml><Encrypt>" + encoded + "</Encrypt></xml>"
 }
