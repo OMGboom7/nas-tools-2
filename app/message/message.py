@@ -4,6 +4,7 @@ import json
 import subprocess
 import time
 from enum import Enum
+from threading import Lock
 
 import log
 from app.conf import ModuleConf
@@ -12,7 +13,7 @@ from app.message.message_center import MessageCenter
 from app.utils import StringUtils, ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import SearchType, MediaType
-from config import Config, run_go_helper
+from config import Config, go_helper_path, run_go_helper
 from web.backend.web_utils import WebUtils
 
 
@@ -71,6 +72,62 @@ class _GoMediaClient:
         except Exception:
             return False, "媒体列表读取失败"
         return self._send("list", {"title": title, "user_id": user_id, "medias": items})
+
+
+class _WeChatClient(_GoMediaClient):
+    def __init__(self, config):
+        super().__init__("wechat", config)
+        self._lock = Lock()
+        self._process = None
+
+    def _close(self):
+        process, self._process = self._process, None
+        if process is not None:
+            try:
+                process.stdin.close()
+            except OSError:
+                pass
+            process.stdout.close()
+            process.wait()
+
+    def stop_service(self):
+        with self._lock:
+            self._close()
+
+    def _send(self, kind, variables):
+        with self._lock:
+            try:
+                user = variables["user_id"]
+                message = dict(variables, kind=kind, user_id="" if user is None else str(user))
+                line = json.dumps(message, ensure_ascii=False).encode() + b"\n"
+                if self._process is None or self._process.poll() is not None:
+                    self._close()
+                    config = json.dumps(self.config, ensure_ascii=False).encode() + b"\n"
+                    self._process = subprocess.Popen([go_helper_path(), "send-wechat"], stdin=subprocess.PIPE,
+                                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                    self._process.stdin.write(config)
+                self._process.stdin.write(line)
+                self._process.stdin.flush()
+                receipt = self._process.stdout.readline()
+                if receipt == b"true\n":
+                    return True, ""
+                if receipt != b"false\n":
+                    self._close()
+            except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+                self._close()
+            return False, "企业微信发送失败或未收到确认"
+
+    def send_list_msg(self, medias, user_id="", title="", **kwargs):
+        if not isinstance(medias, list) or not medias:
+            return False, "媒体列表为空"
+        try:
+            items = [{"title": media.get_title_string(), "url": media.get_detail_url(),
+                      "type": media.get_type_string(), "vote": media.get_vote_string(),
+                      "image": media.get_message_image() if i == 0 else media.get_poster_image()}
+                     for i, media in enumerate(medias)]
+        except Exception:
+            return False, "媒体列表读取失败"
+        return self._send("list", {"medias": items, "user_id": user_id})
 
 
 @singleton
@@ -141,6 +198,8 @@ class Message(object):
                     client=self.__build_class(ctype=ctype, conf=record["config"]))
 
     def __build_class(self, ctype, conf):
+        if ctype == "wechat":
+            return _WeChatClient(conf)
         if ctype in ("webhook", "synologychat"):
             return _GoMediaClient(ctype, conf)
         if ctype in _GoPushClient.channels:
@@ -160,10 +219,13 @@ class Message(object):
         if not config or not ctype:
             return False
         # 测试状态不启动监听服务
-        state, ret_msg = self.__build_class(ctype=ctype,
-                                            conf=config).send_msg(title="测试",
-                                                                  text="这是一条测试消息",
-                                                                  url="https://github.com/0xforee/nas-tools")
+        client = self.__build_class(ctype=ctype, conf=config)
+        try:
+            state, ret_msg = client.send_msg(title="测试", text="这是一条测试消息",
+                                             url="https://github.com/0xforee/nas-tools")
+        finally:
+            if isinstance(client, _WeChatClient):
+                client.stop_service()
         if not state:
             log.error(f"【Message】{ctype} 发送测试消息失败：%s" % ret_msg)
         return state

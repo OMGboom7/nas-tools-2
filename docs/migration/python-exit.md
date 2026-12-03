@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 企业微信的文字、图文、选片列表和配置测试均已切换到 Go。现有企业 ID、应用 ID、密钥和代理路径继续可用。默认发送给全员，交互回复沿用原用户。选片列表使用连续编号，第一项用消息封面，其余用海报，并保留各自的评分和详情链接。旧部署通过私有管道调用 Go，一个渠道复用同一发送进程和有效期内的令牌。失效回执使下一条消息重新取令牌，本次失败不重发。关闭渠道或完成配置测试后回收发送进程。[发送实现](../../backend/internal/httpserver/notification_wechat.go) · [令牌和列表回归](../../backend/internal/httpserver/notification_wechat_test.go)
+
+两份发行程序均经原消息入口与本机模拟服务验证，包括并发调用、进程意外终止后的下次发送、代理和配置测试。专项竞态回归、静态检查和 Linux amd64 构建通过。已删除原企业微信 Python 发送器，仓库保留 214 个 Python 文件。13 个通知渠道中，12 个在混合部署的发送路径已使用 Go，剩下 Slack。企业微信真实账号、旧部署的入站聊天分发、5 处插件 Flask 回退和最终容器、NAS 升级回滚仍需分别处理。
+
 2026-12-03 群晖 Chat 的普通消息、指定用户、机器人可见用户广播、选片列表和原用户回复已统一使用 Go 投递。广播先核对完整的用户编号清单，同一编号只发送一次，任一投递失败即停止。修正原 Go 发送器重复转义正文的问题，中文、换行和链接按 JSON 写入表单。旧部署的群晖入站回调继续核对 IP、令牌并分发聊天命令。Webhook 和群晖复用过渡消息入口，移除了 2 个旧 Python 渠道文件。[群晖投递](../../backend/internal/httpserver/notification_synology.go) · [群晖官方消息格式](https://kb.synology.com/en-au/DSM/help/Chat/chat_integration?version=6)
 
 两个发行程序均通过旧消息入口、本机模拟群晖与 Webhook 的定向消息、列表广播和拒收中断验证。专项竞态回归、静态检查和 Linux amd64 构建通过。真实群晖设备及容器仍待验收。旧 REST 清单维持 165/165，仓库保留 215 个 Python 文件；混合部署中仍直接通过 Python 发送通知的渠道为企业微信和 Slack。[群晖回归](../../backend/internal/httpserver/notification_synology_test.go)
