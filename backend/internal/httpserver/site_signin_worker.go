@@ -35,23 +35,24 @@ type siteSigninPrompt struct {
 	consumed  bool
 }
 type siteSigninAPI struct {
-	store      *sitesignin.Store
-	login      *siteLoginAPI
-	system     *systemconfig.Store
-	channels   *notificationconfig.Store
-	cache      *sitesignin.FileCache
-	mu         sync.Mutex
-	running    map[string]context.CancelFunc
-	cancels    map[string]context.CancelFunc
-	prompts    map[string]*siteSigninPrompt
-	sockets    map[string]context.CancelFunc
-	socketDial func(context.Context, string) (net.Conn, *bufio.Reader, error)
-	lifecycle  context.Context
-	closed     bool
-	cloudflare *cloudflareAPI
-	statistics *siteStatisticsAPI
-	douban     *doubanSyncAPI
-	wait       sync.WaitGroup
+	maintenance func(bool) error
+	store       *sitesignin.Store
+	login       *siteLoginAPI
+	system      *systemconfig.Store
+	channels    *notificationconfig.Store
+	cache       *sitesignin.FileCache
+	mu          sync.Mutex
+	running     map[string]context.CancelFunc
+	cancels     map[string]context.CancelFunc
+	prompts     map[string]*siteSigninPrompt
+	sockets     map[string]context.CancelFunc
+	socketDial  func(context.Context, string) (net.Conn, *bufio.Reader, error)
+	lifecycle   context.Context
+	closed      bool
+	cloudflare  *cloudflareAPI
+	statistics  *siteStatisticsAPI
+	douban      *doubanSyncAPI
+	wait        sync.WaitGroup
 }
 
 func (api *siteSigninAPI) acquire(ctx context.Context) (*organization.JobGuard, error) {

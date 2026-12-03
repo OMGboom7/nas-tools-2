@@ -69,14 +69,19 @@ func (api *siteSigninAPI) chatReceiver(ctx context.Context, establish bool) (sit
 	return sitesignin.Control{Enabled: true, Scope: scope}, sources, nil
 }
 
-func (api *siteSigninAPI) clearChatCache(ctx context.Context, c sitesignin.Control, source siteSigninRemoteSource, id, user, username, command string) error {
+func (api *siteSigninAPI) systemChatCommand(ctx context.Context, c sitesignin.Control, source siteSigninRemoteSource, id, user, username, command string) error {
 	if api.login == nil || !api.login.pureGo || api.system == nil || !validReplyRecipient(source.channel.Type, user) || !source.allowed(user, command) || api.remoteCurrent(ctx, c) != nil {
 		return sitesignin.ErrScope
+	}
+	if command == "/udt" && api.maintenance == nil {
+		return errChatMaintenanceUnavailable
 	}
 	// A provider can redeliver an update after a restart or a credential
 	// rotation. A duplicate must not clear newly populated cache rows.
 	key := sitelogin.Hash([]any{source.channel.Type, source.channel.ID, id})
 	err := api.system.Transaction(ctx, func(tx *sql.Tx) error {
+		// Reuse the first built-in commands' ledger across upgrades. A provider
+		// update ID identifies the message, even if a replay changes its text.
 		if _, err := tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS GO_CHAT_CACHE_COMMANDS(ID TEXT PRIMARY KEY, COMMAND TEXT NOT NULL)"); err != nil {
 			return err
 		}
@@ -88,8 +93,13 @@ func (api *siteSigninAPI) clearChatCache(ctx context.Context, c sitesignin.Contr
 		if err != nil || n == 0 {
 			return err
 		}
+		if err := bus.PublishSignal(ctx, tx, "message.incoming", key, source.digest, remoteMessageData(source.channel.Type, user, username, command)); err != nil {
+			return err
+		}
 		var reply string
 		switch command {
+		case "/udt":
+			return queueChatUpdate(ctx, tx, key, source.digest, user, source.channel.ID)
 		case "/tbl":
 			reply = "transfer_cache_ack"
 			err = transfercache.ClearTx(ctx, tx)
@@ -102,9 +112,6 @@ func (api *siteSigninAPI) clearChatCache(ctx context.Context, c sitesignin.Contr
 		if err != nil {
 			return err
 		}
-		if err := bus.PublishSignal(ctx, tx, "message.incoming", key, source.digest, remoteMessageData(source.channel.Type, user, username, command)); err != nil {
-			return err
-		}
 		// This also checks the exact active channel in the write transaction.
 		return bus.EmitInteractiveReply(ctx, tx, reply, key, key, source.digest, user, source.channel.ID)
 	})
@@ -112,7 +119,7 @@ func (api *siteSigninAPI) clearChatCache(ctx context.Context, c sitesignin.Contr
 		return sitesignin.ErrScope
 	}
 	if err != nil {
-		return errors.Join(errChatCacheCommit, err)
+		return errors.Join(errChatCommandCommit, err)
 	}
 	return nil
 }

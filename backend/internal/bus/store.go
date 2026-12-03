@@ -82,9 +82,13 @@ func scanChannel(row interface{ Scan(...any) error }) (notificationconfig.Channe
 	err := row.Scan(&c.ID, &c.Name, &c.Type, &c.Config, &c.Switches, &c.Interactive, &c.Enabled, &c.Note)
 	return c, err
 }
+func interactiveDeliveryEnabled(c notificationconfig.Channel) bool {
+	return c.Enabled != 0 && c.Interactive != 0 && (c.Type == "telegram" || c.Type == "wechat" || c.Type == "slack" || c.Type == "synologychat")
+}
+
 func selected(c notificationconfig.Channel, kind string) bool {
 	if InteractiveReplyKind(kind) {
-		return c.Enabled != 0 && c.Interactive != 0 && (c.Type == "telegram" || c.Type == "wechat" || c.Type == "slack" || c.Type == "synologychat")
+		return interactiveDeliveryEnabled(c)
 	}
 	if kind == "plugin_message" {
 		kind = "custom_message"

@@ -4,13 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
+
+	"github.com/0xforee/nas-tools/backend/internal/notificationconfig"
 )
 
 func InteractiveReplyKind(kind string) bool {
 	switch kind {
-	case "site_signin_ack", "douban_sync_ack", "transfer_cache_ack", "rss_cache_ack":
+	case "site_signin_ack", "douban_sync_ack", "transfer_cache_ack", "rss_cache_ack", "system_update_ack", "system_update_result":
 		return true
 	}
 	return false
@@ -19,24 +22,51 @@ func InteractiveReplyKind(kind string) bool {
 // EmitInteractiveReply freezes one authenticated incoming channel and sender.
 // Command acknowledgements do not broadcast to every notification recipient.
 func EmitInteractiveReply(ctx context.Context, tx *sql.Tx, kind, key, reference, source, user string, channelID int64) error {
-	if !InteractiveReplyKind(kind) || channelID <= 0 || len(user) == 0 || len(user) > 512 {
-		return ErrState
-	}
-	c, e := scanChannel(tx.QueryRowContext(ctx, channelsSQL+` WHERE ID=?`, channelID))
-	if e != nil || Hash(c) != source || !selected(c, kind) {
-		return ErrState
-	}
-	if e = schema(ctx, tx); e != nil {
-		return e
-	}
-	title, body := "已收到站点签到请求", "已保存本次 /pts；签到结果按原记录核对"
+	var title, body string
 	switch kind {
+	case "site_signin_ack":
+		title, body = "已收到站点签到请求", "已保存本次 /pts；签到结果按原记录核对"
 	case "douban_sync_ack":
 		title, body = "已收到豆瓣同步请求", "可在豆瓣同步插件中查看本次同步结果。"
 	case "transfer_cache_ack":
 		title, body = "已清理转移缓存", ""
 	case "rss_cache_ack":
 		title, body = "已清理RSS缓存", ""
+	case "system_update_ack":
+		title, body = "已收到系统更新请求", ""
+	default:
+		return ErrState
+	}
+	return emitReply(ctx, tx, kind, key, reference, source, user, channelID, title, body)
+}
+
+func EmitUpdateResult(ctx context.Context, tx *sql.Tx, key, source, user string, channelID int64, message string) error {
+	return emitReply(ctx, tx, "system_update_result", key, key, source, user, channelID, "系统更新", message)
+}
+
+func interactiveChannel(ctx context.Context, tx *sql.Tx, source string, channelID int64) (notificationconfig.Channel, error) {
+	c, err := scanChannel(tx.QueryRowContext(ctx, channelsSQL+` WHERE ID=?`, channelID))
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (Hash(c) != source || !interactiveDeliveryEnabled(c)) {
+		return c, ErrState
+	}
+	return c, err
+}
+
+func CheckInteractiveChannel(ctx context.Context, tx *sql.Tx, source string, channelID int64) error {
+	_, err := interactiveChannel(ctx, tx, source, channelID)
+	return err
+}
+
+func emitReply(ctx context.Context, tx *sql.Tx, kind, key, reference, source, user string, channelID int64, title, body string) error {
+	if channelID <= 0 || len(user) == 0 || len(user) > 512 {
+		return ErrState
+	}
+	c, e := interactiveChannel(ctx, tx, source, channelID)
+	if e != nil {
+		return e
+	}
+	if e = schema(ctx, tx); e != nil {
+		return e
 	}
 	id := Hash([]string{kind, key})
 	now := time.Now().UTC().Format(time.RFC3339Nano)

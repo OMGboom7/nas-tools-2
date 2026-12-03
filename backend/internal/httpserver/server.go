@@ -116,6 +116,10 @@ func startRuntime(workerContext context.Context, cfg config.Config, transport ht
 		waitFuzzy := startFuzzySubscriptionWorker(workerContext, runner.search.fuzzy)
 		waitSiteLogin := startSiteLoginWorker(workerContext, runner.siteLogin)
 		waitSiteSignin := startSiteSigninWorker(workerContext, runner.siteSignin)
+		waitChatUpdate := func() {}
+		if runner.siteSignin.maintenance != nil && organization.CopySupported {
+			waitChatUpdate = startOneShotWorker(workerContext, "聊天系统更新", runner.siteSignin.chatUpdateTick)
+		}
 		waitCloudflare := startCloudflareWorker(workerContext, runner.cloudflare)
 		waitStatistics := startSiteStatisticsWorker(workerContext, runner.siteStatistics)
 		waitClassicRemoval := startRemovalTimer(workerContext, cfg.ApplicationConfigPath, transport)
@@ -151,6 +155,7 @@ func startRuntime(workerContext context.Context, cfg config.Config, transport ht
 			waitFuzzy()
 			waitSiteLogin()
 			waitSiteSignin()
+			waitChatUpdate()
 			waitCloudflare()
 			waitStatistics()
 			waitTorrentRemover()
@@ -772,6 +777,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	nativeSiteLogin := &siteLoginAPI{store: nativeSiteLogins, sites: nativeSites, config: nativeConfig, auth: nativeAuth, browser: nativeBrowser, transport: transport, catalogPath: cfg.SiteCatalogPath, limits: siteLimits, guards: &organizationJobs, pureGo: cfg.DisableLegacy}
 	rssRunner.siteLogin = nativeSiteLogin
 	nativeSiteSignin := &siteSigninAPI{store: nativeSiteSignins, login: nativeSiteLogin, system: nativeSystemConfig, channels: nativeNotifications, cache: &sitesignin.FileCache{Directory: filepath.Dir(cfg.ApplicationConfigPath)}}
+	if cfg.DisableLegacy && organizationJobs != nil {
+		nativeSiteSignin.maintenance = maintenance
+	}
 	rssRunner.siteSignin = nativeSiteSignin
 	nativeStats := &siteStatisticsAPI{store: nativeStatistics, login: nativeSiteLogin, signin: nativeSiteSignin}
 	nativeSiteSignin.statistics = nativeStats

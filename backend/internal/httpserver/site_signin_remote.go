@@ -213,15 +213,20 @@ func (s siteSigninRemoteSource) allowed(user, body string) bool {
 }
 
 var errChatPluginDisabled = fmt.Errorf("chat command plugin is inactive: %w", sitesignin.ErrScope)
-var errChatCacheCommit = errors.New("chat cache command could not commit")
+var errChatCommandCommit = errors.New("chat command could not commit")
+var errChatMaintenanceUnavailable = errors.New("当前进程未接管系统维护")
 
 func writeRemoteCommandError(w http.ResponseWriter, err error) {
 	if errors.Is(err, errChatPluginDisabled) {
 		writeAPIError(w, 409, 409, "此插件的远程命令尚未启用或配置已变更")
 		return
 	}
-	if errors.Is(err, errChatCacheCommit) {
-		writeAPIError(w, 503, 503, "缓存清理未确认，请重试原消息")
+	if errors.Is(err, errChatMaintenanceUnavailable) {
+		writeAPIError(w, 503, 503, err.Error())
+		return
+	}
+	if errors.Is(err, errChatCommandCommit) {
+		writeAPIError(w, 503, 503, "命令未确认，请重试原消息")
 		return
 	}
 	writeAPIError(w, 403, 403, "消息权限、时间或原执行范围无效")
@@ -235,11 +240,11 @@ func (api *siteSigninAPI) incoming(ctx context.Context, c sitesignin.Control, s 
 	if id == "" || len(id) > 1000 || !sitelogin.Text(user, 512) || len(username) > 1000 || len(body) > 32000 || at.IsZero() || at.Before(created.Truncate(time.Second)) || at.After(time.Now().Add(2*time.Minute)) || !s.allowed(user, body) {
 		return sitesignin.ErrScope
 	}
-	cacheCommand := body == "/tbl" || body == "/trh"
+	systemCommand := body == "/tbl" || body == "/trh" || body == "/udt"
 	if c.Scope.PluginDigest == sitesignin.ChatReceiver && (body == "/pts" || body == "/sta" || body == "/db") {
 		return errChatPluginDisabled
 	}
-	if s.channel.Type == "telegram" && (!c.Scope.ExternalReceiver() || c.Scope.PluginDigest == sitesignin.ChatReceiver || body == "/sta" || body == "/db" || cacheCommand) {
+	if s.channel.Type == "telegram" && (!c.Scope.ExternalReceiver() || c.Scope.PluginDigest == sitesignin.ChatReceiver || body == "/sta" || body == "/db" || systemCommand) {
 		update, err := strconv.ParseInt(id, 10, 64)
 		if err != nil {
 			return sitesignin.ErrScope
@@ -252,8 +257,8 @@ func (api *siteSigninAPI) incoming(ctx context.Context, c sitesignin.Control, s 
 			return nil
 		}
 	}
-	if cacheCommand {
-		return api.clearChatCache(ctx, c, s, id, user, username, body)
+	if systemCommand {
+		return api.systemChatCommand(ctx, c, s, id, user, username, body)
 	}
 	if body == "/db" && api.douban.available() {
 		return api.douban.queueCommand(ctx, s, id, user, username, at)

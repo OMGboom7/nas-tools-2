@@ -17,21 +17,21 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/organization"
 )
 
-var manualUpdate = errors.New("请更新容器镜像或完整发行包。源码安装请同时更新代码并重新构建前端、Go 服务和数据库工具。")
+var ErrManualUpdate = errors.New("请更新容器镜像或完整发行包。源码安装请同时更新代码并重新构建前端、Go 服务和数据库工具。")
 
 // Containers on DSM use image updates just like containers on other hosts.
 func packageUpdater() (string, error) {
 	if runtime.GOOS != "linux" {
-		return "", manualUpdate
+		return "", ErrManualUpdate
 	}
 	for _, p := range []string{"/.dockerenv", "/run/.containerenv"} {
 		if _, err := os.Stat(p); err == nil {
-			return "", manualUpdate
+			return "", ErrManualUpdate
 		}
 	}
 	root, err := filepath.EvalSymlinks("/var/packages/NASTool/target")
 	if err != nil {
-		return "", manualUpdate
+		return "", ErrManualUpdate
 	}
 	// A source checkout on the same NAS must not update a separate package.
 	// Frozen classic packages unpack their helper beneath a temporary path,
@@ -42,7 +42,7 @@ func packageUpdater() (string, error) {
 	}
 	parent, _ := os.Readlink(filepath.Join("/proc", strconv.Itoa(os.Getppid()), "exe"))
 	if !packageOwnsExecutable(root, self) && !packageOwnsExecutable(root, parent) {
-		return "", manualUpdate
+		return "", ErrManualUpdate
 	}
 	for _, p := range []string{filepath.Join(root, "bin", "nastool"), "/usr/local/bin/nastool", "/usr/local/sbin/nastool"} {
 		if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
