@@ -40,6 +40,28 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "legacy-web-args" {
+		ipv4 := len(os.Args) == 3 && os.Args[2] == "ipv4"
+		if len(os.Args) != 2 && !ipv4 {
+			os.Exit(2)
+		}
+		if err := config.LegacyWebArgs(config.ApplicationPath(), ipv4, os.Stdout); err != nil {
+			slog.Error("web settings unavailable", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		cfg, err := config.FromEnv()
+		if err == nil {
+			err = healthcheck(context.Background(), cfg)
+		}
+		if err != nil {
+			slog.Error("health check failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "system-update" {
 		if err := maintenance.UpdateCommand(context.Background(), config.ApplicationPath(), os.Stdout); err != nil {
 			slog.Error("package update result unavailable", "error", err)

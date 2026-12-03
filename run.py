@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import signal
@@ -48,7 +49,7 @@ if is_windows_exe:
     import threading
     from package.trayicon import TrayIcon, NullWriter
 
-from config import Config
+from config import Config, run_go_helper
 import log
 from web.action import WebAction
 from web.main import App
@@ -75,40 +76,11 @@ def sigal_handler(num, stack):
 
 
 def get_run_config(forcev4=False):
-    """
-    获取运行配置
-    """
-    _web_host = "::"
-    _web_port = 3000
-    _ssl_cert = None
-    _ssl_key = None
-    _debug = False
-
-    app_conf = Config().get_config('app')
-    if app_conf:
-        if forcev4:
-            _web_host = "0.0.0.0"
-        elif app_conf.get("web_host"):
-            _web_host = app_conf.get("web_host").replace('[', '').replace(']', '')
-        _web_port = int(app_conf.get('web_port')) if str(app_conf.get('web_port', '')).isdigit() else 3000
-        _ssl_cert = app_conf.get('ssl_cert')
-        _ssl_key = app_conf.get('ssl_key')
-        _ssl_key = app_conf.get('ssl_key')
-        _debug = True if app_conf.get("debug") else False
-
-    # React + Go 生产模式下，Flask 仅作为内部兼容服务，不直接暴露配置中的 Web 端口或 TLS。
-    legacy_port = os.environ.get("NASTOOL_LEGACY_PORT") if os.environ.get("NASTOOL_UI_MODE") == "react" else None
-    if legacy_port and legacy_port.isdigit():
-        _web_host = "127.0.0.1"
-        _web_port = int(legacy_port)
-        _ssl_cert = None
-        _ssl_key = None
-        _debug = False
-
-    app_arg = dict(host=_web_host, port=_web_port, debug=_debug, threaded=True, use_reloader=False)
-    if _ssl_cert:
-        app_arg['ssl_context'] = (_ssl_cert, _ssl_key)
-    return app_arg
+    args = ["legacy-web-args", "ipv4"] if forcev4 else ["legacy-web-args"]
+    options = json.loads(run_go_helper(*args))
+    if "ssl_context" in options:
+        options["ssl_context"] = tuple(options["ssl_context"])
+    return options
 
 
 # 退出事件

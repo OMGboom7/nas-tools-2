@@ -37,7 +37,7 @@ Go 服务支持以下环境变量：
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `NASTOOL_GO_ADDRESS` | `:3001` | Go HTTP 监听地址 |
+| `NASTOOL_GO_ADDRESS` | 独立服务读取 `app.web_host`、`app.web_port`，开发命令和过渡服务默认 `:3001` | 覆盖 Go 监听地址。独立服务仍按 `app.ssl_cert`、`app.ssl_key` 启用 HTTPS |
 | `NASTOOL_LEGACY_URL` | 空 | 显式设置 Flask 地址启用过渡模式 |
 | `NASTOOL_DISABLE_LEGACY` | 由旧服务地址决定 | `true` 强制独立运行；`false` 启用兼容，未指定地址时使用 `http://127.0.0.1:3000` |
 | `NASTOOL_GO_ORIGIN` | `http://127.0.0.1:3001` | Vite 开发服务连接的 Go 源站 |

@@ -45,7 +45,7 @@ func FromEnv() (Config, error) {
 		legacyURL = "http://127.0.0.1:3000"
 	}
 	cfg := Config{
-		Address:               envOrDefault("NASTOOL_GO_ADDRESS", ":3001"),
+		Address:               os.Getenv("NASTOOL_GO_ADDRESS"),
 		LegacyBackendURL:      legacyURL,
 		FrontendDist:          os.Getenv("NASTOOL_FRONTEND_DIST"),
 		ApplicationConfigPath: ApplicationPath(),

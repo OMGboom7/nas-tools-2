@@ -5,7 +5,7 @@ services:
       dockerfile: docker/go-only.Dockerfile
     image: nas-tools:go-only-candidate
     ports:
-      - "3000:3000"
+      - "${NASTOOL_WEB_PORT:-3000}:${NASTOOL_WEB_PORT:-3000}"
     volumes:
       - ${NASTOOL_CONFIG_DIR:-../config}:/config
     restart: unless-stopped

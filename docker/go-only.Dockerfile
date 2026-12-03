@@ -66,7 +66,6 @@ COPY web/backend/user.sites.bin /app/user.sites.bin
 COPY config/default-category.yaml /app/default-category.yaml
 COPY scripts/sqls/ /app/scripts/sqls/
 ENV NASTOOL_INIT_SQL_DIR="/app/scripts/sqls" \
-    NASTOOL_GO_ADDRESS="0.0.0.0:3000" \
     NASTOOL_DISABLE_LEGACY="true" \
     NASTOOL_CONFIG="/config/config.yaml" \
     NASTOOL_FRONTEND_DIST="/app/frontend/dist" \
@@ -77,5 +76,5 @@ ENV NASTOOL_INIT_SQL_DIR="/app/scripts/sqls" \
 USER 911:911
 EXPOSE 3000
 VOLUME ["/config"]
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:3000/api/v1/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD ["/usr/local/bin/nas-tools-go", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/nas-tools-go"]

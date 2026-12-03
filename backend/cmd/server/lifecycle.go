@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -68,6 +70,23 @@ func serveApplication(ctx context.Context, cfg config.Config, control *lifecycle
 		return err
 	}
 	defer release()
+	web, err := cfg.Listener()
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Addr: web.Address, ReadHeaderTimeout: 5 * time.Second}
+	if web.CertFile != "" {
+		pair, err := tls.LoadX509KeyPair(web.CertFile, web.KeyFile)
+		if err != nil {
+			return err
+		}
+		server.TLSConfig = &tls.Config{Certificates: []tls.Certificate{pair}}
+	}
+	listener, err := net.Listen("tcp", web.Address)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
 	workers, cancel := context.WithCancel(ctx)
 	defer cancel()
 	handler, wait, err := httpserver.NewWithMaintenance(workers, cfg, func(update bool) error { return control.request(ctx, update) })
@@ -75,7 +94,7 @@ func serveApplication(ctx context.Context, cfg config.Config, control *lifecycle
 		return err
 	}
 	defer func() { cancel(); wait() }()
-	server := &http.Server{Addr: cfg.Address, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	server.Handler = handler
 	shutdown := make(chan error, 1)
 	go func() {
 		select {
@@ -87,8 +106,13 @@ func serveApplication(ctx context.Context, cfg config.Config, control *lifecycle
 		defer stop()
 		shutdown <- server.Shutdown(drain)
 	}()
-	slog.Info("Go server started", "address", cfg.Address, "native", cfg.DisableLegacy)
-	serveErr := server.ListenAndServe()
+	slog.Info("Go server started", "address", listener.Addr(), "https", web.CertFile != "", "native", cfg.DisableLegacy)
+	var serveErr error
+	if web.CertFile != "" {
+		serveErr = server.ServeTLS(listener, "", "")
+	} else {
+		serveErr = server.Serve(listener)
+	}
 	cancel()
 	if err := <-shutdown; err != nil {
 		_ = server.Close()

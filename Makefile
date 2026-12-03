@@ -2,6 +2,7 @@
 
 backend-dev:
 	@root="$$PWD"; cd backend && \
+		NASTOOL_GO_ADDRESS="$${NASTOOL_GO_ADDRESS:-:3001}" \
 		NASTOOL_CONFIG="$${NASTOOL_CONFIG:-$$root/.nastool-dev/config.yaml}" \
 		NASTOOL_SITE_CATALOG="$${NASTOOL_SITE_CATALOG:-$$root/web/backend/user.sites.bin}" \
 		NASTOOL_DEFAULT_CATEGORY="$${NASTOOL_DEFAULT_CATEGORY:-$$root/config/default-category.yaml}" \
