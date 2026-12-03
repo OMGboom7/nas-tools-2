@@ -32,18 +32,20 @@ type DownloadOrigin struct {
 	Files             []File                  `json:"files"`
 }
 type DownloadBatch struct {
-	Remote      *remotestore.Summary `json:"remote,omitempty"`
-	ID          string               `json:"id"`
-	Origin      DownloadOrigin       `json:"origin"`
-	Fingerprint string               `json:"fingerprint"`
-	State       string               `json:"state"`
-	Reason      string               `json:"reason,omitempty"`
-	Jobs        []string             `json:"jobs"`
-	Omitted     []File               `json:"omitted"`
-	Created     string               `json:"created"`
-	ResultProof string               `json:"resultProof,omitempty"`
-	Expected    int                  `json:"expected"`
-	Mode        string               `json:"mode"`
+	Retained      []Definition         `json:"-"`
+	RetainedFiles int                  `json:"retainedFiles,omitempty"`
+	Remote        *remotestore.Summary `json:"remote,omitempty"`
+	ID            string               `json:"id"`
+	Origin        DownloadOrigin       `json:"origin"`
+	Fingerprint   string               `json:"fingerprint"`
+	State         string               `json:"state"`
+	Reason        string               `json:"reason,omitempty"`
+	Jobs          []string             `json:"jobs"`
+	Omitted       []File               `json:"omitted"`
+	Created       string               `json:"created"`
+	ResultProof   string               `json:"resultProof,omitempty"`
+	Expected      int                  `json:"expected"`
+	Mode          string               `json:"mode"`
 }
 type downloadBatchDocument struct {
 	Origin      DownloadOrigin
@@ -172,14 +174,25 @@ func (s *Store) BeginDownloadBatch(ctx context.Context, fp string, origin Downlo
 	id := hex.EncodeToString(random[:])
 	origin.BatchID = id
 	defs := append([]Definition{}, definitions...)
+	var executable []Definition
 	for i := range defs {
 		copy := origin
 		defs[i].Download = &copy
+		if err := validateRetainedDownload(defs[i]); err != nil {
+			return DownloadBatch{}, nil, err
+		}
+		if len(defs[i].Entries) != 0 {
+			executable = append(executable, defs[i])
+		}
 		if err := verifyRemoteExecution(ctx, tx, defs[i], nil); err != nil {
 			return DownloadBatch{}, nil, err
 		}
 	}
-	raw, err := json.Marshal(downloadBatchDocument{origin, defs, omitted})
+	doc := downloadBatchDocument{origin, defs, omitted}
+	if err := doc.verifyRetainedCoverage(); err != nil {
+		return DownloadBatch{}, nil, err
+	}
+	raw, err := json.Marshal(doc)
 	if err != nil {
 		return DownloadBatch{}, nil, err
 	}
@@ -190,7 +203,7 @@ func (s *Store) BeginDownloadBatch(ctx context.Context, fp string, origin Downlo
 		return DownloadBatch{}, nil, err
 	}
 	batch, err := s.GetDownloadBatch(ctx, id)
-	return batch, defs, err
+	return batch, executable, err
 }
 func (s *Store) FindDownloadBatch(ctx context.Context, downloaderID, taskID string) (DownloadBatch, error) {
 	var exists bool
@@ -221,14 +234,31 @@ func (s *Store) GetDownloadBatch(ctx context.Context, id string) (DownloadBatch,
 		return b, err
 	}
 	var doc downloadBatchDocument
-	if json.Unmarshal([]byte(raw), &doc) != nil || doc.Origin.BatchID != id {
+	if json.Unmarshal([]byte(raw), &doc) != nil || doc.Origin.BatchID != id || doc.verifyRetainedCoverage() != nil {
 		return b, ErrState
 	}
-	b.Origin, b.Omitted, b.Expected = doc.Origin, doc.Omitted, len(doc.Definitions)
+	b.Origin, b.Omitted = doc.Origin, doc.Omitted
 	if len(doc.Definitions) == 0 {
 		return b, ErrState
 	}
 	b.Mode = doc.Definitions[0].Mode
+	for _, d := range doc.Definitions {
+		if d.Mode != b.Mode || validateRetainedDownload(d) != nil {
+			return b, ErrState
+		}
+		if len(d.Entries) != 0 {
+			b.Expected++
+		}
+		if len(d.Retained) != 0 {
+			if d.Download == nil || Digest(*d.Download) != Digest(b.Origin) {
+				return b, ErrState
+			}
+			b.Retained = append(b.Retained, d)
+			for _, keep := range d.Retained {
+				b.RetainedFiles += len(keep.Files)
+			}
+		}
+	}
 	if RemoteMode(b.Mode) {
 		if doc.Definitions[0].Remote == nil {
 			return b, ErrState

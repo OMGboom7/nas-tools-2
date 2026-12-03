@@ -125,6 +125,7 @@ type LegacyRenameOptions struct {
 }
 
 type Definition struct {
+	Retained              []RetainedDownload        `json:"retained,omitempty"`
 	LegacyBatch           *LegacyBatchRef           `json:"legacyBatch,omitempty"`
 	LegacyScope           string                    `json:"legacyScope,omitempty"`
 	Remote                *remotestore.Binding      `json:"remote,omitempty"`

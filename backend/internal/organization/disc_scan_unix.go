@@ -32,7 +32,7 @@ func discRoot(base *os.File, path string) (*os.File, error) {
 	defer p.Close()
 	return discDir(p, n)
 }
-func readDiscManifest(ctx context.Context, base, path string) (DiscManifest, error) {
+func readDirectoryManifest(ctx context.Context, base, path string) (DiscManifest, error) {
 	canonical, err := filepath.EvalSymlinks(base)
 	if err != nil {
 		return DiscManifest{}, err
@@ -89,9 +89,17 @@ func readDiscManifest(ctx context.Context, base, path string) (DiscManifest, err
 	if err != nil || after != node {
 		return DiscManifest{}, ErrState
 	}
+	return DiscManifest{Root: node, Nodes: nodes}, nil
+}
+
+func readDiscManifest(ctx context.Context, base, path string) (DiscManifest, error) {
+	m, err := readDirectoryManifest(ctx, base, path)
+	if err != nil {
+		return DiscManifest{}, err
+	}
 	clips := 0
 	catalogs := 0
-	for _, n := range nodes {
+	for _, n := range m.Nodes {
 		if n.Directory {
 			continue
 		}
@@ -106,7 +114,7 @@ func readDiscManifest(ctx context.Context, base, path string) (DiscManifest, err
 	if catalogs == 0 || clips == 0 {
 		return DiscManifest{}, ErrState
 	}
-	return DiscManifest{Root: node, Nodes: nodes}, nil
+	return m, nil
 }
 func discWalk(ctx context.Context, root *os.File, links bool) ([]DiscNode, error) {
 	result := []DiscNode{}

@@ -12,6 +12,34 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// A library soft link may be retained when it names this exact selected
+// downloader file. Read only the link object inside the anchored library.
+func retainedDownloadLink(ctx context.Context, d Definition, source, target string) (string, error) {
+	f, err := SnapshotSelected(ctx, d.SourceRoot, source)
+	if err != nil {
+		return "", err
+	}
+	root, err := anchoredRoot(d.TargetRoot, d.TargetIdentity)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	parent, name, err := anchoredParent(root, target, false)
+	if err != nil {
+		return "", err
+	}
+	defer parent.Close()
+	st, err := lstatAt(parent, name)
+	if err != nil || st.Mode&unix.S_IFMT != unix.S_IFLNK {
+		return "", ErrState
+	}
+	p := Proof{Identity: statIdentity(st), LinkTarget: filepath.Join(d.SourceRoot, source)}
+	if err := verifyLinkObject(parent, name, p); err != nil {
+		return "", err
+	}
+	return Digest([]string{p.Identity, p.LinkTarget, f.Identity}), nil
+}
+
 func reviewedLocalEdition(ctx context.Context, d Definition, f File) (string, *PriorEdition, error) {
 	root, err := anchoredRoot(d.TargetRoot, d.TargetIdentity)
 	if err != nil {

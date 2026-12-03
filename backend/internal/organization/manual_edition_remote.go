@@ -54,7 +54,7 @@ func ManualRemoteEditionStatus(ctx context.Context, c *remotestore.Client, d Def
 	node := nodes[0]
 	old := path.Join(path.Dir(target), node.Path)
 	if !cover || node.Size >= e.Size || filetransfer.SameMountedFile(path.Join(d.SourceRoot, e.Source), path.Join(d.TargetRoot, old)) {
-		return target, "keep-existing", nil, nil
+		return old, "keep-existing", nil, nil
 	}
 	// The remote namespace treats case-equivalent keys as one reserved slot.
 	if strings.EqualFold(old, target) {

@@ -68,6 +68,8 @@ type organizationPlanInput struct {
 	Assignments           []organizationMediaAssignment      `json:"assignments,omitempty"`
 }
 type organizationPlanItem struct {
+	retainedProof       string
+	retainedWith        string
 	previous            *organization.PriorEdition
 	FromDownloadHistory bool                   `json:"fromDownloadHistory,omitempty"`
 	Disc                *organization.DiscInfo `json:"disc,omitempty"`
@@ -92,6 +94,7 @@ type organizationPlanItem struct {
 	SeasonEpisode       string                 `json:"seasonEpisode,omitempty"`
 }
 type organizationPlan struct {
+	OnlyRetained   bool                    `json:"onlyRetained,omitempty"`
 	Partitions     []organizationPartition `json:"partitions,omitempty"`
 	partitions     []organizationPlan
 	Remote         *remotestore.Summary   `json:"remote,omitempty"`
@@ -674,6 +677,12 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 		} else {
 			item.Status, err = organizationTargetStatus(ctx, targetPath, relative, remote)
 		}
+		if err == nil && manualDownload && (item.Status == "keep-existing" || item.Disc != nil && item.Status == "conflict") {
+			item.retainedProof, err = organization.RetainedTargetProof(ctx, result.definition, item.Source, item.Target, item.Disc != nil, remote)
+			if err == nil {
+				item.Status = "keep-existing"
+			}
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return fail(504, "organization preview was cancelled or timed out")
@@ -711,6 +720,10 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 			if name == stem+filepath.Ext(item.Source) || strings.HasPrefix(name, stem+".") {
 				matches = append(matches, video)
 			}
+		}
+		if len(matches) == 1 && matches[0].Status == "keep-existing" && matches[0].retainedProof != "" {
+			item.Status, item.retainedWith = "keep-existing", matches[0].Source
+			continue
 		}
 		if len(matches) == 1 && matches[0].Status == "filtered" {
 			item.Status, item.Reason = "filtered", "companion belongs to an explicitly filtered media file"
@@ -781,7 +794,9 @@ func markOrganizationConflicts(items []organizationPlanItem) {
 			continue
 		}
 		for j := i + 1; j < len(items); j++ {
-			if items[i].Target == items[j].Target || items[i].Target != "" && items[j].Target != "" && (items[i].Disc != nil || items[j].Disc != nil) && organization.DiscTargetOverlap(items[i].Target, items[j].Target) {
+			retainedSlot := items[i].Kind == "media" && items[j].Kind == "media" && (items[i].retainedProof != "" || items[j].retainedProof != "") &&
+				strings.EqualFold(strings.TrimSuffix(items[i].Target, filepath.Ext(items[i].Target)), strings.TrimSuffix(items[j].Target, filepath.Ext(items[j].Target)))
+			if retainedSlot || items[i].Target == items[j].Target || items[i].Target != "" && items[j].Target != "" && (items[i].Disc != nil || items[j].Disc != nil) && organization.DiscTargetOverlap(items[i].Target, items[j].Target) {
 				items[i].Status, items[j].Status = "conflict", "conflict"
 				items[i].Reason, items[j].Reason = "multiple sources share a target", "multiple sources share a target"
 			}

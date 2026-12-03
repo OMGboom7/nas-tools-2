@@ -51,6 +51,11 @@ func validPriorEdition(d Definition, e Entry) bool {
 func ManualEditionStatus(ctx context.Context, d Definition, e Entry, cover bool) (string, string, *PriorEdition, error) {
 	target := e.Target
 	status, err := TargetStatus(ctx, d.TargetRoot, e.Target)
+	if err == nil && status == "blocked" && ManualEditionOrigin(d) == "download-batch" {
+		if _, linkErr := retainedDownloadLink(ctx, d, e.Source, target); linkErr == nil {
+			status = "conflict"
+		}
+	}
 	if err != nil || status == "blocked" {
 		return target, status, nil, err
 	}
@@ -72,11 +77,19 @@ func ManualEditionStatus(ctx context.Context, d Definition, e Entry, cover bool)
 		return target, "", nil, err
 	}
 	var name string
+	linked := false
 	for _, f := range names {
 		if FileKind(f.Name()) != "media" || companionStem(f.Name()) != companionStem(filepath.Base(e.Target)) {
 			continue
 		}
-		if name != "" || !f.Type().IsRegular() {
+		if name != "" {
+			return target, "conflict", nil, nil
+		}
+		if f.Type()&os.ModeSymlink != 0 && ManualEditionOrigin(d) == "download-batch" {
+			_, linkErr := retainedDownloadLink(ctx, d, e.Source, filepath.Join(filepath.Dir(target), f.Name()))
+			linked = linkErr == nil
+		}
+		if !f.Type().IsRegular() && !linked {
 			return target, "conflict", nil, nil
 		}
 		name = f.Name()
@@ -84,16 +97,16 @@ func ManualEditionStatus(ctx context.Context, d Definition, e Entry, cover bool)
 	if name == "" {
 		return target, status, nil, nil
 	}
-	if !cover || d.Mode == "softlink" {
-		return target, "keep-existing", nil, nil
-	}
 	relative := filepath.Join(filepath.Dir(e.Target), name)
+	if linked || !cover || d.Mode == "softlink" {
+		return relative, "keep-existing", nil, nil
+	}
 	f, err := SnapshotSelected(ctx, d.TargetRoot, relative)
 	if err != nil {
 		return target, "", nil, err
 	}
 	if f.Size >= e.Size || f.Identity == e.Identity {
-		return target, "keep-existing", nil, nil
+		return relative, "keep-existing", nil, nil
 	}
 	// On a case-insensitive volume the requested extension can be another
 	// spelling of this directory entry. Publish at its actual occupied name.

@@ -79,6 +79,33 @@ func (api organizationAPI) planReviewedDownload(ctx context.Context, completion 
 				}
 			}
 		}
+		for _, item := range plan.Items {
+			if item.Kind != "media" || item.Status != "keep-existing" || item.retainedProof == "" {
+				continue
+			}
+			keep := organization.RetainedDownload{Media: item.Source, Target: item.Target, Disc: item.Disc != nil, TargetProof: item.retainedProof}
+			if item.Disc != nil {
+				for _, n := range plan.definition.Discs[item.Source].Nodes {
+					if !n.Directory {
+						keep.Files = append(keep.Files, filepath.Join(item.Source, n.Path))
+					}
+				}
+			} else {
+				keep.Files = append(keep.Files, item.Source)
+				for _, other := range plan.Items {
+					if other.retainedWith == item.Source && other.Status == "keep-existing" {
+						keep.Files = append(keep.Files, other.Source)
+					}
+				}
+			}
+			for _, file := range keep.Files {
+				if covered[file] {
+					return fail(422, "selected download file has more than one destination")
+				}
+				covered[file] = true
+			}
+			plan.definition.Retained = append(plan.definition.Retained, keep)
+		}
 		entries := []organization.Entry{}
 		for _, entry := range plan.definition.Entries {
 			take := selected[entry.Source]
@@ -102,9 +129,10 @@ func (api organizationAPI) planReviewedDownload(ctx context.Context, completion 
 				}
 			}
 		}
-		if len(entries) == 0 {
+		if len(entries) == 0 && len(plan.definition.Retained) == 0 {
 			continue
 		}
+		plan.OnlyRetained = len(entries) == 0
 		plan.definition.Entries = entries
 		plan.Fingerprint = organization.Digest(struct {
 			Definition organization.Definition

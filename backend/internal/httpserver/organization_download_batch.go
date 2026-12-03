@@ -173,9 +173,31 @@ func (api organizationAPI) serveDownloadBatchGet(w http.ResponseWriter, r *http.
 	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "data": b})
 }
 
+func (api organizationAPI) verifyRetainedDownload(ctx context.Context, b organization.DownloadBatch) error {
+	for _, d := range b.Retained {
+		job := organization.Job{Definition: d, Mode: d.Mode}
+		if err := api.validateJobConfiguration(ctx, job); err != nil {
+			return err
+		}
+		readCtx, closeRead, err := api.remoteContext(ctx, job)
+		if err != nil {
+			return err
+		}
+		err = organization.VerifyRetainedDownload(readCtx, d)
+		closeRead()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (api organizationAPI) verifyDownloadBatchFiles(ctx context.Context, b organization.DownloadBatch) error {
-	if len(b.Jobs) == 0 || len(b.Jobs) != b.Expected {
+	if len(b.Jobs) == 0 && len(b.Retained) == 0 || len(b.Jobs) != b.Expected {
 		return organization.ErrState
+	}
+	if err := api.verifyRetainedDownload(ctx, b); err != nil {
+		return err
 	}
 	if err := api.jobs.VerifyDownloadConfig(ctx, b.Origin); err != nil {
 		return err
@@ -296,7 +318,11 @@ func (api organizationAPI) executeDownloadBatch(ctx context.Context, b organizat
 	if b.State != "ready" || len(b.Jobs) != b.Expected {
 		return organization.ErrState
 	}
-	mode := ""
+	if err := api.verifyRetainedDownload(ctx, b); err != nil {
+		api.failDownloadBatch(b, "retained source or target evidence changed; review before continuing")
+		return err
+	}
+	mode := b.Mode
 	for _, id := range b.Jobs {
 		job, err := api.jobs.Get(ctx, id)
 		if err != nil {
@@ -305,10 +331,9 @@ func (api organizationAPI) executeDownloadBatch(ctx context.Context, b organizat
 		if job.State != "ready" && job.State != "completed" {
 			return organization.ErrState
 		}
-		if mode != "" && mode != job.Mode {
+		if mode != job.Mode {
 			return organization.ErrState
 		}
-		mode = job.Mode
 		if job.State != "completed" {
 			if err := api.validateJob(ctx, job); err != nil {
 				return err
@@ -378,14 +403,7 @@ func (api organizationAPI) reviewDownloadResult(ctx context.Context, b organizat
 	if err != nil || !organization.DownloadTaskMatches(b.Origin.Task, task, false) {
 		return downloadResultReview{}, organization.ErrState
 	}
-	mode := ""
-	for _, id := range b.Jobs {
-		job, err := api.jobs.Get(ctx, id)
-		if err != nil {
-			return downloadResultReview{}, err
-		}
-		mode = job.Mode
-	}
+	mode := b.Mode
 	review := downloadResultReview{BatchID: b.ID, Actor: actor, Operation: "add-organized-label", BeforeLabels: task.Labels, AfterLabels: append([]string{}, task.Labels...)}
 	if organization.MoveMode(mode) {
 		if !downloadTaskStopped(b.Origin.DownloaderType, task.State) {
@@ -485,14 +503,7 @@ func (api organizationAPI) reconcileDownloadResult(ctx context.Context, b organi
 	if err != nil {
 		return err
 	}
-	remove := b.Origin.DownloaderType == "aria2"
-	for _, id := range b.Jobs {
-		job, err := api.jobs.Get(ctx, id)
-		if err != nil {
-			return err
-		}
-		remove = remove || organization.MoveMode(job.Mode)
-	}
+	remove := b.Origin.DownloaderType == "aria2" || organization.MoveMode(b.Mode)
 	if remove {
 		if !strings.HasPrefix(intent.Operation, "remove-") {
 			return organization.ErrState

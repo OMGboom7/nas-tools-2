@@ -40,6 +40,10 @@ func inspectUnpublished(context.Context, Definition, Entry, Proof, bool, func() 
 func inspectDiscarded(context.Context, Definition, Entry, Proof) error { return ErrMode }
 func verifyUnknownScope(context.Context, Job) error                    { return ErrMode }
 
+func retainedDownloadLink(context.Context, Definition, string, string) (string, error) {
+	return "", ErrMode
+}
+
 func reviewedLocalEdition(context.Context, Definition, File) (string, *PriorEdition, error) {
 	return "", nil, ErrMode
 }

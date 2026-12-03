@@ -29,7 +29,7 @@ func readDownloadReservation(ctx context.Context, tx *sql.Tx, id string) (Downlo
 		return r, ErrState
 	}
 	var doc downloadBatchDocument
-	if json.Unmarshal([]byte(raw), &doc) != nil || doc.Origin.BatchID != id || len(doc.Definitions) == 0 || len(doc.Definitions) > 128 {
+	if json.Unmarshal([]byte(raw), &doc) != nil || doc.Origin.BatchID != id || len(doc.Definitions) == 0 || len(doc.Definitions) > 128 || doc.verifyRetainedCoverage() != nil {
 		return r, ErrState
 	}
 	r.Definitions = doc.Definitions
@@ -37,6 +37,12 @@ func readDownloadReservation(ctx context.Context, tx *sql.Tx, id string) (Downlo
 	for i, d := range doc.Definitions {
 		if d.Download == nil || Digest(*d.Download) != Digest(doc.Origin) {
 			return r, ErrState
+		}
+		if err := validateRetainedDownload(d); err != nil {
+			return r, err
+		}
+		if len(d.Entries) == 0 {
+			continue
 		}
 		key := Digest(d)
 		if _, exists := expected[key]; exists {
@@ -120,7 +126,7 @@ func readDownloadReservation(ctx context.Context, tx *sql.Tx, id string) (Downlo
 		}
 	}
 	for i := range doc.Definitions {
-		if !seen[i] {
+		if !seen[i] && len(doc.Definitions[i].Entries) != 0 {
 			r.Missing = append(r.Missing, i)
 		}
 	}
@@ -177,7 +183,7 @@ func (s *Store) CompleteDownloadReservation(ctx context.Context, id, snapshot, a
 	if err != nil {
 		return err
 	}
-	if len(complete.Missing) != 0 || len(complete.Jobs) != len(r.Definitions) {
+	if len(complete.Missing) != 0 || len(complete.Jobs) != len(r.Jobs)+len(r.Missing) {
 		return ErrState
 	}
 	for _, d := range r.Definitions {
