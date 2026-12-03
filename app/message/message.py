@@ -1,5 +1,6 @@
 import hashlib
 import json
+import subprocess
 import time
 from enum import Enum
 
@@ -12,6 +13,27 @@ from app.utils.commons import singleton
 from app.utils.types import SearchType, MediaType
 from config import Config, run_go_helper
 from web.backend.web_utils import WebUtils
+
+
+class _GoPushClient:
+    channels = {"bark", "chanify", "gotify", "iyuu", "ntfy", "pushdeer", "pushplus", "serverchan"}
+
+    def __init__(self, channel, config):
+        self.channel = channel
+        self.config = config
+
+    def send_msg(self, title, text="", image="", url="", user_id=""):
+        if not title and not text:
+            return False, "标题和内容不能同时为空"
+        try:
+            payload = json.dumps({"config": self.config, "title": title, "text": text, "url": url})
+            run_go_helper("send-notification", self.channel, payload=payload.encode(), timeout=25)
+            return True, "发送成功"
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            return False, "通知投递失败"
+
+    def send_list_msg(self, **kwargs):
+        return False, "该渠道不支持交互列表"
 
 
 @singleton
@@ -82,6 +104,8 @@ class Message(object):
                     client=self.__build_class(ctype=ctype, conf=record["config"]))
 
     def __build_class(self, ctype, conf):
+        if ctype in _GoPushClient.channels:
+            return _GoPushClient(ctype, conf)
         for message_schema in self._message_schemas:
             try:
                 if message_schema.match(ctype):

@@ -12,6 +12,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 
@@ -309,6 +310,36 @@ func TestNativeNotificationDeliveryRejectsRedirectAndUnsafeKey(t *testing.T) {
 	}, "title", "message", "", "")
 	if err == nil || sent || requests != 1 || strings.Contains(err.Error(), "key/../steal") {
 		t.Fatalf("unsafe key was accepted or disclosed: sent=%t err=%v requests=%d", sent, err, requests)
+	}
+}
+
+func TestClassicPushCommand(t *testing.T) {
+	t.Parallel()
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/sender/one.two" || r.ParseForm() != nil {
+			t.Errorf("unexpected Chanify request")
+		}
+		if r.Form.Get("title") != "通知" || r.Form.Get("text") != "测试" || strings.Join(r.Form["sound"], ",") != "1" || r.Form.Has("omit") {
+			t.Errorf("unexpected notification form: %v", r.Form)
+		}
+	}))
+	defer server.Close()
+	payload := fmt.Sprintf(`{"config":{"server":%q,"token":"one.two","params":"sound=&sound=1&sound=2&omit=&title=old"},"title":"通知","text":"测试"}`, strings.TrimPrefix(server.URL, "http://"))
+	if err := SendPushCommand(context.Background(), "chanify", strings.NewReader(payload)); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []struct{ channel, body string }{
+		{"slack", payload}, {"chanify", payload + "{}"}, {"chanify", `{"config":{},"title":""}`},
+		{"chanify", strings.Replace(payload, "one.two", "../one", 1)},
+	} {
+		if err := SendPushCommand(context.Background(), input.channel, strings.NewReader(input.body)); err == nil {
+			t.Fatal("invalid input was accepted")
+		}
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("got %d deliveries, want one", n)
 	}
 }
 

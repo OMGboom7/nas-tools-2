@@ -56,6 +56,32 @@ func (service notificationService) sendNativeNotification(ctx context.Context, c
 	return false, errors.New("notification channel is unsupported")
 }
 
+// SendPushCommand delivers one classic non-interactive message using the native sender.
+func SendPushCommand(ctx context.Context, channel string, in io.Reader) error {
+	switch channel {
+	case "bark", "chanify", "gotify", "iyuu", "ntfy", "pushdeer", "pushplus", "serverchan":
+	default:
+		return errors.New("unsupported notification channel")
+	}
+	var input struct {
+		Config           map[string]any
+		Title, Text, URL string
+	}
+	reader := &io.LimitedReader{R: in, N: 8 << 20}
+	decoder := json.NewDecoder(reader)
+	decoder.UseNumber()
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || reader.N == 0 || input.Config == nil || (input.Title == "" && input.Text == "") {
+		return errors.New("invalid notification message")
+	}
+	service := notificationService{client: http.DefaultClient}
+	sent, err := service.sendNativeNotification(ctx, channel, input.Config, input.Title, input.Text, "", input.URL)
+	if err != nil || !sent {
+		return errors.New("notification delivery failed")
+	}
+	return nil
+}
+
 func (service notificationService) notificationHTTPClient() http.Client {
 	client := *service.client
 	client.Timeout = 15 * time.Second
@@ -684,12 +710,22 @@ func (service notificationService) sendNativeChanify(ctx context.Context, config
 		return false, err
 	}
 	token := strings.TrimSpace(text(config["token"]))
-	if !validServerChanKey(token) {
+	if token == "" || len(token) > 4096 || token == "." || token == ".." || strings.ContainsAny(token, "/\\\r\n") {
 		return false, errors.New("notification channel is not configured")
 	}
 	values, err := url.ParseQuery(text(config["params"]))
 	if err != nil {
 		return false, errors.New("notification channel is not configured")
+	}
+	// The classic Chanify client used the first nonempty value for each option.
+	for key, options := range values {
+		values.Del(key)
+		for _, option := range options {
+			if option != "" {
+				values.Set(key, option)
+				break
+			}
+		}
 	}
 	values.Set("title", title)
 	values.Set("text", message)
@@ -731,6 +767,10 @@ func (service notificationService) sendNotificationJSON(ctx context.Context, end
 }
 
 func notificationServerRoot(raw string) (url.URL, error) {
+	raw = strings.TrimSpace(raw)
+	if raw != "" && !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
 	if len(raw) > 2048 || !validHTTPURL(raw) {
 		return url.URL{}, errors.New("notification channel is not configured")
 	}

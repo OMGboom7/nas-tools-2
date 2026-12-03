@@ -68,7 +68,6 @@ PyJWT==2.8.0
 pymongo==4.4.1
 PyMySQL==1.1.0
 pyperclip==1.8.2
-pypushdeer==0.0.3
 pyquery==2.0.0
 pyrsistent==0.19.3
 PySocks==1.7.1

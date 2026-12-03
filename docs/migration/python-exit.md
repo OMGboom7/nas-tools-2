@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 混合部署中，Bark、Chanify、Gotify、IYUU、ntfy、PushDeer、PushPlus、Server酱沿用原渠道配置，普通消息和配置测试都交给独立 Go 服务使用的发送器。已删除 8 个 Python 渠道文件和两份安装清单中的 pypushdeer 依赖。两个发行程序分别向本机模拟的 5 个可自定义地址的渠道投递一次，覆盖无协议地址、点击链接、优先级 0、中文文本和重复参数。固定服务地址的渠道用模拟传输验证。通知回归和 Go 静态检查通过，未使用真实通知账户。[发送实现](../../backend/internal/httpserver/notification_delivery.go) · [通知回归](../../backend/internal/httpserver/notifications_test.go)
+
+旧 REST 清单维持 165/165，Python 源文件由 225 减至 217。混合部署仍有 3 个直接通过 Python 投递的渠道（企业微信、Slack、Synology Chat），以及 5 处插件 Flask 调用。Telegram 和 Webhook 的旧适配器已委托 Go 发送。旧网页后端登记的 10 条内置聊天管理命令中，Go 接收端有站点统计 `/sta` 的直接处理，其余 9 条仍需逐条核实独立执行；签到和豆瓣同步是另行注册的插件命令。候选镜像实际启动、NAS 存量升级与回滚仍待验收。[聊天命令清单](../../web/action.py) · [Go 接收入口](../../backend/internal/httpserver/site_signin_remote.go)
+
 2026-12-03 独立 Go 服务已接管 Web 启动配置。初始化或升级配置后，使用 `app.web_host`、`app.web_port`、`app.ssl_cert` 和 `app.ssl_key` 启动。缺省监听端口为 3000。显式设置 `NASTOOL_GO_ADDRESS` 可覆盖绑定地址和端口，TLS 仍使用保存的证书。证书可与私钥合并为一个 PEM。证书加载或端口绑定失败时，服务在启动后台任务前退出。开发命令继续使用 3001。原 Flask 启动参数也从 Go 读取，过渡部署的回环地址、Windows IPv4 选项和调试参数仍可用。[监听配置](../../backend/internal/config/listener.go)
 
 纯 Go 候选镜像的健康检查使用同一地址与协议，验证 Go 服务返回的健康状态。HTTPS 还要核对实际服务证书与配置证书。自定义容器端口时，Compose 的 `NASTOOL_WEB_PORT` 需与配置的监听端口一致。用空 PATH 和临时配置三次启动独立 Go 程序，验证了 HTTP、独立证书与私钥、合并 PEM、端口覆盖、React 首页和健康检查。两个 Go 发行入口均通过过渡启动参数检查。候选容器实际启动与真实 NAS 升级回滚仍待验证。[健康检查](../../backend/cmd/server/healthcheck.go)
