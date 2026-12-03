@@ -13,7 +13,26 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/testutil/s3test"
 )
 
-func TestManualDownloadRetainsExisting(t *testing.T) {
+func TestManualDownloadRetainsExisting(t *testing.T)  { testDownloadRetainsExisting(t, false) }
+func TestDownloadMonitorRetainsExisting(t *testing.T) { testDownloadRetainsExisting(t, true) }
+
+func observeLibraryDownload(t *testing.T, f *subscriptionRunFixture, restart func(), lost bool) time.Time {
+	t.Helper()
+	c := enableDownloadMonitorScope(t, f, downloadMonitorInput{IDs: []string{"1"}, IncludeExisting: true, UseLibraryPolicy: true})
+	if !c.Lease.UseLibraryPolicy {
+		t.Fatal("library policy not saved")
+	}
+	now := time.Now()
+	downloadMonitorTick(t, f, now)
+	restart()
+	err := f.runner.organizer.downloadMonitorTick(t.Context(), now.Add(31*time.Second))
+	if (err != nil) != lost {
+		t.Fatal(err, downloadMonitorEvents(t, f))
+	}
+	return now
+}
+
+func testDownloadRetainsExisting(t *testing.T, automatic bool) {
 	for _, tc := range []struct {
 		mode, client      string
 		disc, cover, lost bool
@@ -73,7 +92,7 @@ func TestManualDownloadRetainsExisting(t *testing.T) {
 				}
 			}
 			move := organization.MoveMode(tc.mode)
-			wire.manualPause = true
+			wire.manualPause = !automatic
 			wire.batch.lostAck = tc.lost
 			flags := map[string]bool{"confirmOldExecutorsStopped": true, "confirmSourceRemoval": move, "confirmPauseTasks": move, "confirmTaskRemoval": move || tc.client == "aria2", "confirmExclusiveLabels": tc.client == "transmission", "confirmRemoteExclusive": true, "confirmRemoteRecoveryCopy": true}
 			batch := func() organization.DownloadBatch {
@@ -84,8 +103,16 @@ func TestManualDownloadRetainsExisting(t *testing.T) {
 				}
 				return b
 			}
-			manualTransferRequest(t, f, false, flags, 200)
+			var now time.Time
+			if automatic {
+				now = observeLibraryDownload(t, f, restart, tc.lost)
+			} else {
+				manualTransferRequest(t, f, false, flags, 200)
+			}
 			b := batch()
+			if b.Origin.UseLibraryPolicy != automatic {
+				t.Fatal("incorrect policy in batch", b.Origin)
+			}
 			if tc.lost {
 				if b.State != "result_pending" {
 					t.Fatal(b.State, b.Reason)
@@ -97,7 +124,11 @@ func TestManualDownloadRetainsExisting(t *testing.T) {
 				}
 			}
 			restart()
-			manualTransferRequest(t, f, true, flags, 200)
+			if automatic {
+				downloadMonitorTick(t, f, now.Add(75*time.Second))
+			} else {
+				manualTransferRequest(t, f, true, flags, 200)
+			}
 			b = batch()
 			if b.State != "completed" || b.RetainedFiles != len(wire.batch.files) || len(b.Omitted) != 0 || b.Expected != 0 || len(b.Jobs) != 0 || wire.batch.markCalls+wire.batch.removeCalls != 1 {
 				t.Fatal(b, wire)
@@ -127,6 +158,13 @@ func TestManualDownloadRetainsExisting(t *testing.T) {
 }
 
 func TestManualDownloadMixedRetainedAndMoved(t *testing.T) {
+	testDownloadMixedRetainedAndMoved(t, false)
+}
+func TestDownloadMonitorMixedRetainedAndMoved(t *testing.T) {
+	testDownloadMixedRetainedAndMoved(t, true)
+}
+
+func testDownloadMixedRetainedAndMoved(t *testing.T, automatic bool) {
 	for _, stem := range []string{"Show.S01E01", "Movie.2026.720p"} {
 		t.Run(stem, func(t *testing.T) {
 			f, source, target, wire := downloadMonitorFixture(t, "qbittorrent", "move", false)
@@ -149,7 +187,11 @@ func TestManualDownloadMixedRetainedAndMoved(t *testing.T) {
 				wire.batch.files = append(wire.batch.files, name)
 			}
 			flags := map[string]bool{"confirmOldExecutorsStopped": true, "confirmSourceRemoval": true, "confirmTaskRemoval": true, "confirmPauseTasks": true}
-			manualTransferRequest(t, f, false, flags, 200)
+			if automatic {
+				observeLibraryDownload(t, f, func() { monitorRebuild(t, f) }, false)
+			} else {
+				manualTransferRequest(t, f, false, flags, 200)
+			}
 			b, err := f.runner.organizer.jobs.FindDownloadBatch(t.Context(), "1", completionHash)
 			if err != nil || b.State != "completed" || b.RetainedFiles != 2 || len(b.Jobs) != 1 || b.Expected != 1 || wire.batch.removeCalls != 1 {
 				t.Fatal(b, err)
@@ -284,4 +326,38 @@ func TestManualDownloadRetainedLinkAndReservation(t *testing.T) {
 	if err := api.finalizeDownloadBatch(ctx, b, downloadBatchRequest{actor: "admin", Confirm: true, Fingerprint: result.Fingerprint}); err == nil || wire.batch.markCalls != 0 {
 		t.Fatal("changed library symlink accepted")
 	}
+}
+
+func TestDownloadMonitorEarlierLeaseKeepsExistingConflictForReview(t *testing.T) {
+	f, source, target, wire := downloadMonitorFixture(t, "qbittorrent", "copy", false)
+	if err := config.NewStore(f.path).Update(map[string]any{"media.filesize_cover": true}); err != nil {
+		t.Fatal(err)
+	}
+	r, failure := f.runner.organizer.planDownload(t.Context(), downloadCompletionInput{"1", completionHash}, "admin")
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	slot := r.Plans[0].definition.Entries[0].Target
+	organizationFile(t, target, slot)
+	if err := os.WriteFile(filepath.Join(target, slot), []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := downloadMonitorEnable(t, f, true, false)
+	if c.Lease.UseLibraryPolicy {
+		t.Fatal("old request expanded scope")
+	}
+	now := time.Now()
+	downloadMonitorTick(t, f, now)
+	monitorRebuild(t, f)
+	if err := f.runner.organizer.downloadMonitorTick(t.Context(), now.Add(31*time.Second)); err == nil {
+		t.Fatal("old lease accepted overwrite")
+	}
+	if _, err := f.runner.organizer.jobs.FindDownloadBatch(t.Context(), "1", completionHash); !errors.Is(err, organization.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if wire.batch.markCalls+wire.batch.removeCalls != 0 {
+		t.Fatal("conflict wrote downloader result")
+	}
+	assertOrganizationMoveBytes(t, filepath.Join(target, slot), "old")
+	assertOrganizationMoveBytes(t, filepath.Join(source, wire.batch.files[0]), "original-media")
 }

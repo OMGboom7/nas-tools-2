@@ -91,7 +91,7 @@ func validateRetainedDownload(d Definition) error {
 		}
 		return nil
 	}
-	if ManualEditionOrigin(d) != "download-batch" || !SupportedMode(d.Mode) || RemoteMode(d.Mode) != (d.Remote != nil) || d.Remote != nil && !remoteProfileValid(d) {
+	if EditionWorkflow(d) != "download-batch" || !SupportedMode(d.Mode) || RemoteMode(d.Mode) != (d.Remote != nil) || d.Remote != nil && !remoteProfileValid(d) {
 		return ErrState
 	}
 	if d.SourceRoot != d.Download.SourceRoot || d.SourceIdentity != d.Download.SourceIdentity || d.SourceID != d.Download.SourceID {

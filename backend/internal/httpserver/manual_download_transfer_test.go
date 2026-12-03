@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/config"
 	"github.com/0xforee/nas-tools/backend/internal/organization"
@@ -42,7 +43,10 @@ func manualTransferRequest(t *testing.T, f *subscriptionRunFixture, web bool, fl
 	waitManualService(f)
 }
 
-func TestManualDownloadTransfer(t *testing.T) {
+func TestManualDownloadTransfer(t *testing.T)          { testDownloadTransfer(t, false) }
+func TestDownloadMonitorReplacesExisting(t *testing.T) { testDownloadTransfer(t, true) }
+
+func testDownloadTransfer(t *testing.T, automatic bool) {
 	for _, tc := range []struct {
 		kind, mode string
 		modern     bool
@@ -53,7 +57,7 @@ func TestManualDownloadTransfer(t *testing.T) {
 		{"qbittorrent", "miniocopy", false}, {"aria2", "minio", false},
 	} {
 		for _, previous := range []bool{false, true} {
-			if previous && tc.mode == "softlink" {
+			if automatic && !previous || previous && tc.mode == "softlink" {
 				continue
 			}
 			name := tc.kind + "_" + tc.mode
@@ -110,7 +114,7 @@ func TestManualDownloadTransfer(t *testing.T) {
 						}
 					}
 				}
-				wire.manualPause = true
+				wire.manualPause = !automatic
 				move := organization.MoveMode(tc.mode)
 				if move && tc.kind == "qbittorrent" {
 					wire.batch.opts.state = "stalledUP"
@@ -121,16 +125,21 @@ func TestManualDownloadTransfer(t *testing.T) {
 				flags := map[string]bool{"confirmOldExecutorsStopped": true, "confirmPauseTasks": move && tc.kind != "aria2",
 					"confirmSourceRemoval": move, "confirmTaskRemoval": move || tc.kind == "aria2", "confirmExclusiveLabels": tc.kind == "transmission" && !move,
 					"confirmRemoteExclusive": organization.RemoteMode(tc.mode), "confirmRemoteRecoveryCopy": organization.RemoteMode(tc.mode)}
-				for key, needed := range flags {
-					if needed {
-						flags[key] = false
-						manualTransferRequest(t, f, false, flags, 409)
-						flags[key] = true
+				var now time.Time
+				if automatic {
+					now = observeLibraryDownload(t, f, restart, false)
+				} else {
+					for key, needed := range flags {
+						if needed {
+							flags[key] = false
+							manualTransferRequest(t, f, false, flags, 409)
+							flags[key] = true
+						}
 					}
+					manualTransferRequest(t, f, tc.modern, flags, 200)
 				}
-				manualTransferRequest(t, f, tc.modern, flags, 200)
 				b, err := f.runner.organizer.jobs.FindDownloadBatch(t.Context(), "1", downloadTaskID(tc.kind))
-				if err != nil || b.State != "completed" || !b.Origin.Manual || b.Origin.MonitorGeneration != "" || len(b.Jobs) != 1 {
+				if err != nil || b.State != "completed" || b.Origin.Manual == automatic || b.Origin.UseLibraryPolicy != automatic || (b.Origin.MonitorGeneration != "") != automatic || len(b.Jobs) != 1 {
 					t.Fatal(b, err)
 				}
 				job, err := f.runner.organizer.jobs.Get(t.Context(), b.Jobs[0])
@@ -170,7 +179,11 @@ func TestManualDownloadTransfer(t *testing.T) {
 					}
 				}
 				restart()
-				manualTransferRequest(t, f, !tc.modern, flags, 200)
+				if automatic {
+					downloadMonitorTick(t, f, now.Add(75*time.Second))
+				} else {
+					manualTransferRequest(t, f, !tc.modern, flags, 200)
+				}
 				if wire.batch.markCalls+wire.batch.removeCalls != 1 || (wire.pauseCalls == 1) != flags["confirmPauseTasks"] {
 					t.Fatal("duplicate or missing write", wire)
 				}
@@ -233,6 +246,13 @@ func TestManualDownloadTransferUIRequiresNativeExecutor(t *testing.T) {
 }
 
 func TestManualDownloadChangedEditionAfterPause(t *testing.T) {
+	testDownloadChangedEditionAfterPause(t, false)
+}
+func TestDownloadMonitorChangedEditionAfterPause(t *testing.T) {
+	testDownloadChangedEditionAfterPause(t, true)
+}
+
+func testDownloadChangedEditionAfterPause(t *testing.T, automatic bool) {
 	f, source, target, wire := downloadMonitorFixture(t, "qbittorrent", "move", false)
 	if err := config.NewStore(f.path).Update(map[string]any{"media.filesize_cover": true}); err != nil {
 		t.Fatal(err)
@@ -251,9 +271,25 @@ func TestManualDownloadChangedEditionAfterPause(t *testing.T) {
 		}
 	}
 	writeOld("abc")
-	wire.manualPause = true
+	wire.manualPause = !automatic
 	wire.batch.opts.state = "stalledUP"
 	wire.onPause = func() { writeOld("xyz") }
+	if automatic {
+		now := observeLibraryDownload(t, f, func() { monitorRebuild(t, f) }, true)
+		downloadMonitorTick(t, f, now.Add(time.Minute))
+		if _, err := f.runner.organizer.jobs.FindDownloadBatch(t.Context(), "1", completionHash); !errors.Is(err, organization.ErrNotFound) {
+			t.Fatal(err)
+		}
+		if events := downloadMonitorEvents(t, f); len(events) != 1 || events[0].State != "needs_review" {
+			t.Fatal(events)
+		}
+		if wire.pauseCalls != 1 || wire.batch.markCalls+wire.batch.removeCalls != 0 {
+			t.Fatal(wire)
+		}
+		assertOrganizationMoveBytes(t, filepath.Join(target, old), "xyz")
+		assertOrganizationMoveBytes(t, filepath.Join(source, wire.batch.files[0]), "original-media")
+		return
+	}
 	flags := map[string]bool{"confirmOldExecutorsStopped": true, "confirmSourceRemoval": true, "confirmTaskRemoval": true, "confirmPauseTasks": true}
 	for i := 0; i < 2; i++ {
 		manualTransferRequest(t, f, i == 1, flags, 200)
@@ -304,27 +340,45 @@ func TestManualDownloadConflictDoesNotSelectAnotherLibrary(t *testing.T) {
 }
 
 func TestManualDownloadResumeRemoteEditionReservation(t *testing.T) {
+	testDownloadResumeRemoteEditionReservation(t, false)
+}
+func TestDownloadMonitorResumeRemoteEditionReservation(t *testing.T) {
+	testDownloadResumeRemoteEditionReservation(t, true)
+}
+
+func testDownloadResumeRemoteEditionReservation(t *testing.T, automatic bool) {
 	f, _, _, _ := downloadMonitorFixture(t, "qbittorrent", "miniocopy", false)
 	s3, cfg := minioHTTP(t, f)
 	if err := config.NewStore(f.path).Update(map[string]any{"media.filesize_cover": true}); err != nil {
 		t.Fatal(err)
 	}
 	api := *f.runner.organizer
-	api.manualDownload = true
+	actor := "admin"
+	api.manualDownload = !automatic
+	if automatic {
+		c := enableDownloadMonitorScope(t, f, downloadMonitorInput{IDs: []string{"1"}, IncludeExisting: true, UseLibraryPolicy: true})
+		api.editionGeneration = c.Lease.Generation
+		actor = "monitor:" + c.Lease.Actor
+	}
 	input := downloadCompletionInput{"1", completionHash}
-	review, failure := api.planDownload(t.Context(), input, "admin")
+	review, failure := api.planDownload(t.Context(), input, actor)
 	if failure != nil || len(review.Plans) != 1 {
 		t.Fatal(failure)
 	}
 	key := "bucket/library/" + review.Plans[0].definition.Entries[0].Target
 	s3.Put(key, []byte("old"))
-	review, failure = api.planDownload(t.Context(), input, "admin")
+	review, failure = api.planDownload(t.Context(), input, actor)
 	if failure != nil || len(review.Plans) != 1 {
 		t.Fatal(failure)
 	}
 	b, _, err := api.jobs.BeginDownloadBatch(t.Context(), review.Fingerprint, review.origin, []organization.Definition{review.Plans[0].definition}, review.Omitted)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if automatic {
+		if err := api.jobs.PauseDownloadMonitor(t.Context(), "fixture interruption"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	f.handler, err = buildHandler(cfg, f.transport, &f.runner)
 	if err != nil {

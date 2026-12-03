@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-03 独立 Go 的下载完成监控已接入媒体库的已有版本策略。监控范围审核会显示本次是否按文件大小覆盖。关闭覆盖、下载版本未更大、软链接模式或目标蓝光目录已存在时保留旧版和相应下载文件；整批保留不新增成功历史。允许覆盖时，仅替换所选媒体库中匹配的较小旧版。后台在暂停下载器前保存审核依据，暂停后重新核对源文件、目标版本和配置。旧监控设置须重新审核才会启用这项行为。已部分预留的远端批次可在停用后台监控后重新核对并显式继续。[监控执行](../../backend/internal/httpserver/organization_download_monitor.go) · [替换回归](../../backend/internal/httpserver/manual_download_transfer_test.go) · [保留回归](../../backend/internal/httpserver/manual_download_retained_test.go)
+
+使用空 PATH、真实 Rclone、本机模拟下载器和 HTTPS 资料服务，经两次独立 Go 测试进程启动验证：后台从第一次观察继续运行，替换一部不同扩展名的旧片，核对一份旧版备份、一份下载源文件、一条成功历史和一次下载器回写。旧 REST 清单为 165/165，仓库仍有 225 个 Python 文件。混合部署中的插件 Flask 回退、生产镜像和真实 NAS 存量卷升级与回滚仍须处理。此次检查时本机 Docker 服务未连接。
+
 2026-12-03 独立 Go 的下载完成监控已接入未识别媒体处理。启用监控前，React 显示每个下载器将使用的未识别目录；未配置目录时只登记待处理记录。后台两次观察到稳定文件、且媒体查询正常结束并无匹配后，才按配置处理。未识别项没有成功入库历史，下载器按批次结果回写。升级前已保存的监控设置沿用原范围，重新审核时可以启用此项。识别服务故障时，任务留待审核。[监控实现](../../backend/internal/httpserver/organization_download_monitor.go) · [回归用例](../../backend/internal/httpserver/manual_download_unknown_test.go)
 
 独立 Go 测试程序在空 PATH 下使用本机模拟下载器、HTTPS 资料服务和实际 Rclone。第一次启动后记录稳定性观察，重启后由后台定时器完成，核实一条待处理记录、一份原名文件、一次失败通知及一次下载器回写。旧 REST 清单仍为 165/165；后台遇到已识别媒体与库中已有版本冲突时的保留与覆盖仍需接入。仓库仍有 225 个 Python 文件，以及 5 处直接调用 Flask 的插件代码。无 Python 生产镜像、真实 NAS 及存量卷升级与回滚待验收。

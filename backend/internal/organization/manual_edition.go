@@ -12,12 +12,19 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/remotestore"
 )
 
-// ManualEditionOrigin identifies the saved workflow authorized to replace an existing edition.
-func ManualEditionOrigin(d Definition) string {
+func (o *DownloadOrigin) monitored() bool {
+	return o != nil && !o.Manual && recoveryHex(o.MonitorGeneration, 32) && o.MonitorEvent == DownloadMonitorEventKey(o.MonitorGeneration, o.DownloaderID, o.Task.ID)
+}
+
+// EditionWorkflow identifies the saved workflow for edition selection and explicit recovery.
+func EditionWorkflow(d Definition) string {
 	if d.Sync != nil && d.Sync.Manual && d.Sync.Record.Rename == 1 && d.Download == nil {
 		return "manual-directory"
 	}
-	if d.Download != nil && d.Download.Manual && d.Download.MonitorGeneration == "" && d.Download.MonitorEvent == "" && d.Sync == nil {
+	if d.Download == nil || d.Sync != nil {
+		return ""
+	}
+	if d.Download.Manual && d.Download.MonitorGeneration == "" && d.Download.MonitorEvent == "" || d.Download.UseLibraryPolicy && d.Download.monitored() {
 		return "download-batch"
 	}
 	return ""
@@ -25,7 +32,7 @@ func ManualEditionOrigin(d Definition) string {
 
 func validPriorEdition(d Definition, e Entry) bool {
 	p := e.Previous
-	if ManualEditionOrigin(d) == "" {
+	if EditionWorkflow(d) == "" {
 		return false
 	}
 	if p == nil || !validRelative(p.Name) || p.Name != filepath.Base(p.Name) || !validRelative(e.Target) || e.Disc != nil {
@@ -51,7 +58,7 @@ func validPriorEdition(d Definition, e Entry) bool {
 func ManualEditionStatus(ctx context.Context, d Definition, e Entry, cover bool) (string, string, *PriorEdition, error) {
 	target := e.Target
 	status, err := TargetStatus(ctx, d.TargetRoot, e.Target)
-	if err == nil && status == "blocked" && ManualEditionOrigin(d) == "download-batch" {
+	if err == nil && status == "blocked" && EditionWorkflow(d) == "download-batch" {
 		if _, linkErr := retainedDownloadLink(ctx, d, e.Source, target); linkErr == nil {
 			status = "conflict"
 		}
@@ -85,7 +92,7 @@ func ManualEditionStatus(ctx context.Context, d Definition, e Entry, cover bool)
 		if name != "" {
 			return target, "conflict", nil, nil
 		}
-		if f.Type()&os.ModeSymlink != 0 && ManualEditionOrigin(d) == "download-batch" {
+		if f.Type()&os.ModeSymlink != 0 && EditionWorkflow(d) == "download-batch" {
 			_, linkErr := retainedDownloadLink(ctx, d, e.Source, filepath.Join(filepath.Dir(target), f.Name()))
 			linked = linkErr == nil
 		}

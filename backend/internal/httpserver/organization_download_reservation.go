@@ -31,6 +31,9 @@ func (api organizationAPI) reviewDownloadReservation(ctx context.Context, b orga
 		return r, err
 	}
 	api.manualDownload = b.Origin.Manual
+	if b.Origin.UseLibraryPolicy {
+		api.editionGeneration = b.Origin.MonitorGeneration
+	}
 	for _, d := range saved.Definitions {
 		if d.DownloadMiss != nil && b.Origin.MonitorGeneration != "" {
 			api.processUnknownDownloads = true

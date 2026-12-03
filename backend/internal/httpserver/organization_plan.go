@@ -25,6 +25,7 @@ type organizationAPI struct {
 	manualRecord            int64
 	manualDownload          bool
 	processUnknownDownloads bool
+	editionGeneration       string
 	manualRemote            *manualRemoteRun
 
 	downloadGeneration string
@@ -637,8 +638,8 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 			result.Items = append(result.Items, item)
 			continue
 		}
-		manualDownload := input.Download != nil && input.Download.Manual
-		if manualDownload {
+		downloadLibraryPolicy := input.Download != nil && organization.EditionWorkflow(result.definition) == "download-batch"
+		if downloadLibraryPolicy {
 			library := map[string]string{"MOV": "movie", "TV": "tv", "ANIME": "anime"}[kind]
 			best, err := classicLibraryRoot(media, classicTargetQuery{Kind: library, Source: filepath.Join(sourcePath, file.Path), Size: file.Size})
 			if err != nil {
@@ -668,7 +669,7 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 		}
 		item.Target = relative
 		manualDirectory := input.Sync != nil && input.Sync.Manual && input.Sync.Record.Rename == 1 && api.manualRecord == input.Sync.Record.ID
-		if (manualDownload || manualDirectory) && file.Disc == nil {
+		if (downloadLibraryPolicy || manualDirectory) && file.Disc == nil {
 			cover := truthy(media["filesize_cover"])
 			if remote == nil {
 				item.Target, item.Status, item.previous, err = organization.ManualEditionStatus(ctx, result.definition, item.entry(), cover)
@@ -678,7 +679,7 @@ func (api organizationAPI) plan(ctx context.Context, input organizationPlanInput
 		} else {
 			item.Status, err = organizationTargetStatus(ctx, targetPath, relative, remote)
 		}
-		if err == nil && manualDownload && (item.Status == "keep-existing" || item.Disc != nil && item.Status == "conflict") {
+		if err == nil && downloadLibraryPolicy && (item.Status == "keep-existing" || item.Disc != nil && item.Status == "conflict") {
 			item.retainedProof, err = organization.RetainedTargetProof(ctx, result.definition, item.Source, item.Target, item.Disc != nil, remote)
 			if err == nil {
 				item.Status = "keep-existing"

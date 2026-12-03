@@ -55,8 +55,8 @@ func validateDownloadMiss(d Definition) error {
 	if !filepath.IsAbs(m.MappedRoot) || filepath.Clean(m.MappedRoot) != m.MappedRoot {
 		return ErrPath
 	}
-	monitored := d.Download != nil && !d.Download.Manual && d.Sync == nil && recoveryHex(d.Download.MonitorGeneration, 32) && d.Download.MonitorEvent == DownloadMonitorEventKey(d.Download.MonitorGeneration, d.Download.DownloaderID, d.Download.Task.ID)
-	if (!monitored && ManualEditionOrigin(d) != "download-batch") || len(m.Media) == 0 || m.LibraryID == "" || d.ScraperEnabled || len(d.Retained) != 0 || d.SourceRoot != d.Download.SourceRoot || d.SourceIdentity != d.Download.SourceIdentity || d.SourceID != d.Download.SourceID {
+	monitored := d.Sync == nil && d.Download.monitored()
+	if (!monitored && EditionWorkflow(d) != "download-batch") || len(m.Media) == 0 || m.LibraryID == "" || d.ScraperEnabled || len(d.Retained) != 0 || d.SourceRoot != d.Download.SourceRoot || d.SourceIdentity != d.Download.SourceIdentity || d.SourceID != d.Download.SourceID {
 		return ErrState
 	}
 	selected := map[string]File{}

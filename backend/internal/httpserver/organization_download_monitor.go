@@ -17,6 +17,7 @@ import (
 )
 
 type downloadMonitorInput struct {
+	UseLibraryPolicy           bool     `json:"useLibraryPolicy,omitempty"`
 	ProcessUnrecognized        bool     `json:"processUnrecognized,omitempty"`
 	ConfirmRemoteExclusive     bool     `json:"confirmRemoteExclusive,omitempty"`
 	ConfirmRemoteRecoveryCopy  bool     `json:"confirmRemoteRecoveryCopy,omitempty"`
@@ -40,6 +41,7 @@ type downloadMonitorSource struct {
 	Directories []string `json:"directories"`
 }
 type downloadMonitorReview struct {
+	SizeCover            bool                              `json:"sizeCover,omitempty"`
 	RemoteTargets        []remoteMonitorTarget             `json:"remoteTargets,omitempty"`
 	Lease                organization.DownloadMonitorLease `json:"lease"`
 	Sources              []downloadMonitorSource           `json:"sources"`
@@ -70,6 +72,7 @@ func (api organizationAPI) downloadMonitorScope(ctx context.Context, ids []strin
 		return fail(503, "configuration unavailable")
 	}
 	review.Lease.ConfigDigest = organization.Digest(cfg)
+	review.SizeCover = truthy(objectValue(cfg["media"])["filesize_cover"])
 	var unknownPaths []string
 	if api.processUnknownDownloads {
 		unknownPaths, err = mediaLibraryPaths(objectValue(cfg["media"]), "unknown_path")
@@ -263,6 +266,7 @@ func (api organizationAPI) serveDownloadMonitorEnable(w http.ResponseWriter, r *
 		return
 	}
 	review.Lease.Actor = claims.Username
+	review.Lease.UseLibraryPolicy = input.UseLibraryPolicy
 	review.Lease.IncludeExisting = input.IncludeExisting
 	review.Lease.AllowOmitted = input.AllowOmitted
 	review.Fingerprint = organization.Digest(review)
@@ -410,6 +414,9 @@ func (api organizationAPI) downloadMonitorTick(ctx context.Context, now time.Tim
 	ctx = organization.AutomaticRemoteContext(ctx, "download-monitor", lease.Generation)
 	worker := api
 	worker.downloadGeneration = lease.Generation
+	if lease.UseLibraryPolicy {
+		worker.editionGeneration = lease.Generation
+	}
 	worker.processUnknownDownloads = lease.UnknownPaths != nil
 	if lease.Remote != nil {
 		worker.remoteApproval = lease.Remote.Approval(lease.Actor, "download-monitor", lease.Generation)
@@ -586,6 +593,13 @@ func (api organizationAPI) runAutomaticDownload(ctx context.Context, lease organ
 		}
 		return err
 	}
+	actor := "monitor:" + lease.Actor
+	input := downloadCompletionInput{DownloaderID: event.DownloaderID, TaskID: event.TaskID}
+	// Capture destinations before a pause can change either the task or its library.
+	review, failure := api.planReviewedDownload(ctx, completion, actor)
+	if failure != nil || len(review.Omitted) > 0 && !lease.AllowOmitted {
+		return organization.ErrState
+	}
 	if organization.MoveMode(completion.Mode) && !downloadTaskStopped(completion.DownloaderType, completion.Task.State) {
 		if !lease.SourceRemoval || !lease.PauseTasks || c.stop == nil {
 			return organization.ErrState
@@ -600,18 +614,16 @@ func (api organizationAPI) runAutomaticDownload(ctx context.Context, lease organ
 			return err
 		}
 	}
-	review, failure := api.planDownload(ctx, downloadCompletionInput{DownloaderID: event.DownloaderID, TaskID: event.TaskID}, "monitor:"+lease.Actor)
-	if failure != nil {
+	current, failure := api.reviewDownloadCompletion(ctx, input, actor)
+	if failure != nil || !current.Eligible || organization.Digest(downloadObservation(current)) != organization.Digest(downloadObservation(completion)) {
 		return organization.ErrState
 	}
-	if organization.Digest(downloadObservation(review.Completion)) != organization.Digest(downloadObservation(completion)) {
-		return organization.ErrState
-	}
-	fresh, failure := api.planDownload(ctx, downloadCompletionInput{DownloaderID: event.DownloaderID, TaskID: event.TaskID}, "monitor:"+lease.Actor)
+	// The pause is the only expected change. Keep the observed task in the
+	// receipt while comparing the entire file plan, including prior editions.
+	current.Task.State = completion.Task.State
+	current.Fingerprint = completion.Fingerprint
+	fresh, failure := api.planReviewedDownload(ctx, current, actor)
 	if failure != nil || fresh.Fingerprint != review.Fingerprint {
-		return organization.ErrState
-	}
-	if len(review.Omitted) > 0 && !lease.AllowOmitted {
 		return organization.ErrState
 	}
 	if err := api.downloadMonitorAuthorized(ctx); err != nil {

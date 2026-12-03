@@ -18,6 +18,7 @@ import (
 )
 
 type DownloadOrigin struct {
+	UseLibraryPolicy  bool                    `json:"useLibraryPolicy,omitempty"`
 	Manual            bool                    `json:"manual,omitempty"`
 	MonitorGeneration string                  `json:"monitorGeneration,omitempty"`
 	MonitorEvent      string                  `json:"monitorEvent,omitempty"`
@@ -162,6 +163,15 @@ func (s *Store) BeginDownloadBatch(ctx context.Context, fp string, origin Downlo
 	if origin.MonitorGeneration != "" {
 		if err := verifyDownloadMonitor(ctx, tx, origin.MonitorGeneration); err != nil {
 			return DownloadBatch{}, nil, err
+		}
+	}
+	if origin.UseLibraryPolicy {
+		c, err := readDownloadMonitor(ctx, tx)
+		if err != nil {
+			return DownloadBatch{}, nil, err
+		}
+		if !origin.monitored() || c.State != "enabled" || c.Lease.Generation != origin.MonitorGeneration || !c.Lease.UseLibraryPolicy || origin.Actor != "monitor:"+c.Lease.Actor || c.Lease.Downloaders[origin.DownloaderID] != origin.ConfigDigest {
+			return DownloadBatch{}, nil, ErrState
 		}
 	}
 	if err := verifyDownloadConfig(ctx, tx, origin); err != nil {

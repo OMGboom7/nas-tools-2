@@ -36,6 +36,11 @@ func (api organizationAPI) planReviewedDownload(ctx context.Context, completion 
 		return fail(503, "configured media roots unavailable")
 	}
 	o := organization.DownloadOrigin{Manual: api.manualDownload, DownloaderID: completion.DownloaderID, DownloaderName: completion.DownloaderName, DownloaderType: completion.DownloaderType, ConfigDigest: completion.configDigest, SourceRoot: completion.SourceRoot, SourceIdentity: completion.RootIdentity, SourceID: subscriptionResourceKey("source:" + filepath.Clean(completion.Location.Root) + ":"), Actor: actor, Task: completion.Task, Files: completion.Files}
+	if api.editionGeneration != "" {
+		o.UseLibraryPolicy = true
+		o.MonitorGeneration = api.editionGeneration
+		o.MonitorEvent = organization.DownloadMonitorEventKey(api.editionGeneration, o.DownloaderID, o.Task.ID)
+	}
 	result := downloadOrganizationReview{Completion: completion, Plans: []organizationPlan{}, Omitted: []organization.File{}, origin: o}
 	covered := map[string]bool{}
 	filtered := map[string]bool{}

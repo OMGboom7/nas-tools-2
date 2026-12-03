@@ -88,8 +88,15 @@ func RemoteTargetIdentityFor(mode, root string) string {
 func remoteProfileValid(d Definition) bool {
 	return RemoteMode(d.Mode) && d.Remote != nil && d.Remote.Driver == RemoteDriver(d.Mode) && d.Remote.Protocol == 1 && d.Remote.ConfigFile != "" && len(d.Remote.ConfigDigest) == 64 && path.IsAbs(d.TargetRoot) && path.Clean(d.TargetRoot) == d.TargetRoot && d.TargetRoot != "/" && !strings.ContainsAny(d.TargetRoot, "\\\x00\r\n") && d.TargetIdentity == RemoteTargetIdentityFor(d.Mode, d.TargetRoot)
 }
+func (a RemoteApproval) authorizesEdition(d Definition) bool {
+	if a.Origin == "download-monitor" {
+		return d.Download.monitored() && d.Download.UseLibraryPolicy && a.Generation == d.Download.MonitorGeneration && a.Actor == d.Download.Actor
+	}
+	return a.Origin == EditionWorkflow(d)
+}
+
 func remoteProofValid(d Definition, e Entry, p Proof) error {
-	if e.Previous != nil && (!validPriorEdition(d, e) || p.Remote == nil || p.Remote.Approval.Origin != ManualEditionOrigin(d)) {
+	if e.Previous != nil && (!validPriorEdition(d, e) || p.Remote == nil || !p.Remote.Approval.authorizesEdition(d)) {
 		return ErrState
 	}
 	if !remoteProfileValid(d) || p.Remote == nil || p.Remote.Operation == "" || len(p.Remote.Operation) != 32 || p.Remote.Stage != path.Join(".nastool-remote", p.Remote.Operation) || !p.Remote.Approval.Valid() || p.Remote.Manifest == "" || p.LinkTarget != "" || !p.Anchor || p.Identity != "remote:"+p.Remote.Operation || p.ParentIdentity != d.TargetIdentity || p.StagingIdentity != p.Remote.Manifest || len(p.Remote.Files) == 0 || len(p.Remote.Files)+len(p.Remote.Directories) > 20000 {
