@@ -49,7 +49,7 @@ from app.utils import StringUtils, RequestUtils, PathUtils, \
 from app.utils.types import RmtMode, OsType, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
     EventType, SystemConfigKey
 from app.message.message import notification_page
-from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management, download_settings
+from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management, download_settings, sync_paths
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message, start_media_message
 from web.backend.pro_user import ProUser
 from web.backend.web_utils import WebUtils
@@ -75,6 +75,15 @@ def admin_download_client(action, data):
 
 def library_artwork_key():
     return hmac.digest(current_app.secret_key, b"nas-tools/library-artwork", "sha256").hex()
+
+
+def change_sync_path(action, data):
+    fields = dict(data or {})
+    fields["actor"] = getattr(g, "api_username", None) or getattr(current_user, "username", "")
+    result = sync_paths(action, fields)
+    if result.get("code") == 0:
+        Sync().refresh_watchers()
+    return result
 
 
 def transfer_records(action, data=None):
@@ -1226,107 +1235,19 @@ class WebAction:
 
     @staticmethod
     def __add_or_edit_sync_path(data):
-        """
-        维护同步目录
-        """
-        sid = data.get("sid")
-        source = data.get("from")
-        dest = data.get("to")
-        unknown = data.get("unknown")
-        mode = data.get("syncmod")
-        compatibility = data.get("compatibility")
-        rename = data.get("rename")
-        enabled = data.get("enabled")
-        locating = data.get("locating")
-
-        _sync = Sync()
-
-        # 源目录检查
-        if not source:
-            return {"code": 1, "msg": f'源目录不能为空'}
-        if not os.path.exists(source):
-            return {"code": 1, "msg": f'{source}目录不存在'}
-        # windows目录用\，linux目录用/
-        source = os.path.normpath(source)
-        # 目的目录检查，目的目录可为空
-        if dest:
-            dest = os.path.normpath(dest)
-            if PathUtils.is_path_in_path(source, dest):
-                return {"code": 1, "msg": "目的目录不可包含在源目录中"}
-        if unknown:
-            unknown = os.path.normpath(unknown)
-
-        # 硬链接不能跨盘
-        if mode == "link" and dest:
-            common_path = os.path.commonprefix([source, dest])
-            if not common_path or common_path == "/":
-                return {"code": 1, "msg": "硬链接不能跨盘"}
-
-        # 编辑先删再增
-        if sid:
-            _sync.delete_sync_path(sid)
-        # 若启用，则关闭其他相同源目录的同步目录
-        if enabled == 1:
-            _sync.check_source(source=source)
-        # 插入数据库
-        _sync.insert_sync_path(source=source,
-                               dest=dest,
-                               unknown=unknown,
-                               mode=mode,
-                               compatibility=compatibility,
-                               rename=rename,
-                               enabled=enabled,
-                               locating=locating)
-        return {"code": 0, "msg": ""}
+        return change_sync_path("add_or_edit_sync_path", data)
 
     @staticmethod
     def get_sync_path(data=None):
-        """
-        查询同步目录
-        """
-        if data:
-            sync_path = Sync().get_sync_path_conf(sid=data.get("sid"))
-        else:
-            sync_path = Sync().get_sync_path_conf()
-        return {"code": 0, "result": sync_path}
+        return sync_paths("get_sync_path", data)
 
     @staticmethod
     def __delete_sync_path(data):
-        """
-        移出同步目录
-        """
-        sid = data.get("sid")
-        Sync().delete_sync_path(sid)
-        return {"code": 0}
+        return change_sync_path("delete_sync_path", data)
 
     @staticmethod
     def __check_sync_path(data):
-        """
-        维护同步目录
-        """
-        flag = data.get("flag")
-        sid = data.get("sid")
-        checked = data.get("checked")
-
-        _sync = Sync()
-
-        if flag == "compatibility":
-            _sync.check_sync_paths(sid=sid, compatibility=1 if checked else 0)
-            return {"code": 0}
-        elif flag == "rename":
-            _sync.check_sync_paths(sid=sid, rename=1 if checked else 0)
-            return {"code": 0}
-        elif flag == "enable":
-            # 若启用，则关闭其他相同源目录的同步目录
-            if checked:
-                _sync.check_source(sid=sid)
-            _sync.check_sync_paths(sid=sid, enabled=1 if checked else 0)
-            return {"code": 0}
-        elif flag == "locating":
-            _sync.check_sync_paths(sid=sid, locating=1 if checked else 0)
-            return {"code": 0}        
-        else:
-            return {"code": 1}
+        return change_sync_path("check_sync_path", data)
 
     @staticmethod
     def __remove_rss_media(data):
@@ -1952,7 +1873,7 @@ class WebAction:
                     dirs = [os.path.join("/", f) for f in os.listdir("/")]
             elif d == "*SYNC-FOLDERS*":
                 sync_dirs = []
-                for id, conf in Sync().get_sync_path_conf().items():
+                for id, conf in sync_paths()["result"].items():
                     sync_dirs.append(conf["from"])
                     sync_dirs.append(conf["to"])
                 dirs = list(set(sync_dirs))

@@ -395,3 +395,77 @@ func TestSyncConfigWritesRequireAdminExplicitReviewAndPureGo(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestClassicSyncPathPageCommands(t *testing.T) {
+	f, source, target, _ := directSyncFixture(t, "copy")
+	call := func(cmd string, fields map[string]any, token string, status int) map[string]any {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"cmd": cmd, "data": fields})
+		w := nativeJSONRequest(f.handler, "POST", "/do", token, string(raw))
+		var result map[string]any
+		if w.Code != status || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatalf("%s: %d %s", cmd, w.Code, w.Body.String())
+		}
+		return result
+	}
+	for cmd := range syncPathCommands {
+		call(cmd, nil, "invalid", 401)
+	}
+	list := call("get_sync_path", nil, f.token, 200)["result"].(map[string]any)
+	record := list["7"].(map[string]any)
+	if record["id"] != 7.0 || record["syncmod"] != "copy" || record["syncmod_name"] != "复制" {
+		t.Fatal(record)
+	}
+	get := func(id string) map[string]any {
+		return call("get_sync_path", map[string]any{"sid": id}, f.token, 200)["result"].(map[string]any)
+	}
+	succeed := func(cmd string, fields map[string]any) {
+		t.Helper()
+		if r := call(cmd, fields, f.token, 200); r["code"] != 0.0 || r["receipt"] == "" {
+			t.Fatal(cmd, r)
+		}
+	}
+	if len(get("999")) != 0 {
+		t.Fatal("missing record")
+	}
+	child := filepath.Join(source, "nested")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if r := call("add_or_edit_sync_path", map[string]any{"from": source, "to": child, "enabled": 0}, f.token, 200); r["code"] == 0.0 {
+		t.Fatal(r)
+	}
+	succeed("add_or_edit_sync_path", map[string]any{"sid": "", "from": child, "to": target, "syncmod": "copy", "enabled": 1, "rename": false, "compatibility": "0", "locating": true})
+	if get("7")["enabled"] != false {
+		t.Fatal("overlapping source remained enabled")
+	}
+	var id string
+	if err := f.db.QueryRow("SELECT CAST(ID AS TEXT) FROM CONFIG_SYNC_PATHS WHERE SOURCE=?", child).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	succeed("check_sync_path", map[string]any{"sid": id, "flag": "enable", "checked": false})
+	succeed("add_or_edit_sync_path", map[string]any{"sid": id, "from": child, "syncmod": "softlink", "note": "updated"})
+	if r := get(id); r["syncmod"] != "softlink" || r["enabled"] != false || r["locating"] != true {
+		t.Fatal(r)
+	}
+	for _, trigger := range []string{
+		"CREATE TRIGGER skipped BEFORE UPDATE ON CONFIG_SYNC_PATHS BEGIN SELECT RAISE(IGNORE); END",
+		"CREATE TRIGGER skipped BEFORE INSERT ON GO_SYNC_CONFIG_CHANGES BEGIN SELECT RAISE(IGNORE); END",
+	} {
+		if _, err := f.db.Exec(trigger); err != nil {
+			t.Fatal(err)
+		}
+		call("check_sync_path", map[string]any{"sid": id, "flag": "locating", "checked": false}, f.token, 409)
+		if get(id)["locating"] != true {
+			t.Fatal("failed change was committed")
+		}
+		if _, err := f.db.Exec("DROP TRIGGER skipped"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	succeed("delete_sync_path", map[string]any{"sid": id})
+	if len(get(id)) != 0 {
+		t.Fatal("record retained")
+	}
+	assertOrganizationMoveBytes(t, filepath.Join(source, "misc/readme.txt"), "original-media")
+}

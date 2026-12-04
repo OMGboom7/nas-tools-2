@@ -102,7 +102,18 @@ func SyncGraphDigest(records []SyncRecord) string {
 	return Digest(enabled)
 }
 func (s *Store) ListSync(ctx context.Context) ([]SyncRecord, error) { return listSync(ctx, s.db) }
+
+// ReadSyncConfiguration reads the full legacy settings list without creating
+// organization journal tables. The execution review limit only applies to plans.
+func ReadSyncConfiguration(ctx context.Context, db *sql.DB) ([]SyncRecord, error) {
+	return querySyncRecords(ctx, db, false)
+}
+
 func listSync(ctx context.Context, reader syncReader) ([]SyncRecord, error) {
+	return querySyncRecords(ctx, reader, true)
+}
+
+func querySyncRecords(ctx context.Context, reader syncReader, forReview bool) ([]SyncRecord, error) {
 	items := []SyncRecord{}
 	var exists bool
 	if err := reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='CONFIG_SYNC_PATHS')`).Scan(&exists); err != nil {
@@ -111,7 +122,11 @@ func listSync(ctx context.Context, reader syncReader) ([]SyncRecord, error) {
 	if !exists {
 		return items, nil
 	}
-	rows, err := reader.QueryContext(ctx, `SELECT `+syncColumns+` FROM CONFIG_SYNC_PATHS ORDER BY ID LIMIT 129`)
+	stmt := "SELECT " + syncColumns + " FROM CONFIG_SYNC_PATHS ORDER BY SOURCE,ID"
+	if forReview {
+		stmt = "SELECT " + syncColumns + " FROM CONFIG_SYNC_PATHS ORDER BY ID LIMIT 129"
+	}
+	rows, err := reader.QueryContext(ctx, stmt)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +137,7 @@ func listSync(ctx context.Context, reader syncReader) ([]SyncRecord, error) {
 			return nil, err
 		}
 		items = append(items, r)
-		if len(items) > 128 {
+		if forReview && len(items) > 128 {
 			return nil, ErrLimit
 		}
 	}

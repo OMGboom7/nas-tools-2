@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, getDirectSyncRecords, getSyncConfigReceipts, reviewSyncConfig, applySyncConfig, type OrganizationSyncRecord, type SyncConfigInput, type SyncConfigReview, type SyncConfigReceipt } from "../api/client";
 import { buildSyncConfigPatch, type SyncConfigDraft } from "./syncConfigState";
 
-type Props = { token: string; enabled: boolean; onChanged: () => Promise<void>; onSessionExpired: () => void };
+type Props = { token: string; enabled: boolean; autoLoad?: boolean; onChanged?: () => Promise<void>; onSessionExpired: () => void };
 const emptyDraft: SyncConfigDraft = { source: "", dest: "", unknown: "", mode: "copy", note: "", enabled: false, rename: false, compatibility: false, locating: false };
-export function SyncConfigManager({ token, enabled, onChanged, onSessionExpired }: Props) {
+export function SyncConfigManager({ token, enabled, autoLoad = false, onChanged, onSessionExpired }: Props) {
   const [records, setRecords] = useState<OrganizationSyncRecord[]>([]);
   const [receipts, setReceipts] = useState<SyncConfigReceipt[]>([]);
   const [id, setID] = useState("");
@@ -19,6 +19,9 @@ export function SyncConfigManager({ token, enabled, onChanged, onSessionExpired 
   const generation = useRef(0);
   const inFlight = useRef(false);
   useEffect(() => { generation.current++; inFlight.current = false; setRecords([]); setReceipts([]); setID(""); setRestoreID(""); setDraft({ ...emptyDraft }); setReview(null); setRequest(null); setConfirmed(false); setInvalidateJobs(false); setBusy(false); setError(""); return () => { generation.current++; }; }, [token]);
+  useEffect(() => {
+    if (autoLoad) void operate("load");
+  }, [autoLoad, token]);
   const original = records.find((record) => record.id === id);
   function invalidate() { generation.current++; setReview(null); setRequest(null); setConfirmed(false); setInvalidateJobs(false); setError(""); }
   function select(value: string) {
@@ -44,7 +47,7 @@ export function SyncConfigManager({ token, enabled, onChanged, onSessionExpired 
         const [rows, saved] = await Promise.all([getDirectSyncRecords(token), getSyncConfigReceipts(token)]);
         if (version !== generation.current) return;
         setRecords(rows); setReceipts(saved); setID(""); setDraft({ ...emptyDraft }); setRestoreID("");
-        await onChanged();
+        await onChanged?.();
       } else {
         const input: SyncConfigInput = action === "restore" ? { action: "restore", restoreId: restoreID } : action === "delete" ? { action: "delete", id } : { action: original ? "update" : "create", ...(original ? { id } : {}), patch: buildSyncConfigPatch(original, draft) };
         setReview(null); setConfirmed(false); setInvalidateJobs(false);
@@ -59,7 +62,7 @@ export function SyncConfigManager({ token, enabled, onChanged, onSessionExpired 
       if (action === "apply") {
         setReview(null); setRequest(null);
         // A committed change can outlive a lost response. Read state only.
-        try { const [rows, saved] = await Promise.all([getDirectSyncRecords(token), getSyncConfigReceipts(token)]); if (version === generation.current) { setRecords(rows); setReceipts(saved); await onChanged(); } } catch { /* preserve original error */ }
+        try { const [rows, saved] = await Promise.all([getDirectSyncRecords(token), getSyncConfigReceipts(token)]); if (version === generation.current) { setRecords(rows); setReceipts(saved); await onChanged?.(); } } catch { /* preserve original error */ }
       }
     } finally { if (version === generation.current) { setBusy(false); inFlight.current = false; } }
   }

@@ -1221,6 +1221,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		commandHandlers["mediasync_state"] = mediaSync.compatSyncStatus
 	}
 	if nativeAuth != nil {
+		for cmd, action := range syncPathCommands {
+			commandHandlers[cmd] = organizer.syncPathHandler(action)
+		}
 		for op := range transferRecordCommands {
 			commandHandlers[op] = transferHistory.classicHandler(nativeAuth, organizationRecords, op)
 		}

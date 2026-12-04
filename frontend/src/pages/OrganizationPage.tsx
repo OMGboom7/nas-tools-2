@@ -283,7 +283,7 @@ export function OrganizationPage({ chatRedo, session, currentPath, onNavigate, o
   return <WorkspaceLayout user={session.user} currentPath={currentPath} section="媒体整理" page="整理预览" onNavigate={onNavigate} onLogout={onLogout}>
     <section className="organization-preview">
       <h1>整理预览</h1>
-      <nav aria-label="整理记录"><button onClick={() => onNavigate("/history")}>整理历史</button> <button onClick={() => onNavigate("/unidentification")}>未识别记录</button></nav>
+      <nav aria-label="整理记录">{String(session.user.userid) === "0" && <button onClick={() => onNavigate("/directorysync")}>目录同步配置</button>} <button onClick={() => onNavigate("/history")}>整理历史</button> <button onClick={() => onNavigate("/unidentification")}>未识别记录</button></nav>
       <p>此功能仅限管理员使用。各方式均需先保存任务，再单独确认执行，且不覆盖目标。复制和链接保留源名；移动会移除源名及核验后的恢复备份，需额外授权。硬链接共享文件内容，软链接依赖源文件长期存在。</p>
       <HardlinkLookup token={session.token} onSessionExpired={onSessionExpired} />
       {error && <p role="alert">{error}</p>}

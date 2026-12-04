@@ -224,6 +224,14 @@ func (s *Store) ApplySyncConfig(ctx context.Context, review SyncConfigReview, al
 		}
 	}
 	sort.Slice(after, func(i, j int) bool { return after[i].ID < after[j].ID })
+	// A legacy trigger may skip or rewrite an UPDATE without reporting an error.
+	actual, err := listSync(ctx, tx)
+	if err != nil {
+		return SyncConfigReceipt{}, err
+	}
+	if Digest(actual) != Digest(after) {
+		return SyncConfigReceipt{}, ErrState
+	}
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return SyncConfigReceipt{}, err
@@ -236,12 +244,20 @@ func (s *Store) ApplySyncConfig(ctx context.Context, review SyncConfigReview, al
 	if err != nil {
 		return SyncConfigReceipt{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO GO_SYNC_CONFIG_CHANGES(ID,RECEIPT) VALUES(?,?)`, receipt.ID, string(raw)); err != nil {
+	saved, err := tx.ExecContext(ctx, `INSERT INTO GO_SYNC_CONFIG_CHANGES(ID,RECEIPT) VALUES(?,?)`, receipt.ID, string(raw))
+	if err != nil {
 		return SyncConfigReceipt{}, err
 	}
+	if n, err := saved.RowsAffected(); err != nil || n != 1 {
+		return SyncConfigReceipt{}, ErrState
+	}
 	if review.Action == "restore" {
-		if _, err := tx.ExecContext(ctx, `UPDATE GO_SYNC_CONFIG_CHANGES SET RESTORE=? WHERE ID=? AND RESTORE=''`, receipt.ID, review.RestoreID); err != nil {
+		restored, err := tx.ExecContext(ctx, `UPDATE GO_SYNC_CONFIG_CHANGES SET RESTORE=? WHERE ID=? AND RESTORE=''`, receipt.ID, review.RestoreID)
+		if err != nil {
 			return SyncConfigReceipt{}, err
+		}
+		if n, err := restored.RowsAffected(); err != nil || n != 1 {
+			return SyncConfigReceipt{}, ErrState
 		}
 	}
 	if err := pauseMonitorControl(ctx, tx, "sync configuration changed; explicit reactivation required"); err != nil {

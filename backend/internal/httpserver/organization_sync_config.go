@@ -228,6 +228,12 @@ func (api organizationAPI) reviewSyncConfig(ctx context.Context, input syncConfi
 				if err != nil {
 					return fail(422, "local destination/unknown paths must be absolute and safe")
 				}
+				if field.key == "destination" && (input.Patch.Source != nil || input.Patch.Dest != nil) {
+					source, err := configuredSyncPath(r.Source)
+					if err == nil && insideSyncPath(source, physical) {
+						return fail(422, "destination must be outside the source directory")
+					}
+				}
 				review.Roots = append(review.Roots, field.key+":"+physical)
 				if info, err := os.Stat(physical); err == nil && !info.IsDir() {
 					return fail(422, "configured destination must be a directory, not a file")
@@ -460,6 +466,31 @@ func (api organizationAPI) serveSyncCompatMutation(w http.ResponseWriter, r *htt
 	if !api.recordsAuthorized(w, r) {
 		return
 	}
+	allowed := syncCompatKeys(action)
+	values, ok := decodeSyncCompat(w, r, allowed)
+	if !ok {
+		return
+	}
+	claims, err := api.auth.service.VerifyToken(r.Header.Get("Authorization"))
+	if err != nil {
+		writeAPIError(w, 401, 401, "invalid authorization")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	receipt, failure, err := api.changeSyncConfig(ctx, action, values, claims.Username)
+	if failure != nil {
+		writeAPIError(w, failure.status, failure.status, failure.message)
+		return
+	}
+	if err != nil {
+		writeOrganizationError(w, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "msg": "", "data": receipt})
+}
+
+func syncCompatKeys(action string) map[string]bool {
 	allowed := map[string]bool{"sid": true, "confirmInvalidateJobs": true}
 	if action == "update" {
 		for _, key := range []string{"from", "to", "unknown", "syncmod", "compatibility", "rename", "enabled", "locating", "note"} {
@@ -469,10 +500,10 @@ func (api organizationAPI) serveSyncCompatMutation(w http.ResponseWriter, r *htt
 	if action == "status" {
 		allowed["flag"], allowed["checked"] = true, true
 	}
-	values, ok := decodeSyncCompat(w, r, allowed)
-	if !ok {
-		return
-	}
+	return allowed
+}
+
+func syncCompatInput(action string, values map[string]string) (syncConfigInput, *recognitionFailure) {
 	input := syncConfigInput{Action: action, ID: values["sid"]}
 	parseBool := func(value string) (bool, bool) {
 		switch value {
@@ -486,8 +517,7 @@ func (api organizationAPI) serveSyncCompatMutation(w http.ResponseWriter, r *htt
 	if value, exists := values["confirmInvalidateJobs"]; exists {
 		b, ok := parseBool(value)
 		if !ok {
-			writeAPIError(w, 400, 400, "invalid pending-job confirmation")
-			return
+			return input, &recognitionFailure{400, "invalid pending-job confirmation"}
 		}
 		input.ConfirmInvalidateJobs = b
 	}
@@ -497,8 +527,7 @@ func (api organizationAPI) serveSyncCompatMutation(w http.ResponseWriter, r *htt
 			input.ID = ""
 		}
 		if _, ok := values["from"]; !ok {
-			writeAPIError(w, 400, 400, "source is required")
-			return
+			return input, &recognitionFailure{400, "source is required"}
 		}
 		for key, out := range map[string]**string{"from": &input.Patch.Source, "to": &input.Patch.Dest, "unknown": &input.Patch.Unknown, "syncmod": &input.Patch.Mode, "note": &input.Patch.Note} {
 			if value, exists := values[key]; exists {
@@ -510,8 +539,7 @@ func (api organizationAPI) serveSyncCompatMutation(w http.ResponseWriter, r *htt
 			if value, exists := values[key]; exists {
 				b, ok := parseBool(value)
 				if !ok {
-					writeAPIError(w, 400, 400, "sync switches must be explicit 0/1 or booleans")
-					return
+					return input, &recognitionFailure{400, "sync switches must be explicit 0/1 or booleans"}
 				}
 				copy := b
 				*out = &copy
@@ -520,8 +548,7 @@ func (api organizationAPI) serveSyncCompatMutation(w http.ResponseWriter, r *htt
 	} else if action == "status" {
 		b, ok := parseBool(values["checked"])
 		if !ok {
-			writeAPIError(w, 400, 400, "checked must be explicit 0/1")
-			return
+			return input, &recognitionFailure{400, "checked must be explicit 0/1"}
 		}
 		switch values["flag"] {
 		case "enable":
@@ -533,30 +560,24 @@ func (api organizationAPI) serveSyncCompatMutation(w http.ResponseWriter, r *htt
 		case "locating":
 			input.Patch.Locating = &b
 		default:
-			writeAPIError(w, 400, 400, "unsupported sync switch")
-			return
+			return input, &recognitionFailure{400, "unsupported sync switch"}
 		}
 	}
-	claims, err := api.auth.service.VerifyToken(r.Header.Get("Authorization"))
-	if err != nil {
-		writeAPIError(w, 401, 401, "invalid authorization")
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	review, failure := api.reviewSyncConfig(ctx, input, claims.Username)
+	return input, nil
+}
+
+func (api organizationAPI) changeSyncConfig(ctx context.Context, action string, values map[string]string, actor string) (organization.SyncConfigReceipt, *recognitionFailure, error) {
+	input, failure := syncCompatInput(action, values)
 	if failure != nil {
-		writeAPIError(w, failure.status, failure.status, failure.message)
-		return
+		return organization.SyncConfigReceipt{}, failure, nil
+	}
+	review, failure := api.reviewSyncConfig(ctx, input, actor)
+	if failure != nil {
+		return organization.SyncConfigReceipt{}, failure, nil
 	}
 	if len(review.Jobs) > 0 && !input.ConfirmInvalidateJobs {
-		writeAPIError(w, 409, 409, "pending sync jobs require explicit invalidation confirmation; inspect their saved state first")
-		return
+		return organization.SyncConfigReceipt{}, &recognitionFailure{409, "pending sync jobs require explicit invalidation confirmation; inspect their saved state first"}, nil
 	}
 	receipt, err := api.records.ApplySyncConfig(ctx, review, input.ConfirmInvalidateJobs)
-	if err != nil {
-		writeOrganizationError(w, err)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "msg": "", "data": receipt})
+	return receipt, nil, err
 }

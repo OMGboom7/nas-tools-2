@@ -22,6 +22,11 @@ def run_go_helper(*args, payload=None, timeout=15):
                           stderr=subprocess.DEVNULL, check=True, timeout=timeout).stdout
 
 
+def sync_paths(action="get_sync_path", data=None):
+    payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()
+    return json.loads(run_go_helper("sync-paths", action, payload=payload, timeout=35))
+
+
 def download_settings(action, data=None):
     try:
         payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()

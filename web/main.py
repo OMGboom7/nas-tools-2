@@ -701,7 +701,7 @@ def service():
     # 所有规则组
     RuleGroups = Filter().get_rule_groups()
     # 所有同步目录
-    SyncPaths = Sync().get_sync_path_conf()
+    SyncPaths = WebAction.get_sync_path()["result"]
 
     # 所有服务
     Services = current_user.get_services()
@@ -903,7 +903,7 @@ def customwords():
 @login_required
 def directorysync():
     RmtModeDict = WebAction().get_rmt_modes()
-    SyncPaths = Sync().get_sync_path_conf()
+    SyncPaths = WebAction.get_sync_path()["result"]
     return render_template("setting/directorysync.html",
                            SyncPaths=SyncPaths,
                            SyncCount=len(SyncPaths),
@@ -1142,7 +1142,7 @@ def dirlist():
                 dirs = [os.path.join("/", f) for f in os.listdir("/")]
         elif in_dir == "*SYNC-FOLDERS*":
             sync_dirs = []
-            for id, conf in Sync().get_sync_path_conf().items():
+            for id, conf in WebAction.get_sync_path()["result"].items():
                 sync_dirs.append(conf["from"])
                 sync_dirs.append(conf["to"])
             dirs = list(set(sync_dirs))
