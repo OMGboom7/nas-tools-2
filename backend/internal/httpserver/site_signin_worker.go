@@ -38,6 +38,7 @@ type siteSigninAPI struct {
 	maintenance   func(bool) error
 	subscriptions *subscriptionSearchRunner
 	removal       *chatRemovalService
+	organizer     *organizationAPI
 	store         *sitesignin.Store
 	login         *siteLoginAPI
 	system        *systemconfig.Store

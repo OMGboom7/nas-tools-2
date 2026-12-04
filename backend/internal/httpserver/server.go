@@ -601,6 +601,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("GET /api/v1/organization/unknown", organizer.serveUnknown)
 	mux.HandleFunc("POST /api/v1/organization/unknown/list", organizer.serveCompatUnknownList)
 	mux.HandleFunc("POST /api/v1/organization/unknown/delete", organizer.serveCompatUnknownDelete)
+	mux.HandleFunc("GET /api/v1/organization/unknown/redo/chat/{job}", organizer.chatRedoRecords)
 	mux.HandleFunc("POST /api/v1/organization/unknown/redo", organizer.serveLegacyRedo)
 	mux.HandleFunc("POST /api/v1/organization/unknown/redo/plan", organizer.serveLegacyRedoPreview)
 	mux.HandleFunc("GET /api/v1/organization/legacy/batches/{id}", organizer.serveLegacyBatch)
@@ -786,6 +787,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	rssRunner.siteLogin = nativeSiteLogin
 	nativeSiteSignin := &siteSigninAPI{subscriptions: subscriptionRunner, store: nativeSiteSignins, login: nativeSiteLogin, system: nativeSystemConfig, channels: nativeNotifications, cache: &sitesignin.FileCache{Directory: filepath.Dir(cfg.ApplicationConfigPath)}}
 	if cfg.DisableLegacy && organizationJobs != nil {
+		nativeSiteSignin.organizer = &organizer
 		nativeSiteSignin.maintenance = maintenance
 		nativeSiteSignin.removal = &chatRemovalService{cfg.ApplicationConfigPath, subscriptions, downloads}
 	}

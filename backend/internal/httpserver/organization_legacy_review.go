@@ -72,7 +72,7 @@ func (api organizationAPI) serveLegacyRedoPreview(w http.ResponseWriter, r *http
 	plans := make([]organizationPlan, len(selectors))
 	failures := make([]*recognitionFailure, len(selectors))
 	for i, selector := range selectors {
-		plans[i], failures[i] = api.legacyRedoPlan(ctx, input.Flag, selector.ID, claims.Username)
+		plans[i], failures[i] = api.requestedRedoPlan(ctx, input, selector.ID, claims.Username)
 	}
 	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "data": makeLegacyRedoReview(input.Flag, selectors, plans, failures)})
 }

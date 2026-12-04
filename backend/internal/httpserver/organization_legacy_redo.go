@@ -13,6 +13,7 @@ import (
 )
 
 type legacyRedoInput struct {
+	ChatRequest                string          `json:"chatRequest,omitempty"`
 	Flag                       string          `json:"flag"`
 	IDs                        json.RawMessage `json:"ids"`
 	ConfirmSourceRemoval       bool            `json:"confirmSourceRemoval"`
@@ -128,6 +129,10 @@ func decodeLegacyRedo(w http.ResponseWriter, r *http.Request) (legacyRedoInput, 
 	} // Old REST help spelling.
 	if input.Flag != "unidentification" && input.Flag != "history" {
 		writeAPIError(w, 400, 400, "select unknown or historical re-identification")
+		return input, false
+	}
+	if input.ChatRequest != "" && (input.Flag != "unidentification" || !validChatRedoKey(input.ChatRequest)) {
+		writeAPIError(w, 400, 400, "invalid chat re-identification request")
 		return input, false
 	}
 	return input, true
@@ -248,6 +253,10 @@ func (api organizationAPI) serveLegacyRedo(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
+	if input.ChatRequest != "" && len(input.ReviewFingerprint) != 64 {
+		writeAPIError(w, 400, 400, "请先审核聊天请求中的记录")
+		return
+	}
 	selectors, err := legacyUnknownIDs(input.IDs)
 	if err != nil {
 		writeAPIError(w, 400, 400, "invalid re-identification IDs")
@@ -271,7 +280,7 @@ func (api organizationAPI) serveLegacyRedo(w http.ResponseWriter, r *http.Reques
 	plans := make([]organizationPlan, len(selectors))
 	failures := make([]*recognitionFailure, len(selectors))
 	for i, selector := range selectors {
-		plans[i], failures[i] = api.legacyRedoPlan(ctx, input.Flag, selector.ID, claims.Username)
+		plans[i], failures[i] = api.requestedRedoPlan(ctx, input, selector.ID, claims.Username)
 		if failures[i] == nil && len(plans[i].partitions) > 1 && (len(input.ReviewFingerprint) != 64 || !input.ConfirmOldExecutorsStopped) {
 			writeAPIError(w, 400, 400, "multi-target execution requires fresh full-scope review and stopped-writer confirmation before any reservation")
 			return
@@ -303,7 +312,7 @@ func (api organizationAPI) serveLegacyRedo(w http.ResponseWriter, r *http.Reques
 			// Bind the source/configuration/TMDB/old-row snapshot a second time
 			// immediately before reservation. Direct POST is the legacy transfer
 			// request, not an automatic startup retry or a readonly-preview result.
-			fresh, f := api.legacyRedoPlan(ctx, input.Flag, selector.ID, claims.Username)
+			fresh, f := api.requestedRedoPlan(ctx, input, selector.ID, claims.Username)
 			failure = f
 			if failure == nil && fresh.Fingerprint != plans[i].Fingerprint {
 				failure = &recognitionFailure{409, "source or plan changed; review a fresh request"}

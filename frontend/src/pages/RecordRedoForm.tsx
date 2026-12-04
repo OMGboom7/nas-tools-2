@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, executeRecordRedo, organizationMovesSource, previewRecordRedo, type OrganizationRedoInput, type OrganizationRedoResult, type OrganizationRedoReview } from "../api/client";
+import { ApiError, getChatRedoRecords, executeRecordRedo, organizationMovesSource, previewRecordRedo, type OrganizationRedoInput, type OrganizationRedoResult, type OrganizationRedoReview } from "../api/client";
 import { RemoteTransferConsent } from "../components/RemoteTransferConsent";
 
-type Props={token:string;enabled:boolean;onChanged:(id:string)=>Promise<void>;onSessionExpired:()=>void};
+type Props={chatRequest?:string;token:string;enabled:boolean;onChanged:(id:string)=>Promise<void>;onSessionExpired:()=>void};
 
-export function RecordRedoForm({token,enabled,onChanged,onSessionExpired}:Props){
+export function RecordRedoForm({chatRequest,token,enabled,onChanged,onSessionExpired}:Props){
+  const [cursor,setCursor]=useState("0"),[nextCursor,setNextCursor]=useState("");
   const [flag,setFlag]=useState<OrganizationRedoInput["flag"]>("unidentification");
   const [ids,setIDs]=useState("");
   const [review,setReview]=useState<OrganizationRedoReview|null>(null);
@@ -21,15 +22,30 @@ export function RecordRedoForm({token,enabled,onChanged,onSessionExpired}:Props)
   function clearConsent(){setConfirmed(false);setSourceRemoval(false);setExclusive(false);setRecovery(false);setStopped(false);}
   function invalidate(){generation.current++;setReview(null);clearConsent();setError("");}
   useEffect(()=>{generation.current++;inFlight.current=false;setFlag("unidentification");setIDs("");setReview(null);setResults([]);clearConsent();setBusy(false);setError("");return()=>{generation.current++;};},[token]);
+  useEffect(()=>{
+    if(!chatRequest)return;
+    document.getElementById("record-redo")?.scrollIntoView?.();
+    const version=++generation.current;
+    setBusy(true);setReview(null);setResults([]);setIDs("");setNextCursor("");clearConsent();setError("");
+    getChatRedoRecords(token,chatRequest,cursor).then(page=>{
+      if(version!==generation.current)return;
+      setIDs(page.ids.join(", "));setNextCursor(page.more?page.ids.at(-1) || "":"");
+    }).catch(err=>{
+      if(version!==generation.current)return;
+      if(err instanceof ApiError && err.code===401)onSessionExpired();else setError(err instanceof Error?err.message:"无法读取聊天请求");
+    }).finally(()=>{if(version===generation.current)setBusy(false);});
+    return ()=>{generation.current++;};
+  },[token,chatRequest,cursor]);
   async function operate(execute:boolean){
     if(!enabled || inFlight.current || execute&&(!review||!confirmed||moves&&!sourceRemoval||remote&&(!exclusive||!recovery)||stoppedRequired&&!stopped))return;
     inFlight.current=true;const version=++generation.current;setBusy(true);setError("");
-    const input:OrganizationRedoInput={flag,ids:ids.trim().split(/[\s,，]+/).filter(Boolean)};
+    const input:OrganizationRedoInput={flag,...(chatRequest?{chatRequest}:{}),ids:ids.trim().split(/[\s,，]+/).filter(Boolean)};
     try{
       if(!execute){setReview(null);setResults([]);clearConsent();const next=await previewRecordRedo(token,input);if(version===generation.current)setReview(next);}
       else{
         const outcome=await executeRecordRedo(token,input,review!,confirmed,sourceRemoval,stoppedRequired?{confirmRemoteExclusive:exclusive,confirmRemoteRecoveryCopy:recovery,confirmOldExecutorsStopped:stopped}:undefined);
         if(version!==generation.current)return;
+        if(chatRequest)setIDs(outcome.results.filter(item=>item.code!==0).map(item=>item.id).join(", "));
         setResults(outcome.results);setReview(null);clearConsent();
         if(!outcome.success)setError(outcome.message || "部分记录未完成；核对逐记录结果，不重跑已保存任务。");
         await onChanged(outcome.results.find(item=>item.jobId)?.jobId || "");
@@ -40,13 +56,16 @@ export function RecordRedoForm({token,enabled,onChanged,onSessionExpired}:Props)
       clearConsent();if(execute){setReview(null);try{await onChanged("");}catch{/* Never replay a lost mutation. */}}
     }finally{if(version===generation.current){inFlight.current=false;setBusy(false);}}
   }
-  return <section aria-label="沿用旧方式重新识别">
+  return <section id="record-redo" aria-label="沿用旧方式重新识别">
     <h2>沿用旧方式重新识别</h2><p>按每条旧记录的原来源、明确目的与字面方式重新识别；无旧方式时使用当前默认方式。保留原历史和已发布媒体，原来源丢失不会改用目标。不重置已处理记录；不确定任务须在原账本恢复。</p>
     {error&&<p role="alert">{error}</p>}
     <fieldset disabled={!enabled||busy}>
+      {chatRequest?<><p>{busy?"正在处理聊天请求…":ids?`本批待审核记录：${ids}`:"此请求下当前没有待审核记录。"}</p>
+        {nextCursor&&<button type="button" onClick={()=>setCursor(nextCursor)}>下一批待审核记录</button>}
+        {cursor!=="0"&&<button type="button" onClick={()=>setCursor("0")}>返回首批</button>}</>:<>
       <label>记录类型<select value={flag} onChange={e=>{setFlag(e.target.value as OrganizationRedoInput["flag"]);invalidate();}}><option value="unidentification">未识别记录（含已处理）</option><option value="history">原历史</option></select></label>
-      <label>完整记录 ID（空格或逗号分隔，最多 100 条）<input value={ids} maxLength={2100} onChange={e=>{setIDs(e.target.value);invalidate();}}/></label>
-      <button type="button" onClick={()=>void operate(false)}>只读审核原记录与新计划</button>
+      <label>完整记录 ID（空格或逗号分隔，最多 100 条）<input value={ids} maxLength={2100} onChange={e=>{setIDs(e.target.value);invalidate();}}/></label></>}
+      <button type="button" disabled={!ids.trim()} onClick={()=>void operate(false)}>只读审核原记录与新计划</button>
     </fieldset>
     {review&&<div>
       <p>只有下列可用计划会执行；失败项保持原状，每条记录单独保留结果，不将部分成功当作整批完成。</p>

@@ -1758,7 +1758,15 @@ async function executeIdentification(token:string,input:OrganizationRenameInput|
   return result.data;
 }
 
-export type OrganizationRedoInput={flag:"unidentification"|"history";ids:string[]};
+export async function getChatRedoRecords(token:string, job:string, after="0"):Promise<{ids:string[];more:boolean}>{
+  if (!libraryHash(job) || !/^[0-9]{1,19}$/.test(after)) throw new ApiError("无效的聊天请求",400);
+  const result=await readResponse<{ids:string[];more:boolean}>(await fetch(`/api/v1/organization/unknown/redo/chat/${job}?after=${after}`,{headers:{Authorization:token}}));
+  if (!result.success || !result.data || !Array.isArray(result.data.ids) || result.data.ids.length>100 || typeof result.data.more!=="boolean") throw new ApiError(result.message || "无法读取待审核记录",result.code);
+  if (result.data.ids.length) validateRedoIDs({flag:"unidentification",ids:result.data.ids});
+  return result.data;
+}
+
+export type OrganizationRedoInput={chatRequest?:string;flag:"unidentification"|"history";ids:string[]};
 export type OrganizationRedoReview={flag:OrganizationRedoInput["flag"];fingerprint:string;items:Array<{id:string;plan?:OrganizationPlan;sourceRoot?:string;targetRoot?:string;code:number;message?:string}>};
 export type OrganizationRedoResult={id:string;batchId?:string;jobs?:string[];jobId?:string;state:string;code:number;message?:string};
 function validateRedoIDs(input:OrganizationRedoInput){

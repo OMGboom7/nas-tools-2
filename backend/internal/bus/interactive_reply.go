@@ -13,7 +13,7 @@ import (
 
 func InteractiveReplyKind(kind string) bool {
 	switch kind {
-	case "site_signin_ack", "douban_sync_ack", "transfer_cache_ack", "rss_cache_ack", "system_update_ack", "system_update_result", "subscription_rss_ack", "subscription_rss_result", "subscription_search_ack", "subscription_search_result", "chat_auto_remove_ack", "chat_auto_remove_result":
+	case "site_signin_ack", "douban_sync_ack", "transfer_cache_ack", "rss_cache_ack", "system_update_ack", "system_update_result", "subscription_rss_ack", "subscription_rss_result", "subscription_search_ack", "subscription_search_result", "chat_auto_remove_ack", "chat_auto_remove_result", "chat_redo_ack", "chat_redo_result":
 		return true
 	}
 	return false
@@ -32,6 +32,8 @@ func EmitInteractiveReply(ctx context.Context, tx *sql.Tx, kind, key, reference,
 		title, body = "已清理转移缓存", ""
 	case "rss_cache_ack":
 		title, body = "已清理RSS缓存", ""
+	case "chat_redo_ack":
+		title = "已收到重新识别请求"
 	case "chat_auto_remove_ack":
 		title = "已收到自动删种请求"
 	case "subscription_rss_ack":
@@ -48,7 +50,7 @@ func EmitInteractiveReply(ctx context.Context, tx *sql.Tx, kind, key, reference,
 
 func EmitChatJobResult(ctx context.Context, tx *sql.Tx, kind, key, source, user string, channelID int64, title, message string) error {
 	switch kind {
-	case "system_update_result", "subscription_rss_result", "subscription_search_result", "chat_auto_remove_result":
+	case "system_update_result", "subscription_rss_result", "subscription_search_result", "chat_auto_remove_result", "chat_redo_result":
 		return emitReply(ctx, tx, kind, key, key, source, user, channelID, title, message)
 	}
 	return ErrState

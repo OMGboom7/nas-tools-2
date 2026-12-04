@@ -30,7 +30,7 @@ function currentRoute() {
   const { pathname, search } = window.location;
   const list = recommendationRoute(pathname, search);
   if (list) return list;
-  return ["/tmdbcache", "/recommend", "/discovery_person"].includes(pathname) ? pathname + search : pathname;
+  return ["/tmdbcache", "/recommend", "/discovery_person", "/organization"].includes(pathname) ? pathname + search : pathname;
 }
 
 export function App() {
@@ -98,8 +98,8 @@ export function App() {
   }
   const mediaDetail = parseMediaDetailPath(path);
   if (mediaDetail) return <Suspense fallback={<p role="status">正在加载媒体详情界面…</p>}><MediaDetailPage key={`${session.user.userid}:${mediaDetail.kind}:${mediaDetail.id}`} session={session} kind={mediaDetail.kind} id={mediaDetail.id} onNavigate={handleNavigate} onLogout={handleLogout} onSessionExpired={handleSessionExpired} /></Suspense>;
-  if (path === "/organization" && session.user.userpris.includes("媒体整理")) {
-    return <OrganizationPage session={session} currentPath="/organization" onNavigate={handleNavigate}
+  if ((path === "/organization" || path.startsWith("/organization?")) && session.user.userpris.includes("媒体整理")) {
+    return <OrganizationPage key={path} chatRedo={new URLSearchParams(path.split("?")[1]).get("chatRedo") || ""} session={session} currentPath="/organization" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
   }
   if (path === "/search" && session.user.userpris.includes("资源搜索")) {

@@ -20,6 +20,7 @@ type chatJobSpec struct {
 }
 
 var chatJobs = map[string]chatJobSpec{
+	"/utf": {"GO_CHAT_REDO", "chat-unknown-redo", "chat_redo", "重新识别", "上次重新识别已中断，请核对未识别记录和整理任务。", runChatRedo},
 	"/ptr": {"GO_CHAT_REMOVALS", "chat-auto-remove", "chat_auto_remove", "自动删种", "上次自动删种结果未确认，请核对下载器状态和删种通知。", runChatRemoval},
 	"/udt": {"GO_CHAT_UPDATES", "chat-system-update", "system_update", "系统更新", "上次更新结果未确认，请查看套件版本和日志。", runChatUpdate},
 	"/rss": {"GO_CHAT_RSS_SCANS", "chat-subscription-rss", "subscription_rss", "RSS 订阅下载", "上次 RSS 下载结果未确认，请核对订阅与下载记录。", runChatRSS},
@@ -55,6 +56,11 @@ func (spec chatJobSpec) queue(ctx context.Context, tx *sql.Tx, id, source, user 
 	}
 	if n == 0 {
 		return bus.EmitChatJobResult(ctx, tx, spec.event+"_result", id, source, user, channel, spec.title, "已有"+spec.title+"请求正在处理。")
+	}
+	if spec.event == "chat_redo" {
+		if err := freezeChatRedo(ctx, tx, id); err != nil {
+			return err
+		}
 	}
 	if spec.event == "chat_auto_remove" {
 		if err := freezeChatRemovalRules(ctx, tx, id); err != nil {
