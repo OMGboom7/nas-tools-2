@@ -1,11 +1,9 @@
 import json
 import traceback
 
-import jsonpath
 from apscheduler.executors.pool import ThreadPoolExecutor
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
-from lxml import etree
 
 import log
 from app.downloader import Downloader
@@ -16,7 +14,7 @@ from app.media.meta import MetaInfo
 from app.message import Message
 from app.searcher import Searcher
 from app.subscribe import Subscribe
-from app.utils import RequestUtils, StringUtils, ExceptionUtils
+from app.utils import StringUtils, ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType, SearchType, RssType
 from config import Config, rss_management, run_go_helper
@@ -132,12 +130,14 @@ class RssChecker(object):
         # 需要订阅的项目
         rss_subscribe_torrents = []
         # 任务信息
-        taskinfo = self.get_rsstask_info(taskid)
-        if not taskinfo:
+        reply = rss_management("worker-articles", {"id": taskid, "interval": scheduled_interval})
+        if reply.get("skipped"):
             return
-        if scheduled_interval is not None and (not taskinfo["state"] or str(taskinfo["interval"]).strip() != scheduled_interval):
+        if reply["code"]:
+            log.warn("【RssChecker】无法读取订阅源")
             return
-        rss_result = self.__parse_userrss_result(taskinfo)
+        taskinfo = reply["task"]
+        rss_result = reply["data"]
         if len(rss_result) == 0:
             log.warn("【RssChecker】%s 未下载到数据" % taskinfo.get("name"))
             return
@@ -338,236 +338,12 @@ class RssChecker(object):
         if counter:
             _rss_history("increment", id=int(taskid), count=counter)
 
-    def __parse_userrss_result(self, taskinfo):
-        """
-        获取RSS链接数据，根据PARSER进行解析获取返回结果
-        """
-        task_name = taskinfo.get("name")
-        rss_urls = taskinfo.get("address")
-        rss_parsers = taskinfo.get("parser")
-        count = min(len(rss_urls), len(rss_parsers))
-        rss_result = []
-        for i in range(count):
-            rss_url = rss_urls[i]
-            if not rss_url:
-                continue
-            # 检查解析器有效性
-            rss_parser = self.get_userrss_parser(rss_parsers[i])
-            if not rss_parser:
-                log.error(f"【RssChecker】任务 {task_name} RSS地址 {rss_url} 配置解析器不存在")
-                continue
-            parser_name = rss_parser.get("name")
-            if not rss_parser.get("format"):
-                log.error(f"【RssChecker】任务 {task_name} 配置解析器 {parser_name} 格式不正确")
-                continue
-            try:
-                rss_parser_format = json.loads(rss_parser.get("format"))
-            except Exception as e:
-                ExceptionUtils.exception_traceback(e)
-                log.error(f"【RssChecker】任务 {task_name} 配置解析器 {parser_name} 不是合法的Json格式")
-                continue
-
-            # 拼装链接
-            if rss_parser.get("params"):
-                _dict = {
-                    "TMDBKEY": Config().get_config("app").get("rmt_tmdbkey")
-                }
-                try:
-                    param_url = rss_parser.get("params").format(**_dict)
-                except Exception as e:
-                    ExceptionUtils.exception_traceback(e)
-                    log.error(f"【RssChecker】任务 {task_name} 配置解析器 {parser_name} 附加参数不合法")
-                    continue
-                rss_url = "%s?%s" % (rss_url, param_url) if rss_url.find("?") == -1 else "%s&%s" % (rss_url, param_url)
-            # 请求数据
-            try:
-                ret = RequestUtils(proxies=Config().get_proxies() if taskinfo.get("proxy") else None
-                                   ).get_res(rss_url)
-                if not ret:
-                    continue
-                ret.encoding = ret.apparent_encoding
-            except Exception as e2:
-                ExceptionUtils.exception_traceback(e2)
-                continue
-            # 解析数据 XPATH
-            if rss_parser.get("type") == "XML":
-                try:
-                    result_tree = etree.XML(ret.text.encode("utf-8"))
-                    item_list = result_tree.xpath(rss_parser_format.get("list")) or []
-                    for item in item_list:
-                        rss_item = {}
-                        for key, attr in rss_parser_format.get("item", {}).items():
-                            if attr.get("path"):
-                                if attr.get("namespaces"):
-                                    value = item.xpath("//ns:%s" % attr.get("path"),
-                                                       namespaces={"ns": attr.get("namespaces")})
-                                else:
-                                    value = item.xpath(attr.get("path"))
-                            elif attr.get("value"):
-                                value = attr.get("value")
-                            else:
-                                continue
-                            if value:
-                                rss_item.update({key: value[0]})
-                        rss_item.update({"address_index": i+1})
-                        rss_result.append(rss_item)
-                except Exception as err:
-                    ExceptionUtils.exception_traceback(err)
-                    log.error(f"【RssChecker】任务 {task_name} RSS地址 {rss_url} 获取的订阅报文无法解析：{str(err)}")
-                    continue
-            elif rss_parser.get("type") == "JSON":
-                try:
-                    result_json = json.loads(ret.text)
-                except Exception as err:
-                    ExceptionUtils.exception_traceback(err)
-                    log.error(f"【RssChecker】任务 {task_name} RSS地址 {rss_url} 获取的订阅报文不是合法的Json格式：{str(err)}")
-                    continue
-                item_list = jsonpath.jsonpath(result_json, rss_parser_format.get("list"))[0]
-                if not isinstance(item_list, list):
-                    log.error(f"【RssChecker】任务 {task_name} RSS地址 {rss_url} 获取的订阅报文list后不是列表")
-                    continue
-                for item in item_list:
-                    rss_item = {}
-                    for key, attr in rss_parser_format.get("item", {}).items():
-                        if attr.get("path"):
-                            value = jsonpath.jsonpath(item, attr.get("path"))
-                        elif attr.get("value"):
-                            value = attr.get("value")
-                        else:
-                            continue
-                        if value:
-                            rss_item.update({key: value[0]})
-                    rss_item.update({"address_index": i+1})
-                    rss_result.append(rss_item)
-        return rss_result
-
     @staticmethod
     def get_userrss_parser(pid=None):
         reply = rss_management("get_rssparser", {"id": pid})
         if reply["code"]:
             raise RuntimeError("无法读取 RSS 解析器")
         return reply["detail"]
-
-    def get_rss_articles(self, taskid):
-        """
-        查看自定义RSS报文
-        :param taskid: 自定义RSS的ID
-        """
-        if not taskid:
-            return
-        # 下载订阅的文章列表
-        rss_articles = []
-        # 任务信息
-        taskinfo = self.get_rsstask_info(taskid)
-        if not taskinfo:
-            return
-        rss_result = self.__parse_userrss_result(taskinfo)
-        if len(rss_result) == 0:
-            return []
-        processed = _rss_processed(taskinfo["uses"], rss_result)
-        for res, already_processed in zip(rss_result, processed, strict=True):
-            try:
-                # 种子名
-                title = res.get('title')
-                if not title:
-                    continue
-                # 种子链接
-                enclosure = res.get('enclosure')
-                # 种子页面
-                link = res.get('link')
-                # 副标题
-                description = res.get('description')
-                # 种子大小
-                size = StringUtils.str_filesize(res.get('size'))
-                # 发布日期
-                date = StringUtils.unify_datetime_str(res.get('date')) or ""
-                # 年份
-                year = str(res.get("year") or "")[:4]
-                # 检查是不是处理过
-                finish_flag = already_processed
-                # 信息聚合
-                params = {
-                    "title": title,
-                    "link": link,
-                    "enclosure": enclosure,
-                    "size": size,
-                    "description": description,
-                    "date": date,
-                    "finish_flag": finish_flag,
-                    "year": year,
-                    "address_index": res.get("address_index")
-                }
-                if params not in rss_articles:
-                    rss_articles.append(params)
-            except Exception as e:
-                ExceptionUtils.exception_traceback(e)
-                log.error("【RssChecker】获取RSS报文发生错误：%s - %s" % (str(e), traceback.format_exc()))
-        return sorted(rss_articles, key=lambda x: x['date'], reverse=True)
-
-    def test_rss_articles(self, taskid, title):
-        """
-        测试RSS报文
-        :param taskid: 自定义RSS的ID
-        :param title: RSS报文title
-        """
-        # 任务信息
-        taskinfo = self.get_rsstask_info(taskid)
-        if not taskinfo:
-            return
-        # 识别种子名称，开始搜索TMDB
-        media_info = MetaInfo(title=title)
-        cache_info = self.media.get_cache_info(media_info)
-        if cache_info.get("id"):
-            # 有缓存，直接使用缓存
-            media_info.tmdb_id = cache_info.get("id")
-            media_info.type = cache_info.get("type")
-            media_info.title = cache_info.get("title")
-            media_info.year = cache_info.get("year")
-        else:
-            media_info = self.media.get_media_info(title=title)
-            if not media_info:
-                log.warn("【RssChecker】%s 识别媒体信息出错！" % title)
-        # 检查是否匹配
-        filter_args = {
-            "include": taskinfo.get("include"),
-            "exclude": taskinfo.get("exclude"),
-            "rule": taskinfo.get("filter") if taskinfo.get("uses") == "D" else None
-        }
-        match_flag, res_order, match_msg = self.filter.check_torrent_filter(meta_info=media_info,
-                                                                            filter_args=filter_args)
-        # 未匹配
-        if not match_flag:
-            log.info(f"【RssChecker】{match_msg}")
-        else:
-            log.info("【RssChecker】%s 识别为 %s %s 匹配成功" % (
-                title,
-                media_info.get_title_string(),
-                media_info.get_season_episode_string()))
-        media_info.set_torrent_info(res_order=res_order)
-        # 检查是否已存在
-        no_exists = {}
-        exist_flag = False
-        if not media_info.tmdb_id:
-            log.info("【RssChecker】%s 识别为 %s 未匹配到媒体信息" % (title, media_info.get_name()))
-        else:
-            if media_info.type == MediaType.MOVIE:
-                exist_flag, no_exists, _ = self.downloader.check_exists_medias(meta_info=media_info,
-                                                                               no_exists=no_exists)
-                if exist_flag:
-                    log.info("【RssChecker】电影 %s 已存在" % media_info.get_title_string())
-            else:
-                exist_flag, no_exists, _ = self.downloader.check_exists_medias(meta_info=media_info,
-                                                                               no_exists=no_exists)
-                if exist_flag:
-                    # 已全部存在
-                    if not no_exists or not no_exists.get(
-                            media_info.tmdb_id):
-                        log.info("【RssChecker】电视剧 %s %s 已存在" % (
-                            media_info.get_title_string(), media_info.get_season_episode_string()))
-                if no_exists.get(media_info.tmdb_id):
-                    log.info("【RssChecker】%s 缺失季集：%s"
-                             % (media_info.get_title_string(), no_exists.get(media_info.tmdb_id)))
-        return media_info, match_flag, exist_flag
 
     def download_rss_articles(self, taskid, articles):
         """

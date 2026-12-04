@@ -705,7 +705,8 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("/api/v1/subscription-file-selections/", subscriptionRunner.editionFallback)
 	rssRunner.refresh = &subscriptionRefreshAPI{service: subscriptions, auth: nativeAuth, pureGo: cfg.DisableLegacy}
 	mux.HandleFunc("POST /api/v1/subscriptions/refresh", rssRunner.refresh.serveHTTP)
-	mux.HandleFunc("POST /api/v1/rss/name/test", (rssNameAPI{tasks: nativeRSSTasks, filters: nativeFilters, recognition: mediaNameAPI{service: subscriptions, categories: mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}}}).serveHTTP)
+	rssNames := rssNameAPI{tasks: nativeRSSTasks, filters: nativeFilters, recognition: rssRunner.recognition}
+	mux.HandleFunc("POST /api/v1/rss/name/test", rssNames.serveHTTP)
 	mux.HandleFunc("POST /api/v1/service/name/test", (mediaNameAPI{service: subscriptions, categories: mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}}).serveHTTP)
 	mux.HandleFunc("GET /api/v1/service/mediainfo", (mediaNameAPI{service: subscriptions, categories: mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}}).serveAPIKey)
 	mux.HandleFunc("/api/v1/service/mediainfo", func(response http.ResponseWriter, request *http.Request) {
@@ -1107,6 +1108,10 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
 	if nativeAuth != nil && nativeRSSTasks != nil && nativeRSSParsers != nil {
 		api := rssTaskAPI{tasks: nativeRSSTasks, parsers: nativeRSSParsers, filters: nativeFilters}
+		reader := rssArticleReader{preview: rssRunner.preview, names: rssNames}
+		for cmd := range rssArticleCommands {
+			commandHandlers[cmd] = reader.handler(nativeAuth, cmd)
+		}
 		for cmd := range rssManagementPaths {
 			commandHandlers[cmd] = api.managementHandler(nativeAuth, cmd)
 		}

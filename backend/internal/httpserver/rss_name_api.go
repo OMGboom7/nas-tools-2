@@ -31,13 +31,17 @@ func (api rssNameAPI) serveHTTP(response http.ResponseWriter, request *http.Requ
 		writeAPIError(response, 400, 400, "invalid RSS name test request")
 		return
 	}
-	id, err := strconv.ParseInt(request.Form.Get("taskid"), 10, 64)
-	title := request.Form.Get("title")
+	status, reply := api.testTitle(request.Context(), request.Form.Get("taskid"), request.Form.Get("title"))
+	writeJSON(response, status, reply)
+}
+
+func (api rssNameAPI) testTitle(parent context.Context, taskID, title string) (int, map[string]any) {
+	id, err := strconv.ParseInt(taskID, 10, 64)
+
 	if err != nil || id <= 0 || strings.TrimSpace(title) == "" || len(title) > 64<<10 {
-		writeAPIError(response, 400, 400, "invalid RSS name test parameters")
-		return
+		return rssFailure(400, "invalid RSS name test parameters")
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
 	defer cancel()
 	task, err := api.tasks.Get(ctx, id)
 	if err != nil {
@@ -45,17 +49,14 @@ func (api rssNameAPI) serveHTTP(response http.ResponseWriter, request *http.Requ
 		if errors.Is(err, rsstaskconfig.ErrNotFound) {
 			status = 404
 		}
-		writeAPIError(response, status, status, "RSS task is unavailable")
-		return
+		return rssFailure(status, "RSS task is unavailable")
 	}
 	result, failure := api.recognition.recognizeKind(ctx, title, "", "")
 	if failure != nil {
-		writeAPIError(response, failure.status, failure.status, failure.message)
-		return
+		return rssFailure(failure.status, failure.message)
 	}
 	if result == nil {
-		writeUnrecognizedMedia(response)
-		return
+		return 200, map[string]any{"code": 0, "data": map[string]any{"name": "无法识别"}}
 	}
 	matched := true
 	for _, condition := range []struct {
@@ -66,18 +67,15 @@ func (api rssNameAPI) serveHTTP(response http.ResponseWriter, request *http.Requ
 			continue
 		}
 		if len(condition.pattern) > 16<<10 {
-			writeAPIError(response, 422, 422, "RSS condition too large")
-			return
+			return rssFailure(422, "RSS condition too large")
 		}
 		compiled, err := regexcompat.Compile(condition.pattern, regexp2.IgnoreCase)
 		if err != nil {
-			writeAPIError(response, 422, 422, "invalid RSS condition")
-			return
+			return rssFailure(422, "invalid RSS condition")
 		}
 		match, err := compiled.MatchString(text(result.data["rev_string"]))
 		if err != nil {
-			writeAPIError(response, 422, 422, "RSS condition matching failed")
-			return
+			return rssFailure(422, "RSS condition matching failed")
 		}
 		matched = matched && (match != condition.exclude)
 	}
@@ -85,14 +83,12 @@ func (api rssNameAPI) serveHTTP(response http.ResponseWriter, request *http.Requ
 	if task.Uses == "D" && task.Filter != "" {
 		group, err = strconv.ParseInt(task.Filter, 10, 64)
 		if err != nil || group < -1 {
-			writeAPIError(response, 422, 422, "invalid RSS rule group")
-			return
+			return rssFailure(422, "invalid RSS rule group")
 		}
 	}
 	filter, err := api.filters.Match(ctx, group, filterconfig.TorrentMetadata{Title: text(result.data["rev_string"]), Movie: result.kind == "movie", Episodes: result.meta.Episodes.Count})
 	if err != nil {
-		writeAPIError(response, 422, 422, "RSS rule matching failed")
-		return
+		return rssFailure(422, "RSS rule matching failed")
 	}
 	matched = matched && filter.Matched
 	coverage, err := api.recognition.service.nativeMediaExistence(ctx, result.meta, result.detail, result.kind, result.libraryCategory)
@@ -104,9 +100,8 @@ func (api rssNameAPI) serveHTTP(response http.ResponseWriter, request *http.Requ
 		if errors.Is(err, mediaserver.ErrUnknownCoverage) {
 			status, message = 422, "season episode totals are unavailable"
 		}
-		writeAPIError(response, status, status, message)
-		return
+		return rssFailure(status, message)
 	}
 	result.data["match_flag"], result.data["exist_flag"] = matched, coverage.Complete
-	writeJSON(response, 200, map[string]any{"code": 0, "data": result.data})
+	return 200, map[string]any{"code": 0, "data": result.data}
 }

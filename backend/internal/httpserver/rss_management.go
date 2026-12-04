@@ -147,6 +147,10 @@ func RSSManagementCommand(ctx context.Context, path, cmd string, in io.Reader, o
 	if err != nil {
 		return err
 	}
+	switch cmd {
+	case "list_rss_articles", "rss_article_test", "worker-articles":
+		return readClassicRSSArticles(ctx, path, cmd, data, out)
+	}
 	release, err := backuprestore.HoldStartup(path)
 	if err != nil {
 		return err

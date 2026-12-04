@@ -23,21 +23,162 @@ type Task = {
   filter_args: { restype?: string; pix?: string; team?: string };
 };
 type History = { title: string; downloader: string; date: string };
-type Reply<T> = { code: number; detail?: T; data?: History[]; msg?: string; message?: string };
+type Reply<T, D> = { code: number; detail?: T; data?: D; msg?: string; message?: string };
 type Props = { token: string; parsersPage: boolean; onNavigate: (path: string) => void; onSessionExpired: () => void };
 
-async function command<T>(token: string, cmd: string, data: object = {}): Promise<Reply<T>> {
+async function command<T, D = History[]>(token: string, cmd: string, data: object = {}): Promise<Reply<T, D>> {
   const response = await fetch("/do", {
     method: "POST",
     headers: { Authorization: token, "Content-Type": "application/json" },
     body: JSON.stringify({ cmd, data }),
   });
-  const reply: Reply<T> = await response.json();
-  if (response.ok && cmd === "list_rss_history" && reply.code === 1 && reply.msg === "无下载记录")
-    return { code: 0, data: [] };
+  const reply: Reply<T, D> = await response.json();
+  if (response.ok && cmd === "list_rss_history" && reply.code === 1 && reply.msg === "无下载记录") return { code: 0 };
+  if (response.ok && cmd === "list_rss_articles" && reply.code === 1 && reply.msg === "未获取到报文")
+    return { code: 0 };
   if (!response.ok || reply.code !== 0)
     throw new ApiError(reply.msg || reply.message || "RSS 操作失败", response.status);
   return reply;
+}
+
+type Article = {
+  title: string;
+  enclosure: string;
+  year: string;
+  date: string;
+  size: string;
+  description: string;
+  address_index: number;
+  finish_flag: boolean;
+};
+type Recognition = { name?: string; title?: string; match_flag?: boolean; exist_flag?: boolean };
+
+function ArticlePreview({
+  token,
+  task,
+  onSessionExpired,
+}: {
+  token: string;
+  task: Task;
+  onSessionExpired: () => void;
+}) {
+  const [rows, setRows] = useState<Article[]>([]);
+  const [busy, setBusy] = useState(true);
+  const [notice, setNotice] = useState("");
+  const [selected, setSelected] = useState<number[]>([]);
+  const [matches, setMatches] = useState<Record<number, Recognition>>({});
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setBusy(true);
+    setNotice("");
+    setSelected([]);
+    setMatches({});
+    setRows([]);
+    command<never, Article[]>(token, "list_rss_articles", { id: task.id })
+      .then((reply) => {
+        if (live) setRows(reply.data || []);
+      })
+      .catch((error) => {
+        if (!live) return;
+        if (error instanceof ApiError && error.code === 401) onSessionExpired();
+        else setNotice(error.message);
+      })
+      .finally(() => {
+        if (live) setBusy(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [token, task.id, revision, onSessionExpired]);
+  async function act(index?: number, finished?: boolean) {
+    setBusy(true);
+    setNotice("");
+    try {
+      if (index !== undefined) {
+        const reply = await command<never, Recognition>(token, "rss_article_test", {
+          taskid: task.id,
+          title: rows[index].title,
+        });
+        if (reply.data) setMatches({ ...matches, [index]: reply.data });
+      } else {
+        const articles = selected.map((i) => ({
+          title: rows[i].title,
+          enclosure: rows[i].enclosure,
+          year: rows[i].year,
+        }));
+        await command(token, "rss_articles_check", {
+          taskid: task.id,
+          articles,
+          flag: finished ? "set_finished" : "set_unfinish",
+        });
+        setRevision((current) => current + 1);
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 401) onSessionExpired();
+      else setNotice(error instanceof Error ? error.message : "报文操作失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <fieldset disabled={busy} aria-busy={busy}>
+      <legend>{task.name}的报文</legend>
+      <button onClick={() => setRevision((current) => current + 1)}>刷新报文</button>{" "}
+      <button disabled={!selected.length} onClick={() => void act(undefined, true)}>
+        标记为已处理
+      </button>{" "}
+      <button disabled={!selected.length} onClick={() => void act(undefined, false)}>
+        标记为未处理
+      </button>
+      {busy && <p role="status">正在读取或处理报文…</p>}
+      {notice && <p role="alert">{notice}</p>}
+      {!busy && !notice && !rows.length && <p>未获取到报文</p>}
+      {rows.map((row, i) => {
+        const result = matches[i];
+        return (
+          <article className="service-card" key={i}>
+            <label>
+              <input
+                type="checkbox"
+                checked={selected.includes(i)}
+                onChange={(e) => setSelected(e.target.checked ? [...selected, i] : selected.filter((id) => id !== i))}
+              />{" "}
+              {row.title}
+            </label>
+            <p>
+              {[
+                row.finish_flag ? "已处理" : "未处理",
+                task.address.length > 1 && "订阅源 " + row.address_index,
+                row.date,
+                row.size,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+            {row.description && (
+              <details>
+                <summary>报文描述</summary>
+                {row.description}
+              </details>
+            )}
+            <button onClick={() => void act(i)}>识别测试</button>
+            {result && (
+              <p role="status">
+                {[
+                  result.title || result.name,
+                  typeof result.match_flag === "boolean" && (result.match_flag ? "匹配规则" : "未匹配规则"),
+                  typeof result.exist_flag === "boolean" && (result.exist_flag ? "媒体库已存在" : "媒体库缺失"),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            )}
+          </article>
+        );
+      })}
+    </fieldset>
+  );
 }
 
 type EditorProps = { busy: boolean; cancel: () => void; save: (data: object) => Promise<void> };
@@ -283,6 +424,7 @@ export function CustomRssPage({ token, parsersPage, onNavigate, onSessionExpired
   const [tasks, setTasks] = useState<Task[]>([]),
     [parsers, setParsers] = useState<Parser[]>([]),
     [options, setOptions] = useState<SubscriptionOptions>();
+  const [preview, setPreview] = useState<number>();
   const [selected, setSelected] = useState<number[]>([]),
     [editing, setEditing] = useState<number>(),
     [history, setHistory] = useState<{ name: string; rows: History[] }>();
@@ -419,6 +561,15 @@ export function CustomRssPage({ token, parsersPage, onNavigate, onSessionExpired
                   />
                   选择 {item.name}
                 </label>
+                <button
+                  aria-expanded={preview === item.id}
+                  onClick={() => setPreview(preview === item.id ? undefined : item.id)}
+                >
+                  {preview === item.id ? "收起报文" : "预览报文"}
+                </button>
+                {preview === item.id && (
+                  <ArticlePreview token={token} task={item} onSessionExpired={onSessionExpired} />
+                )}
                 <button onClick={() => void run("list_rss_history", { id: item.id }, "", item.name)}>下载记录</button>
               </>
             ) : (

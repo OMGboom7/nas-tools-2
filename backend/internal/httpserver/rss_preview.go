@@ -69,26 +69,39 @@ func (api rssPreviewAPI) serveHTTP(response http.ResponseWriter, request *http.R
 		writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS preview request")
 		return
 	}
-	id, err := strconv.ParseInt(strings.TrimSpace(request.Form.Get("id")), 10, 64)
+	status, reply := api.articles(request.Context(), request.Form.Get("id"), false, "")
+	writeJSON(response, status, reply)
+}
+
+func (api rssPreviewAPI) articles(parent context.Context, taskID string, worker bool, scheduledInterval string) (int, map[string]any) {
+	id, err := strconv.ParseInt(strings.TrimSpace(taskID), 10, 64)
 	if err != nil || id <= 0 {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS task id")
-		return
+		return rssFailure(http.StatusBadRequest, "invalid RSS task id")
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 25*time.Second)
+	timeout := 25 * time.Second
+	if worker {
+		// Allow a full pass over up to 100 sources. Each fetch has a 12-second deadline.
+		timeout = 21 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	task, err := api.tasks.Get(ctx, id)
 	if errors.Is(err, rsstaskconfig.ErrNotFound) {
-		writeJSON(response, http.StatusOK, map[string]any{"code": 1, "msg": "未获取到报文"})
-		return
+		return http.StatusOK, map[string]any{"code": 1, "msg": "未获取到报文"}
 	}
 	if err != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "RSS task is unavailable")
-		return
+		return rssFailure(http.StatusBadGateway, "RSS task is unavailable")
+	}
+	var taskView map[string]any
+	if worker {
+		taskView = rssTaskView(task, nil)
+		if scheduledInterval != "" && (taskView["state"] != true || strings.TrimSpace(task.Interval) != scheduledInterval) {
+			return 200, map[string]any{"code": 0, "skipped": true}
+		}
 	}
 	configuration, err := api.config.Snapshot()
 	if err != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "RSS configuration is unavailable")
-		return
+		return rssFailure(http.StatusBadGateway, "RSS configuration is unavailable")
 	}
 	addresses := rssStringList(task.Address)
 	parserIDs := rssValueList(task.Parser)
@@ -96,54 +109,46 @@ func (api rssPreviewAPI) serveHTTP(response http.ResponseWriter, request *http.R
 	if uses == "S" {
 		uses = "R"
 	}
-	articles := make([]rssPreviewArticle, 0)
+	rows := make([]rssPreviewArticle, 0)
 	seen := map[rssPreviewArticle]bool{}
 	for index, address := range addresses {
 		if index >= len(parserIDs) || strings.TrimSpace(address) == "" {
 			continue
 		}
-		parserID, err := strconv.ParseInt(strings.TrimSpace(text(parserIDs[index])), 10, 64)
-		if err != nil || parserID <= 0 {
-			continue
-		}
-		parser, err := api.parsers.Get(ctx, parserID)
-		if err != nil {
-			continue
-		}
-		var format rssFormat
-		if json.Unmarshal([]byte(parser.Format), &format) != nil || format.List == "" || len(format.Item) == 0 {
-			continue
-		}
-		feed, err := api.fetch(ctx, address, parser.Params, task.Note, configuration)
-		if err != nil {
-			continue
-		}
-		items, err := parseRSSPreview(feed, parser.Type, format, index+1)
-		if err != nil {
+		items, failure := api.sourceArticles(ctx, address, parserIDs[index], task.Note, configuration, index+1)
+		if failure != nil {
+			if ctx.Err() != nil {
+				break
+			}
 			continue
 		}
 		for _, item := range items {
-			if item.Title == "" {
-				continue
-			}
-			processed, err := api.tasks.IsProcessed(ctx, uses, item.Title, item.Year, item.Enclosure)
-			if err != nil {
-				writeAPIError(response, http.StatusBadGateway, 502, "RSS article state is unavailable")
-				return
-			}
-			item.FinishFlag = processed
-			if !seen[item] {
-				articles = append(articles, item)
+			if worker {
+				// Preserve feed order, duplicate entries and exact bytes for classic filtering.
+				item.Size = item.rawSize
+			} else {
+				item.rawSize = ""
+				if item.Title == "" || seen[item] {
+					continue
+				}
 				seen[item] = true
+				processed, err := api.tasks.IsProcessed(ctx, uses, item.Title, item.Year, item.Enclosure)
+				if err != nil {
+					return rssFailure(502, "RSS article state is unavailable")
+				}
+				item.FinishFlag = processed
 			}
+			rows = append(rows, item)
 		}
 	}
-	if len(articles) == 0 {
-		writeJSON(response, http.StatusOK, map[string]any{"code": 1, "msg": "未获取到报文"})
-		return
+	if worker {
+		return 200, map[string]any{"code": 0, "data": rows, "task": taskView}
 	}
-	sort.SliceStable(articles, func(left, right int) bool { return articles[left].Date > articles[right].Date })
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "data": articles, "count": len(articles), "uses": uses, "address_count": len(addresses)})
+	if len(rows) == 0 {
+		return http.StatusOK, map[string]any{"code": 1, "msg": "未获取到报文"}
+	}
+	sort.SliceStable(rows, func(left, right int) bool { return rows[left].Date > rows[right].Date })
+	return http.StatusOK, map[string]any{"code": 0, "data": rows, "count": len(rows), "uses": uses, "address_count": len(addresses)}
 }
 
 func (api rssPreviewAPI) fetch(ctx context.Context, rawURL, params, note string, configuration map[string]any) ([]byte, error) {
@@ -210,7 +215,7 @@ func parseRSSPreview(data []byte, kind string, format rssFormat, addressIndex in
 				if spec.Path != "" {
 					var match *xmlquery.Node
 					if spec.Namespaces != "" {
-						selector, err := xpath.CompileWithNS("//ns:"+spec.Path, map[string]string{"ns": spec.Namespaces})
+						selector, err := xpath.CompileWithNS(".//ns:"+spec.Path, map[string]string{"ns": spec.Namespaces})
 						if err != nil {
 							return nil, err
 						}
@@ -226,7 +231,7 @@ func parseRSSPreview(data []byte, kind string, format rssFormat, addressIndex in
 						fields[key] = match.InnerText()
 					}
 				} else if spec.Value != nil {
-					fields[key] = text(spec.Value)
+					fields[key] = rssConstant(spec.Value)
 				}
 			}
 			items = append(items, fields)
@@ -259,7 +264,7 @@ func parseRSSPreview(data []byte, kind string, format rssFormat, addressIndex in
 						fields[key] = text(found)
 					}
 				} else if spec.Value != nil {
-					fields[key] = text(spec.Value)
+					fields[key] = rssConstant(spec.Value)
 				}
 			}
 			items = append(items, fields)
@@ -281,6 +286,17 @@ func parseRSSPreview(data []byte, kind string, format rssFormat, addressIndex in
 		})
 	}
 	return result, nil
+}
+
+// Older custom parsers store a constant as a one-element list.
+func rssConstant(value any) string {
+	if values, ok := value.([]any); ok {
+		if len(values) == 0 {
+			return ""
+		}
+		value = values[0]
+	}
+	return text(value)
 }
 
 func rssJSONPath(path string) string {

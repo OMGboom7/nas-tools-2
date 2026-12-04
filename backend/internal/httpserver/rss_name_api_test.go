@@ -81,6 +81,11 @@ func TestRSSNameTestUsesNativeRecognitionFiltersAndRealInventory(t *testing.T) {
 		}
 	}
 	check("Movie.2025.1080p", false, true)
+	classic := nativeJSONRequest(handler, "POST", "/do", token, `{"cmd":"rss_article_test","data":{"taskid":1,"title":"Movie.2025.1080p"}}`)
+	var classicReply struct{ Data map[string]any }
+	if classic.Code != 200 || json.Unmarshal(classic.Body.Bytes(), &classicReply) != nil || classicReply.Data["match_flag"] != false || classicReply.Data["exist_flag"] != true {
+		t.Fatal(classic.Code, classic.Body.String())
+	}
 	if _, err := database.Exec(`UPDATE CONFIG_USER_RSS SET INCLUDE='Movie',EXCLUDE='CAM' WHERE ID=1`); err != nil {
 		t.Fatal(err)
 	}

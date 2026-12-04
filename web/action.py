@@ -166,8 +166,8 @@ class WebAction:
             "run_userrss": self.__run_userrss,
             "run_brushtask": self.__run_brushtask,
             "list_site_resources": self.list_site_resources,
-            "list_rss_articles": self.__list_rss_articles,
-            "rss_article_test": self.__rss_article_test,
+            "list_rss_articles": partial(rss_management, "list_rss_articles"),
+            "rss_article_test": partial(rss_management, "rss_article_test"),
             "list_rss_history": self.__list_rss_history,
             "rss_articles_check": self.__rss_articles_check,
             "rss_articles_download": self.__rss_articles_download,
@@ -2042,35 +2042,6 @@ class WebAction:
             return {"code": 1, "msg": "获取站点资源出现错误，无法连接到站点！"}
         else:
             return {"code": 0, "data": resources}
-
-    @staticmethod
-    def __list_rss_articles(data):
-        task_info = RssChecker().get_rsstask_info(taskid=data.get("id"))
-        uses = task_info.get("uses")
-        address_count = len(task_info.get("address"))
-        articles = RssChecker().get_rss_articles(data.get("id"))
-        count = len(articles)
-        if articles:
-            return {"code": 0, "data": articles, "count": count, "uses": uses, "address_count": address_count}
-        else:
-            return {"code": 1, "msg": "未获取到报文"}
-
-    def __rss_article_test(self, data):
-        taskid = data.get("taskid")
-        title = data.get("title")
-        if not taskid:
-            return {"code": -1}
-        if not title:
-            return {"code": -1}
-        media_info, match_flag, exist_flag = RssChecker(
-        ).test_rss_articles(taskid=taskid, title=title)
-        if not media_info:
-            return {"code": 0, "data": {"name": "无法识别"}}
-        if exist_flag is None:
-            return {"code": -1, "msg": "暂时无法核实媒体库库存"}
-        media_dict = self.mediainfo_dict(media_info)
-        media_dict.update({"match_flag": match_flag, "exist_flag": exist_flag})
-        return {"code": 0, "data": media_dict}
 
     @staticmethod
     def __list_rss_history(data):
