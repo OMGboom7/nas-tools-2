@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -282,7 +283,7 @@ func TestRSSRunRejectsOverlappingExecution(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("RSS execution did not reach downloader")
 	}
-	response := performFormRequest(handler, "/api/v1/rss/run", token, url.Values{"id": {"7"}})
+	response := nativeJSONRequest(handler, "POST", "/do", token, `{"cmd":"run_userrss","data":{"id":7}}`)
 	if response.Code != 409 {
 		t.Fatal(response.Code, response.Body.String())
 	}
@@ -294,5 +295,90 @@ func TestRSSRunRejectsOverlappingExecution(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("RSS execution did not finish")
+	}
+}
+
+func TestClassicRSSExecutionSharesTaskAndDownloadReceipts(t *testing.T) {
+	adds := 0
+	fail := false
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case r.URL.Hostname() == "feed.local":
+			return jsonResponse(r, rssRunFeed("Movie fixture", 1, "movie")), nil
+		case r.URL.Hostname() == "client.local" && strings.HasSuffix(r.URL.Path, "/auth/login"):
+			return jsonResponse(r, "Ok."), nil
+		case r.URL.Hostname() == "client.local" && r.URL.Path == "/api/v2/torrents/add":
+			adds++
+			if fail {
+				return nil, errors.New("lost response")
+			}
+			return jsonResponse(r, "Ok."), nil
+		default:
+			t.Fatalf("unexpected upstream %s", r.URL)
+			return nil, http.ErrNotSupported
+		}
+	})
+	h, admin, db, cfg := rssRunFixture(t, transport)
+	call := func(token, cmd, data string, status int, fragment string) {
+		t.Helper()
+		w := nativeJSONRequest(h, "POST", "/do", token, `{"cmd":"`+cmd+`","data":`+data+`}`)
+		if w.Code != status || !strings.Contains(w.Body.String(), fragment) {
+			t.Fatal(cmd, w.Code, w.Body.String())
+		}
+	}
+	payload := func(ids ...int) string {
+		articles := []rssDownloadArticle{}
+		for _, id := range ids {
+			articles = append(articles, rssDownloadArticle{Title: "Movie fixture", Enclosure: fmt.Sprintf("magnet:?xt=urn:btih:%040x", id)})
+		}
+		raw, err := json.Marshal(map[string]any{"taskid": "7", "articles": articles})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	call("", "run_userrss", `{"id":7}`, 401, `"code":401`)
+	call("", "rss_articles_download", payload(1), 401, `"code":401`)
+	if w := performFormRequest(h, "/api/v1/user/manage", admin, url.Values{"oper": {"add"}, "name": {"viewer"}, "password": {"fixture-password"}, "pris": {""}}); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	viewer := loginForTest(t, h, "viewer", "fixture-password")
+	call(viewer, "run_userrss", `{"id":"7"}`, 403, `"code":403`)
+	call(viewer, "rss_articles_download", payload(1), 403, `"code":403`)
+	if w := performFormRequest(h, "/api/v1/rss/item/download", viewer, url.Values{"taskid": {"7"}}); w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+	call(admin, "rss_articles_download", `{"articles":[]}`, 200, `"code":2`)
+	call(admin, "rss_articles_download", `{"taskid":7,"articles":[{"title":"bad","enclosure":"invalid"}]}`, 400, `"code":400`)
+	call(admin, "run_userrss", `{"id":"7"}`, 200, `"downloaded":1`)
+	call(admin, "rss_articles_download", payload(1, 2, 2), 200, `"code":0`)
+	if adds != 2 {
+		t.Fatal(adds)
+	}
+	var err error
+	h, err = newHandler(config.Config{ApplicationConfigPath: cfg, DisableLegacy: true}, transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(admin, "rss_articles_download", payload(2, 1), 200, `"code":0`)
+	call(admin, "run_userrss", `{"id":7}`, 200, `"downloaded":0`)
+	fail = true
+	call(admin, "rss_articles_download", payload(3), 200, `回执未确认`)
+	call(admin, "rss_articles_download", payload(3), 409, `"code":409`)
+	var history, count int
+	if err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM USERRSS_TASK_HISTORY), PROCESS_COUNT FROM CONFIG_USER_RSS WHERE ID=7`).Scan(&history, &count); err != nil || history != 2 || count != 1 || adds != 3 {
+		t.Fatal(history, count, adds, err)
+	}
+	var reply struct {
+		Code     int
+		Pending  bool
+		Articles []rssDownloadArticle
+	}
+	var out bytes.Buffer
+	if err := RSSManagementCommand(t.Context(), cfg, "worker-downloads", strings.NewReader(payload(1, 4, 3, 5)), &out); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out.Bytes(), &reply); err != nil || reply.Code != 0 || !reply.Pending || len(reply.Articles) != 1 || !strings.HasSuffix(reply.Articles[0].Enclosure, "04") {
+		t.Fatal(out.String(), err)
 	}
 }

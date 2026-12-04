@@ -48,6 +48,7 @@ type rssPreviewArticle struct {
 	Size         string `json:"size"`
 	Description  string `json:"description"`
 	Date         string `json:"date"`
+	Pending      bool   `json:"pending,omitempty"`
 	FinishFlag   bool   `json:"finish_flag"`
 	Year         string `json:"year"`
 	Type         string `json:"type,omitempty"`
@@ -69,17 +70,17 @@ func (api rssPreviewAPI) serveHTTP(response http.ResponseWriter, request *http.R
 		writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS preview request")
 		return
 	}
-	status, reply := api.articles(request.Context(), request.Form.Get("id"), false, "")
+	status, reply := api.articles(request.Context(), request.Form.Get("id"), nil, "")
 	writeJSON(response, status, reply)
 }
 
-func (api rssPreviewAPI) articles(parent context.Context, taskID string, worker bool, scheduledInterval string) (int, map[string]any) {
+func (api rssPreviewAPI) articles(parent context.Context, taskID string, worker *downloadService, scheduledInterval string) (int, map[string]any) {
 	id, err := strconv.ParseInt(strings.TrimSpace(taskID), 10, 64)
 	if err != nil || id <= 0 {
 		return rssFailure(http.StatusBadRequest, "invalid RSS task id")
 	}
 	timeout := 25 * time.Second
-	if worker {
+	if worker != nil {
 		// Allow a full pass over up to 100 sources. Each fetch has a 12-second deadline.
 		timeout = 21 * time.Minute
 	}
@@ -93,7 +94,7 @@ func (api rssPreviewAPI) articles(parent context.Context, taskID string, worker 
 		return rssFailure(http.StatusBadGateway, "RSS task is unavailable")
 	}
 	var taskView map[string]any
-	if worker {
+	if worker != nil {
 		taskView = rssTaskView(task, nil)
 		if scheduledInterval != "" && (taskView["state"] != true || strings.TrimSpace(task.Interval) != scheduledInterval) {
 			return 200, map[string]any{"code": 0, "skipped": true}
@@ -123,7 +124,7 @@ func (api rssPreviewAPI) articles(parent context.Context, taskID string, worker 
 			continue
 		}
 		for _, item := range items {
-			if worker {
+			if worker != nil {
 				// Preserve feed order, duplicate entries and exact bytes for classic filtering.
 				item.Size = item.rawSize
 			} else {
@@ -132,6 +133,14 @@ func (api rssPreviewAPI) articles(parent context.Context, taskID string, worker 
 					continue
 				}
 				seen[item] = true
+			}
+			if worker != nil && uses == "D" {
+				state, err := worker.rssArticleState(ctx, api.tasks, id, rsstaskconfig.Article{Title: item.Title, Year: item.Year, Enclosure: item.Enclosure})
+				if err != nil {
+					return rssFailure(502, "RSS 下载状态读取失败")
+				}
+				item.FinishFlag, item.Pending = state != "new", state == "pending"
+			} else {
 				processed, err := api.tasks.IsProcessed(ctx, uses, item.Title, item.Year, item.Enclosure)
 				if err != nil {
 					return rssFailure(502, "RSS article state is unavailable")
@@ -141,7 +150,7 @@ func (api rssPreviewAPI) articles(parent context.Context, taskID string, worker 
 			rows = append(rows, item)
 		}
 	}
-	if worker {
+	if worker != nil {
 		return 200, map[string]any{"code": 0, "data": rows, "task": taskView}
 	}
 	if len(rows) == 0 {

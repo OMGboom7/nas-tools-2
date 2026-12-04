@@ -50,26 +50,23 @@ func (api rssItemDownloadAPI) serveHTTP(response http.ResponseWriter, request *h
 		writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS download request")
 		return
 	}
-	taskID, err := strconv.ParseInt(strings.TrimSpace(request.Form.Get("taskid")), 10, 64)
+	api.selectedDownload(response, request, request.Form.Get("taskid"), json.RawMessage(request.Form.Get("articles")), 100)
+}
+
+func (api rssItemDownloadAPI) selectedDownload(response http.ResponseWriter, request *http.Request, rawID string, rawArticles json.RawMessage, limit int) {
+	taskID, err := strconv.ParseInt(strings.TrimSpace(rawID), 10, 64)
 	if err != nil || taskID <= 0 {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS task id")
+		writeAPIError(response, 400, 400, "RSS 任务编号无效")
 		return
 	}
-	rawArticles := request.Form.Get("articles")
-	if rawArticles == "" || rawArticles == "null" || rawArticles == "[]" {
-		writeJSON(response, http.StatusOK, map[string]any{"code": 2})
+	articles, err := selectedRSSArticles(rawArticles, limit)
+	if err != nil {
+		writeAPIError(response, 400, 400, err.Error())
 		return
 	}
-	var articles []rssDownloadArticle
-	if json.Unmarshal([]byte(rawArticles), &articles) != nil || len(articles) == 0 || len(articles) > 100 {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS articles")
+	if len(articles) == 0 {
+		writeJSON(response, 200, map[string]any{"code": 2})
 		return
-	}
-	for _, article := range articles {
-		if strings.TrimSpace(article.Title) == "" || len(article.Title) > 512 || len(article.Enclosure) > 4096 || len(article.Link) > 4096 || len(article.Year) > 20 || !rssDownloadURLAllowed(article.Enclosure) {
-			writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS article")
-			return
-		}
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), 60*time.Second)
 	defer cancel()
@@ -149,7 +146,8 @@ func (api rssItemDownloadAPI) serveHTTP(response http.ResponseWriter, request *h
 			continue
 		}
 		_, handled, err := api.service.nativeAddDownloadWithOptions(ctx, magnet, torrent, strconv.FormatInt(downloader.ID, 10), options)
-		if (err != nil || !handled) && downloadDefinitelyNotSubmitted(handled, err) {
+		rejected := downloadDefinitelyNotSubmitted(handled, err)
+		if (err != nil || !handled) && rejected {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			releaseErr := api.tasks.ReleaseUnsubmittedDownload(cleanup, taskID, article.Enclosure)
 			cancel()
@@ -163,7 +161,11 @@ func (api rssItemDownloadAPI) serveHTTP(response http.ResponseWriter, request *h
 			return
 		}
 		if err != nil {
-			writeJSON(response, http.StatusOK, map[string]any{"code": 1})
+			message := "下载器已拒绝提交"
+			if !rejected {
+				message = "下载器回执未确认，请核对下载记录"
+			}
+			writeJSON(response, http.StatusOK, map[string]any{"code": 1, "msg": message})
 			return
 		}
 		fp := downloadProfileFingerprint(downloader, newSubscriptionSubmissionProof(downloader, magnet, torrent).InfoHash, options)
@@ -173,6 +175,25 @@ func (api rssItemDownloadAPI) serveHTTP(response http.ResponseWriter, request *h
 		}
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0})
+}
+
+func selectedRSSArticles(raw json.RawMessage, limit int) ([]rssDownloadArticle, error) {
+	var articles []rssDownloadArticle
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	if json.Unmarshal(raw, &articles) != nil {
+		return nil, errors.New("RSS 报文列表格式无效")
+	}
+	if limit > 0 && len(articles) > limit {
+		return nil, errors.New("本接口每批最多可提交 100 条 RSS 报文")
+	}
+	for _, article := range articles {
+		if strings.TrimSpace(article.Title) == "" || len(article.Title) > 512 || len(article.Enclosure) > 4096 || len(article.Link) > 4096 || len(article.Year) > 20 || !rssDownloadURLAllowed(article.Enclosure) {
+			return nil, errors.New("RSS 报文标题或下载地址无效")
+		}
+	}
+	return articles, nil
 }
 
 func rssDownloadURLAllowed(raw string) bool {

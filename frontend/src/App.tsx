@@ -122,7 +122,7 @@ export function App() {
   }
   if ((path === "/user_rss" || path === "/rss_parser") && session.user.userpris.includes("订阅管理")) {
     return <WorkspaceLayout user={session.user} currentPath="/subscriptions" section="订阅管理" page={path === "/rss_parser" ? "RSS 解析器" : "自定义订阅"} onNavigate={handleNavigate} onLogout={handleLogout}>
-      <CustomRssPage key={path + session.token} token={session.token} parsersPage={path === "/rss_parser"} onNavigate={handleNavigate} onSessionExpired={handleSessionExpired} />
+      <CustomRssPage key={path + session.token} token={session.token} admin={String(session.user.userid) === "0"} canDownload={session.user.userpris.includes("下载管理")} parsersPage={path === "/rss_parser"} onNavigate={handleNavigate} onSessionExpired={handleSessionExpired} />
     </WorkspaceLayout>;
   }
   if (path === "/rss_calendar" && session.user.userpris.includes("订阅管理")) {

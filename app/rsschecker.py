@@ -11,8 +11,6 @@ from app.filter import Filter, resource_filter_batch
 from app.helper import DbHelper, RssHelper
 from app.media import Media
 from app.media.meta import MetaInfo
-from app.message import Message
-from app.searcher import Searcher
 from app.subscribe import Subscribe
 from app.utils import StringUtils, ExceptionUtils
 from app.utils.commons import singleton
@@ -24,32 +22,9 @@ def _rss_history(operation, **request):
     return json.loads(run_go_helper("rss-history", operation, payload=json.dumps(request).encode(), timeout=30))
 
 
-def _rss_articles(items):
-    return [{"title": row["title"] if isinstance(row.get("title"), str) else "",
-             "year": str(row.get("year") or "")[:4],
-             "enclosure": row["enclosure"] if isinstance(row.get("enclosure"), str) else ""} for row in items]
-
-
-def _rss_processed(uses, articles):
-    flags = []
-    for offset in range(0, len(articles), 200):
-        flags.extend(_rss_history("processed", uses=uses, articles=_rss_articles(articles[offset:offset + 200])))
-    return flags
-
-
-def _rss_download_status(taskid, articles):
-    states = []
-    for offset in range(0, len(articles), 200):
-        request = {"id": int(taskid), "articles": _rss_articles(articles[offset:offset + 200])}
-        reply = run_go_helper("classic-download", "rss-status", payload=json.dumps(request).encode(), timeout=60)
-        states.extend(json.loads(reply))
-    return states
-
 
 @singleton
 class RssChecker(object):
-    message = None
-    searcher = None
     filter = None
     media = None
     filterrule = None
@@ -66,8 +41,6 @@ class RssChecker(object):
     def init_config(self):
         self.dbhelper = DbHelper()
         self.rsshelper = RssHelper()
-        self.message = Message()
-        self.searcher = Searcher()
         self.filter = Filter()
         self.media = Media()
         self.downloader = Downloader()
@@ -147,15 +120,9 @@ class RssChecker(object):
         res_num = 0
         no_exists = {}
         seen_subscriptions = set()
-        if taskinfo["uses"] == "D":
-            states = _rss_download_status(taskid, rss_result)
-            processed = [state != "new" for state in states]
-            if "pending" in states:
-                log.warn(f"【RssChecker】{taskinfo.get('name')} 有下载待核对")
-            taskinfo.update(_rss_history("progress", id=int(taskid)))
-        else:
-            processed = _rss_processed(taskinfo["uses"], rss_result)
-        for res, already_processed in zip(rss_result, processed, strict=True):
+        if any(item.get("pending") for item in rss_result):
+            log.warn(f"【RssChecker】{taskinfo['name']} 有下载待核对")
+        for res in rss_result:
             try:
                 # 种子名
                 title = res.get('title')
@@ -179,7 +146,7 @@ class RssChecker(object):
                 task_type = taskinfo.get("uses")
                 meta_name = "%s %s" % (title, year) if year else title
                 # 检查是否已处理过
-                if already_processed or (task_type == "R" and meta_name in seen_subscriptions):
+                if res["finish_flag"] or (task_type == "R" and meta_name in seen_subscriptions):
                     log.info("【RssChecker】%s 已处理过" % title)
                     continue
 
@@ -308,8 +275,6 @@ class RssChecker(object):
         # 添加下载
         for media in rss_download_torrents:
             self._download_article(taskinfo, media, scheduled=True)
-        if rss_download_torrents:
-            taskinfo.update(_rss_history("progress", id=int(taskid)))
         # 添加订阅
         if rss_subscribe_torrents:
             for media in rss_subscribe_torrents:
@@ -351,23 +316,15 @@ class RssChecker(object):
         :param taskid: 自定义RSS的ID
         :param articles: 报文(title/enclosure)
         """
-        if not taskid:
-            return
-        # 任务信息
-        taskinfo = self.get_rsstask_info(taskid)
-        if not taskinfo:
-            return
-        states = _rss_download_status(taskid, articles)
-        for article, state in zip(articles, states, strict=True):
-            if state == "pending":
+        selection = rss_management("worker-downloads", {"taskid": taskid, "articles": articles})
+        if selection["code"]:
+            return False
+        for article in selection["articles"]:
+            media = self.media.get_media_info(title=article["title"])
+            media.set_torrent_info(enclosure=article["enclosure"])
+            if not self._download_article(selection["task"], media, scheduled=False):
                 return False
-            if state == "processed":
-                continue
-            media = self.media.get_media_info(title=article.get("title"))
-            media.set_torrent_info(enclosure=article.get("enclosure"))
-            if not self._download_article(taskinfo, media, scheduled=False):
-                return False
-        return True
+        return not selection["pending"]
 
     def _download_article(self, task, media, scheduled):
         article = {"taskId": int(task["id"]), "torrent": media.org_string, "enclosure": media.enclosure,
@@ -396,15 +353,3 @@ class RssChecker(object):
                 self._scheduler = None
         except Exception as e:
             print(str(e))
-
-    def is_article_processed(self, task_type, title, year, enclosure):
-        """
-        检查报文是否已处理
-        :param task_type: 订阅任务类型
-        :param title: 报文标题
-        :param year: 报文年份
-        :param enclosure: 报文链接
-        :return:
-        """
-        article = {"title": title, "year": year, "enclosure": enclosure}
-        return _rss_processed(task_type, [article])[0]

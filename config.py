@@ -23,7 +23,7 @@ def run_go_helper(*args, payload=None, timeout=15):
 
 
 def rss_management(action, data=None):
-    timeout = {"worker-articles": 1270, "rss_article_test": 70, "list_rss_articles": 35}.get(action, 30)
+    timeout = {"worker-articles": 1270, "worker-downloads": 70, "rss_article_test": 70, "list_rss_articles": 35}.get(action, 30)
     return json.loads(run_go_helper("rss-management", action, payload=json.dumps(data or {}).encode(), timeout=timeout))
 
 

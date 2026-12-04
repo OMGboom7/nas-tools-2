@@ -24,7 +24,7 @@ type Task = {
 };
 type History = { title: string; downloader: string; date: string };
 type Reply<T, D> = { code: number; detail?: T; data?: D; msg?: string; message?: string };
-type Props = { token: string; parsersPage: boolean; onNavigate: (path: string) => void; onSessionExpired: () => void };
+type Props = { token: string; admin: boolean; canDownload: boolean; parsersPage: boolean; onNavigate: (path: string) => void; onSessionExpired: () => void };
 
 async function command<T, D = History[]>(token: string, cmd: string, data: object = {}): Promise<Reply<T, D>> {
   const response = await fetch("/do", {
@@ -51,15 +51,18 @@ type Article = {
   address_index: number;
   finish_flag: boolean;
 };
+type RunResult = { downloaded: number; subscribed: number; skipped: number; uncertain: number };
 type Recognition = { name?: string; title?: string; match_flag?: boolean; exist_flag?: boolean };
 
 function ArticlePreview({
+  canDownload,
   token,
   task,
   onSessionExpired,
 }: {
   token: string;
   task: Task;
+  canDownload: boolean;
   onSessionExpired: () => void;
 }) {
   const [rows, setRows] = useState<Article[]>([]);
@@ -91,27 +94,31 @@ function ArticlePreview({
       live = false;
     };
   }, [token, task.id, revision, onSessionExpired]);
-  async function act(index?: number, finished?: boolean) {
+  async function act(action: "test" | "mark" | "unmark" | "download", index?: number) {
     setBusy(true);
     setNotice("");
     try {
-      if (index !== undefined) {
+      if (action === "test" && index !== undefined) {
         const reply = await command<never, Recognition>(token, "rss_article_test", {
           taskid: task.id,
           title: rows[index].title,
         });
         if (reply.data) setMatches({ ...matches, [index]: reply.data });
       } else {
-        const articles = selected.map((i) => ({
+        const articles = (index === undefined ? selected : [index]).map((i) => ({
           title: rows[i].title,
           enclosure: rows[i].enclosure,
           year: rows[i].year,
         }));
-        await command(token, "rss_articles_check", {
-          taskid: task.id,
-          articles,
-          flag: finished ? "set_finished" : "set_unfinish",
-        });
+        if (action === "download") {
+          await command(token, "rss_articles_download", { taskid: task.id, articles });
+        } else {
+          await command(token, "rss_articles_check", {
+            taskid: task.id,
+            articles,
+            flag: action === "mark" ? "set_finished" : "set_unfinish",
+          });
+        }
         setRevision((current) => current + 1);
       }
     } catch (error) {
@@ -125,12 +132,17 @@ function ArticlePreview({
     <fieldset disabled={busy} aria-busy={busy}>
       <legend>{task.name}的报文</legend>
       <button onClick={() => setRevision((current) => current + 1)}>刷新报文</button>{" "}
-      <button disabled={!selected.length} onClick={() => void act(undefined, true)}>
+      <button disabled={!selected.length} onClick={() => void act("mark")}>
         标记为已处理
       </button>{" "}
-      <button disabled={!selected.length} onClick={() => void act(undefined, false)}>
+      <button disabled={!selected.length} onClick={() => void act("unmark")}>
         标记为未处理
       </button>
+      {canDownload && task.uses === "D" && (
+        <button disabled={!selected.length} onClick={() => void act("download")}>
+          下载所选报文
+        </button>
+      )}
       {busy && <p role="status">正在读取或处理报文…</p>}
       {notice && <p role="alert">{notice}</p>}
       {!busy && !notice && !rows.length && <p>未获取到报文</p>}
@@ -162,7 +174,8 @@ function ArticlePreview({
                 {row.description}
               </details>
             )}
-            <button onClick={() => void act(i)}>识别测试</button>
+            <button onClick={() => void act("test", i)}>识别测试</button>
+            {canDownload && task.uses === "D" && <button disabled={!row.enclosure || row.finish_flag} onClick={() => void act("download", i)}>下载此条</button>}
             {result && (
               <p role="status">
                 {[
@@ -420,7 +433,7 @@ function TaskEditor({
   );
 }
 
-export function CustomRssPage({ token, parsersPage, onNavigate, onSessionExpired }: Props) {
+export function CustomRssPage({ token, admin, canDownload, parsersPage, onNavigate, onSessionExpired }: Props) {
   const [tasks, setTasks] = useState<Task[]>([]),
     [parsers, setParsers] = useState<Parser[]>([]),
     [options, setOptions] = useState<SubscriptionOptions>();
@@ -490,6 +503,22 @@ export function CustomRssPage({ token, parsersPage, onNavigate, onSessionExpired
     } catch (e) {
       if (e instanceof ApiError && e.code === 401) onSessionExpired();
       else setNotice(e instanceof Error ? e.message : "操作失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function executeTask(id: number) {
+    setBusy(true);
+    setNotice("");
+    try {
+      const reply = await command<never, RunResult>(token, "run_userrss", { id });
+      const result = reply.data;
+      setNotice(result ? `任务已执行，提交下载 ${result.downloaded} 条，新增订阅 ${result.subscribed} 条，跳过 ${result.skipped} 条` : "任务已执行");
+      setPreview(undefined);
+      setRevision(current => current + 1);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 401) onSessionExpired();
+      else setNotice(error instanceof Error ? error.message : "任务执行失败");
     } finally {
       setBusy(false);
     }
@@ -568,8 +597,9 @@ export function CustomRssPage({ token, parsersPage, onNavigate, onSessionExpired
                   {preview === item.id ? "收起报文" : "预览报文"}
                 </button>
                 {preview === item.id && (
-                  <ArticlePreview token={token} task={item} onSessionExpired={onSessionExpired} />
+                  <ArticlePreview token={token} task={item} canDownload={canDownload} onSessionExpired={onSessionExpired} />
                 )}
+                {admin && <button onClick={() => void executeTask(item.id)}>立即运行</button>}
                 <button onClick={() => void run("list_rss_history", { id: item.id }, "", item.name)}>下载记录</button>
               </>
             ) : (

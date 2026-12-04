@@ -273,7 +273,7 @@ func requiresDownloadPermission(request *http.Request) bool {
 	if request.Method != "POST" && request.Method != "PUT" && request.Method != "DELETE" {
 		return false
 	}
-	if strings.HasPrefix(request.URL.Path, "/api/v1/downloads/") {
+	if request.URL.Path == "/api/v1/rss/item/download" || strings.HasPrefix(request.URL.Path, "/api/v1/downloads/") {
 		return true
 	}
 	for _, action := range []string{"start", "stop", "remove", "search", "magnet", "torrent", "link"} {

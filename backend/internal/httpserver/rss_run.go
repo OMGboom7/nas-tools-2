@@ -92,6 +92,10 @@ func (api *rssRunAPI) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, 400, 400, "invalid RSS task id")
 		return
 	}
+	api.writeRunResult(w, r, id)
+}
+
+func (api *rssRunAPI) writeRunResult(w http.ResponseWriter, r *http.Request, id int64) {
 	result, failure := api.execute(r.Context(), id)
 	if failure != nil {
 		writeJSON(w, failure.status, map[string]any{"code": failure.status, "success": false, "message": failure.message, "data": result})
@@ -99,9 +103,45 @@ func (api *rssRunAPI) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	code, message := 0, "RSS task execution finished"
 	if result.Uncertain > 0 {
-		code, message = 1, "some submissions require downloader verification and will not be retried automatically"
+		code, message = 1, "部分下载回执待核对，请查看下载器和任务记录"
 	}
 	writeJSON(w, 200, map[string]any{"code": code, "success": code == 0, "message": message, "data": result})
+}
+
+func (api *rssRunAPI) classicExecution(cmd string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		auth := api.download.service.auth
+		if cmd == "run_userrss" {
+			if !(configurationAPI{authentication: auth}).requireAdministrator(w, r) {
+				return
+			}
+		} else if !auth.requirePermission(w, r, "下载管理") {
+			return
+		}
+		var input struct {
+			ID       json.Number     `json:"id"`
+			TaskID   json.Number     `json:"taskid"`
+			Articles json.RawMessage `json:"articles"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			writeAPIError(w, 400, 400, "RSS 请求格式无效")
+			return
+		}
+		if cmd == "rss_articles_download" {
+			if len(input.Articles) == 0 || string(input.Articles) == "null" || string(input.Articles) == "[]" {
+				writeJSON(w, 200, map[string]int{"code": 2})
+				return
+			}
+			api.download.selectedDownload(w, r, input.TaskID.String(), input.Articles, 0)
+			return
+		}
+		id, err := input.ID.Int64()
+		if err != nil || id <= 0 {
+			writeAPIError(w, 400, 400, "RSS 任务编号无效")
+			return
+		}
+		api.writeRunResult(w, r, id)
+	}
 }
 
 // execute is shared by HTTP and the native worker, so scheduled and manual
