@@ -51,6 +51,7 @@ const kindLabels: Record<ManagedService["kind"], string> = { downloader: "下载
 
 export function ServicesPage({ session, currentPath, onNavigate, onLogout, onSessionExpired }: ServicesPageProps) {
   const [state, setState] = useState<PageState>({ kind: "loading" });
+  const downloadersOnly = currentPath === "/downloader";
   const [kind, setKind] = useState("all");
   const [status, setStatus] = useState("all");
   const [tests, setTests] = useState<Record<string, TestState>>({});
@@ -80,7 +81,7 @@ export function ServicesPage({ session, currentPath, onNavigate, onLogout, onSes
   useEffect(() => { void load(); }, [session.token]);
 
   const services = useMemo(() => state.kind === "ready"
-    ? [...state.data.downloaders, ...state.data.mediaServers, ...state.data.indexers] : [], [state]);
+    ? (downloadersOnly ? state.data.downloaders : [...state.data.downloaders, ...state.data.mediaServers, ...state.data.indexers]) : [], [state, downloadersOnly]);
   const filtered = useMemo(() => services.filter((service) => {
     const kindMatch = kind === "all" || service.kind === kind;
     const needsAttention = service.kind === "downloader" ? !service.configured || !service.enabled
@@ -162,10 +163,10 @@ export function ServicesPage({ session, currentPath, onNavigate, onLogout, onSes
   const configured = services.filter((service) => service.configured).length;
   const enabled = services.filter((service) => service.enabled).length;
 
-  return <WorkspaceLayout user={session.user} currentPath={currentPath} section="服务" page="状态"
+  return <WorkspaceLayout user={session.user} currentPath={currentPath} section={downloadersOnly ? "系统设置" : "服务"} page={downloadersOnly ? "下载器" : "状态"}
     onNavigate={onNavigate} onLogout={onLogout}>
     <div className="services-page">
-      <header className="services-heading"><div><p className="eyebrow">SERVICE HEALTH</p><h1>服务状态</h1><p className="summary">查看并配置下载器、媒体服务器和索引器。访问凭据始终留在服务端。</p></div>
+      <header className="services-heading"><div><h1>{downloadersOnly ? "下载器" : "服务状态"}</h1>{!downloadersOnly && <p className="summary">查看并配置下载器、媒体服务器和索引器。</p>}</div>
         <div className="services-heading__actions"><button className="secondary-button" type="button" onClick={() => void load(true)}>刷新</button><button className="secondary-button" type="button" disabled={batchTesting || testable.length === 0} onClick={() => void testVisible()}>{batchTesting ? "测试中…" : "测试当前列表"}</button><button className="primary-button" type="button" onClick={() => setEditing({ kind: "downloader" })}>新增下载器</button></div></header>
 
       {notice && <div className={notice.startsWith("错误：") ? "data-warning" : "data-success"} role="status">{notice}</div>}
@@ -173,11 +174,12 @@ export function ServicesPage({ session, currentPath, onNavigate, onLogout, onSes
       {state.kind === "error" && <section className="empty-state"><span className="empty-state__mark">!</span><h2>服务状态暂时不可用</h2><p>{state.message}</p><button className="secondary-button" type="button" onClick={() => void load()}>重新加载</button></section>}
       {state.kind === "ready" && <>
         {state.data.warnings.length > 0 && <div className="data-warning">部分服务信息暂时不可用，已展示其余可用数据。</div>}
-        <section className="service-stats" aria-label="服务概览"><div><span>服务组件</span><strong>{services.length}</strong><small>项</small></div><div><span>已配置</span><strong>{configured}</strong><small>项</small></div><div><span>当前启用</span><strong>{enabled}</strong><small>项</small></div></section>
-        <div className="service-toolbar"><select aria-label="按服务类型筛选" value={kind} onChange={(event) => setKind(event.target.value)}><option value="all">全部类型</option><option value="downloader">下载器</option><option value="media">媒体服务器</option><option value="indexer">索引器</option></select>
+        <section className="service-stats" aria-label="服务概览"><div><span>{downloadersOnly ? "下载器" : "服务组件"}</span><strong>{services.length}</strong><small>项</small></div><div><span>已配置</span><strong>{configured}</strong><small>项</small></div><div><span>当前启用</span><strong>{enabled}</strong><small>项</small></div></section>
+        <div className="service-toolbar">{!downloadersOnly && <select aria-label="按服务类型筛选" value={kind} onChange={(event) => setKind(event.target.value)}><option value="all">全部类型</option><option value="downloader">下载器</option><option value="media">媒体服务器</option><option value="indexer">索引器</option></select>}
           <select aria-label="按服务状态筛选" value={status} onChange={(event) => setStatus(event.target.value)}><option value="all">全部状态</option><option value="enabled">当前启用</option><option value="configured">已配置</option><option value="attention">需要处理</option></select><span>显示 {filtered.length} / {services.length}</span></div>
         {filtered.length === 0 ? <div className="inline-empty">没有符合当前筛选条件的服务。</div> : <section className="service-grid" aria-label="服务列表">{filtered.map((service) => <ServiceCard key={testKey(service)} service={service} test={tests[testKey(service)]} batchTesting={batchTesting} onTest={() => void runTest(service)} onEdit={service.kind === "indexer" ? undefined : () => editService(service)} onDelete={service.kind === "downloader" ? () => { setDeleteText(""); setDeleting(service); } : undefined} onDefault={service.kind === "downloader" && !service.default ? () => void makeDefault(service) : undefined} />)}</section>}
       </>}
+      {!downloadersOnly && <>
       <ServiceDiagnostics key={session.token} token={session.token} onSessionExpired={onSessionExpired} />
       {state.kind === "ready" && String(session.user.userid) === "0" &&
         <><ManualServicePanel key={`manual-${session.token}`} token={session.token} onSessionExpired={onSessionExpired} />
@@ -187,6 +189,7 @@ export function ServicesPage({ session, currentPath, onNavigate, onLogout, onSes
       {state.kind==="ready"&&<BackupExport token={session.token} onSessionExpired={onSessionExpired} />}
       {state.kind==="ready"&&<BackupRestorePanel token={session.token} onSessionExpired={onSessionExpired} />}
       {state.kind==="ready"&&<MediaRefreshManager token={session.token} onSessionExpired={onSessionExpired}/>}
+      </>}
       {editing && <ServiceEditor session={session} kind={editing.kind} service={editing.service} onClose={() => setEditing(undefined)} onSaved={() => void saved()} onSessionExpired={onSessionExpired} />}
       {deleting && <DeleteDownloaderDialog service={deleting} value={deleteText} busy={deleteBusy} onChange={setDeleteText} onClose={() => setDeleting(undefined)} onConfirm={() => void confirmDelete()} />}
     </div>

@@ -25,7 +25,7 @@ def run_go_helper(*args, payload=None, timeout=15):
 def download_settings(action, data=None):
     try:
         payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()
-        return json.loads(run_go_helper("download-settings", action, payload=payload, timeout=30))
+        return json.loads(run_go_helper("download-settings", action, payload=payload, timeout=40 if action == "test_downloader" else 30))
     except (OSError, ValueError, subprocess.SubprocessError):
         return {"code": -1, "msg": "下载设置暂不可用"}
 

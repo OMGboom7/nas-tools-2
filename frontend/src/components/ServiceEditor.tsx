@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  ApiError, getDownloaderConfig, getDownloaderOptions, getMediaConfig, saveDownloaderConfig, saveMediaConfig,
+  ApiError, testDownloaderDraft, testManagedService, getDownloaderConfig, getDownloaderOptions, getMediaConfig, saveDownloaderConfig, saveMediaConfig,
   type AuthSession, type DownloadDirectory, type DownloaderConfigDetail, type DownloaderConfigInput, type DownloaderOptions,
   type ManagedService, type MediaConfigDetail, type MediaConfigInput,
 } from "../api/client";
@@ -54,6 +54,8 @@ function DownloaderEditor({ session, service, onClose, onSaved, onSessionExpired
   const [loading, setLoading] = useState(Boolean(service));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ input: DownloaderConfigInput; message: string }>();
   const [options, setOptions] = useState<DownloaderOptions>(emptyDownloaderOptions);
 
   useEffect(() => {
@@ -96,7 +98,7 @@ function DownloaderEditor({ session, service, onClose, onSaved, onSessionExpired
 
   function changeType(type: string) {
     const ports: Record<string, string> = { qbittorrent: "8080", transmission: "9091", aria2: "6800" };
-    setInput((current) => ({ ...current, type, port: ports[type] || "", host: ["pan115", "pikpak"].includes(type) ? "" : current.host,
+    setInput((current) => ({ ...current, type, username: "", password: "", secret: "", cookie: "", clearUsername: false, clearPassword: false, clearSecret: false, clearCookie: false, port: ports[type] || "", host: ["pan115", "pikpak"].includes(type) ? "" : current.host,
       transfer: ["pan115", "pikpak"].includes(type) ? false : current.transfer,
       onlyNastool: ["pan115", "pikpak"].includes(type) ? false : current.onlyNastool,
       matchPath: ["pan115", "pikpak"].includes(type) ? false : current.matchPath }));
@@ -116,6 +118,35 @@ function DownloaderEditor({ session, service, onClose, onSaved, onSessionExpired
     patch("directories", input.directories.filter((_, position) => position !== index));
   }
 
+  async function checkConnection() {
+    const sameType = service && detail.type === input.type;
+    const sameEndpoint = sameType && detail.host === input.host && detail.port === input.port && detail.proxy === input.proxy;
+    const credentialChanged = input.username || input.password || input.secret || input.cookie ||
+      input.clearUsername || input.clearPassword || input.clearSecret || input.clearCookie;
+    setTesting(true);
+    try {
+      let ok: boolean;
+      if (sameEndpoint && !credentialChanged) {
+        ok = (await testManagedService(session.token, service)).ok;
+      } else {
+        if (sameType && ((detail.usernameConfigured && !input.username && !input.clearUsername) ||
+          (detail.passwordConfigured && !input.password && !input.clearPassword) ||
+          (detail.secretConfigured && !input.secret && !input.clearSecret) ||
+          (detail.cookieConfigured && !input.cookie && !input.clearCookie))) {
+          setTestResult({ input, message: "测试已修改的连接时，请重新填写该下载器的访问凭据。" });
+          return;
+        }
+        ok = await testDownloaderDraft(session.token, input);
+      }
+      setTestResult({ input, message: ok ? "连接正常" : "连接失败，请检查地址和访问凭据。" });
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.code === 401) return onSessionExpired();
+      setTestResult({ input, message: reason instanceof Error ? reason.message : "连接测试失败" });
+    } finally {
+      setTesting(false);
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -123,7 +154,7 @@ function DownloaderEditor({ session, service, onClose, onSaved, onSessionExpired
     const sameType = Boolean(service && detail.type === input.type);
     if (["qbittorrent", "transmission", "aria2"].includes(input.type) && (!input.host.trim() || !input.port.trim())) return setError("请输入下载器地址和端口");
     if (["qbittorrent", "transmission", "pikpak"].includes(input.type) && !input.username.trim() && !(sameType && detail.usernameConfigured && !input.clearUsername)) return setError("请输入账户名称");
-    if (input.type === "aria2" && !input.secret && !(sameType && detail.secretConfigured && !input.clearSecret)) return setError("请输入 Aria2 令牌");
+    if (input.type === "aria2" && !input.secret && !(sameType && (!detail.secretConfigured || !input.clearSecret))) return setError("请输入 Aria2 令牌");
     if (input.type === "pan115" && !input.cookie && !(sameType && detail.cookieConfigured && !input.clearCookie)) return setError("请输入 115 Cookie");
     if (input.type === "pikpak" && !input.password && !(sameType && detail.passwordConfigured && !input.clearPassword)) return setError("请输入 PikPak 密码");
     const directoryRules = new Set<string>();
@@ -178,7 +209,7 @@ function DownloaderEditor({ session, service, onClose, onSaved, onSessionExpired
       <fieldset className="option-checks service-option-checks"><legend>运行方式</legend><label><input type="checkbox" checked={input.enabled} onChange={(event) => patch("enabled", event.target.checked)} />启用下载器</label>
         {supportsMonitor && <><label><input type="checkbox" checked={input.transfer} onChange={(event) => patch("transfer", event.target.checked)} />监控并转移</label><label><input type="checkbox" checked={input.onlyNastool} onChange={(event) => patch("onlyNastool", event.target.checked)} />标签隔离</label><label><input type="checkbox" checked={input.matchPath} onChange={(event) => patch("matchPath", event.target.checked)} />目录隔离</label></>}
       </fieldset>
-      {supportsMonitor && <section className="directory-settings" aria-labelledby="directory-settings-title"><header><div><h3 id="directory-settings-title">下载目录规则</h3><p>按媒体类型和二级分类选择保存目录；规则从上到下匹配。</p></div><button type="button" onClick={addDirectory}>＋ 添加规则</button></header>
+      <section className="directory-settings" aria-labelledby="directory-settings-title"><header><div><h3 id="directory-settings-title">下载目录规则</h3><p>按媒体类型和二级分类选择保存目录；规则从上到下匹配。</p></div><button type="button" onClick={addDirectory}>＋ 添加规则</button></header>
         {options.warnings.length > 0 && <p className="editor-option-warning">部分二级分类暂时不可用，现有值仍可保存。</p>}
         {input.directories.length === 0 ? <div className="directory-empty">尚未配置目录规则，将使用下载器默认保存目录。</div> : <div className="directory-list">{input.directories.map((directory, index) => {
           const used = new Set(input.directories.filter((_, position) => position !== index && _.type === directory.type).map((item) => item.category));
@@ -191,9 +222,10 @@ function DownloaderEditor({ session, service, onClose, onSaved, onSessionExpired
             <label className="directory-wide">NAStool 访问目录<input maxLength={2048} value={directory.containerPath} onChange={(event) => patchDirectory(index, "containerPath", event.target.value)} placeholder="容器部署时填写映射后的路径" /></label>
           </div></article>;
         })}</div>}
-      </section>}
+      </section>
     </>}
-    <footer><button type="button" className="secondary-button" onClick={onClose}>取消</button><button type="submit" className="primary-button" disabled={loading || saving}>{saving ? "保存中…" : "保存下载器"}</button></footer>
+    {testResult?.input === input && <p role="status">{testResult.message}</p>}
+    <footer>{String(session.user.userid) === "0" && <button type="button" className="secondary-button" disabled={loading || saving || testing} onClick={() => void checkConnection()}>{testing ? "测试中…" : "测试连接"}</button>}<button type="button" className="secondary-button" onClick={onClose}>取消</button><button type="submit" className="primary-button" disabled={loading || saving || testing}>{saving ? "保存中…" : "保存下载器"}</button></footer>
   </form></div>;
 }
 

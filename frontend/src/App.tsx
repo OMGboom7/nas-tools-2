@@ -176,8 +176,9 @@ export function App() {
       {String(session.user.userid) === "0" ? <ManualServicePanel key={JSON.stringify([session.token, job])} token={session.token} job={job} onSessionExpired={handleSessionExpired} /> : <p>请使用管理员账号审核此请求。</p>}
     </WorkspaceLayout>;
   }
-  if ((path === "/services" || path === "/service") && session.user.userpris.includes("服务")) {
-    return <ServicesPage session={session} currentPath="/services" onNavigate={handleNavigate}
+  const downloaderPage = path === "/downloader" && String(session.user.userid) === "0";
+  if (downloaderPage || ((path === "/services" || path === "/service") && session.user.userpris.includes("服务"))) {
+    return <ServicesPage key={downloaderPage ? "downloaders" : "services"} session={session} currentPath={downloaderPage ? path : "/services"} onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
   }
   if (path === "/download_setting" && String(session.user.userid) === "0") {

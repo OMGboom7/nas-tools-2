@@ -2,7 +2,7 @@ import os
 import base64
 import hashlib
 from threading import Lock
-from enum import Enum
+from types import SimpleNamespace
 import json
 import subprocess
 
@@ -21,7 +21,7 @@ from app.plugins import EventManager
 from app.sites import Sites
 from app.utils import Torrent, StringUtils, ExceptionUtils
 from app.utils.commons import singleton
-from app.utils.types import MediaType, DownloaderType, SearchType, RmtMode, EventType, SystemConfigKey
+from app.utils.types import MediaType, DownloaderType, SearchType, RmtMode, EventType
 from config import Config, download_settings, go_helper_path, run_go_helper, PT_TAG, PT_TRANSFER_INTERVAL
 
 lock = Lock()
@@ -35,10 +35,6 @@ class Downloader:
 
     _downloader_schema = []
     _download_order = None
-    _downloader_confs = {}
-    _monitor_downloader_ids = []
-    # 下载器ID-名称枚举类
-    _DownloaderEnum = None
     _scheduler = None
 
     message = None
@@ -67,54 +63,8 @@ class Downloader:
         self.sites = Sites()
         self.systemconfig = SystemConfig()
         self.eventmanager = EventManager()
-        # 清空已存在下载器实例
-        self.clients = {}
-        # 下载器配置，生成实例
-        self._downloader_confs = {}
-        self._monitor_downloader_ids = []
-        for downloader_conf in self.dbhelper.get_downloaders():
-            if not downloader_conf:
-                continue
-            did = downloader_conf.ID
-            name = downloader_conf.NAME
-            enabled = downloader_conf.ENABLED
-            # 下载器监控配置
-            transfer = downloader_conf.TRANSFER
-            only_nastool = downloader_conf.ONLY_NASTOOL
-            match_path = downloader_conf.MATCH_PATH
-            rmt_mode = downloader_conf.RMT_MODE
-            rmt_mode_name = ModuleConf.RMT_MODES.get(rmt_mode).value if rmt_mode else ""
-            # 输出日志
-            if transfer:
-                log_content = ""
-                if only_nastool:
-                    log_content += "启用标签隔离，"
-                if match_path:
-                    log_content += "启用目录隔离，"
-                log.info(f"【Downloader】读取到监控下载器：{name}{log_content}转移方式：{rmt_mode_name}")
-                if enabled:
-                    self._monitor_downloader_ids.append(did)
-                else:
-                    log.info(f"【Downloader】下载器：{name} 不进行监控：下载器未启用")
-            # 下载器登录配置
-            config = json.loads(downloader_conf.CONFIG)
-            dtype = downloader_conf.TYPE
-            self._downloader_confs[str(did)] = {
-                "id": did,
-                "name": name,
-                "type": dtype,
-                "enabled": enabled,
-                "transfer": transfer,
-                "only_nastool": only_nastool,
-                "match_path": match_path,
-                "rmt_mode": rmt_mode,
-                "rmt_mode_name": rmt_mode_name,
-                "config": config,
-                "download_dir": json.loads(downloader_conf.DOWNLOAD_DIR)
-            }
-        # 下载器ID-名称枚举类生成
-        self._DownloaderEnum = Enum('DownloaderIdName',
-                                    {did: conf.get("name") for did, conf in self._downloader_confs.items()})
+        with client_lock:
+            self.clients = {}
         pt = Config().get_config('pt')
         if pt:
             self._download_order = pt.get("download_order")
@@ -135,10 +85,10 @@ class Downloader:
         """
         获取默认下载器id
         """
-        default_downloader_id = SystemConfig().get(SystemConfigKey.DefaultDownloader)
-        if not default_downloader_id or not self.get_downloader_conf(default_downloader_id):
-            default_downloader_id = ""
-        return default_downloader_id
+        result = download_settings("get_default_downloader")
+        if result["code"] != 0:
+            raise RuntimeError(result["msg"])
+        return result["id"]
 
     @property
     def default_download_setting_id(self):
@@ -171,7 +121,7 @@ class Downloader:
         """
         获取监控下载器ID列表
         """
-        return self._monitor_downloader_ids
+        return [row["id"] for row in self.get_downloader_conf().values() if row["enabled"] and row["transfer"]]
 
     def start_service(self):
         """
@@ -180,22 +130,17 @@ class Downloader:
         # 移出现有任务
         self.stop_service()
         # 启动转移任务
-        if not self._monitor_downloader_ids:
-            return
         self._scheduler = BackgroundScheduler(timezone=Config().get_timezone())
-        for downloader_id in self._monitor_downloader_ids:
-            self._scheduler.add_job(func=self.transfer,
-                                    args=[downloader_id],
-                                    trigger='interval',
-                                    seconds=PT_TRANSFER_INTERVAL)
+        self._scheduler.add_job(func=self.transfer, trigger='interval', seconds=PT_TRANSFER_INTERVAL)
         self._scheduler.print_jobs()
         self._scheduler.start()
         log.info("下载文件转移服务启动，目的目录：媒体库")
 
-    def __get_client(self, did=None):
+    def __get_client(self, did=None, downloader_conf=None):
         if not did:
             return None
-        downloader_conf = self.get_downloader_conf(did)
+        if downloader_conf is None:
+            downloader_conf = self.get_downloader_conf(did)
         if not downloader_conf:
             log.info("【Downloader】下载器配置不存在")
             return None
@@ -207,9 +152,14 @@ class Downloader:
         config["download_dir"] = downloader_conf.get("download_dir")
         config["name"] = downloader_conf.get("name")
         with client_lock:
-            if not self.clients.get(str(did)):
-                self.clients[str(did)] = self.__build_class(ctype, config)
-            return self.clients.get(str(did))
+            signature = hashlib.sha256(json.dumps([ctype, config], sort_keys=True).encode()).digest()
+            cached = self.clients.get(str(did))
+            if cached and cached[0] == signature:
+                return cached[1]
+            client = self.__build_class(ctype, config)
+            if client is not None:
+                self.clients[str(did)] = (signature, client)
+            return client
 
     def download(self,
                  media_info,
@@ -348,7 +298,7 @@ class Downloader:
             return downloader_id, None, None, "自定义 RSS 下载器不可用"
         if batch and batch.get("partial") and not (recorded and downloader_conf["type"] in ("qbittorrent", "transmission")):
             return downloader_id, None, None, "当前下载器无法选择剧集文件"
-        downloader = None if recorded else self.__get_client(downloader_id)
+        downloader = None if recorded else self.__get_client(downloader_id, downloader_conf)
 
         if not downloader_conf or (not recorded and not downloader):
             __download_fail("请检查下载设置所选下载器是否有效且启用")
@@ -576,18 +526,19 @@ class Downloader:
         """
         转移下载完成的文件，进行文件识别重命名到媒体库目录
         """
-        downloader_ids = [downloader_id] if downloader_id \
-            else self._monitor_downloader_ids
+        scheduled = downloader_id is None
+        downloader_ids = self.monitor_downloader_ids if scheduled else [downloader_id]
         for downloader_id in downloader_ids:
             with lock:
-                # 获取下载器配置
                 downloader_conf = self.get_downloader_conf(downloader_id)
+                if not downloader_conf or not downloader_conf["enabled"] or (scheduled and not downloader_conf["transfer"]):
+                    continue
                 name = downloader_conf.get("name")
                 only_nastool = downloader_conf.get("only_nastool")
                 match_path = downloader_conf.get("match_path")
                 rmt_mode = ModuleConf.RMT_MODES.get(downloader_conf.get("rmt_mode"))
                 # 获取下载器实例
-                _client = self.__get_client(downloader_id)
+                _client = self.__get_client(downloader_id, downloader_conf)
                 if not _client:
                     continue
                 trans_tasks = _client.get_transfer_task(tag=PT_TAG if only_nastool else None, match_path=match_path)
@@ -596,10 +547,14 @@ class Downloader:
                 else:
                     continue
                 for task in trans_tasks:
+                    if self.get_downloader_conf(downloader_id) != downloader_conf:
+                        break
                     done_flag, done_msg = self.filetransfer.transfer_media(
-                        in_from=self._DownloaderEnum[str(downloader_id)],
+                        in_from=SimpleNamespace(name=str(downloader_id), value=name),
                         in_path=task.get("path"),
                         rmt_mode=rmt_mode)
+                    if self.get_downloader_conf(downloader_id) != downloader_conf:
+                        break
                     if not done_flag:
                         log.warn(f"【Downloader】下载器 {name} 任务%s 转移失败：%s" % (task.get("path"), done_msg))
                         _client.set_torrents_status(ids=task.get("id"),
@@ -927,9 +882,10 @@ class Downloader:
         """
         获取下载器配置
         """
-        if not did:
-            return self._downloader_confs
-        return self._downloader_confs.get(str(did))
+        result = download_settings("get_downloaders", {"did": did} if did else {})
+        if result["code"] != 0:
+            raise RuntimeError(result["msg"])
+        return result["detail"]
 
     def get_downloader_conf_simple(self):
         """
@@ -960,19 +916,6 @@ class Downloader:
         if not downloader_id:
             return self.default_client
         return self.__get_client(downloader_id)
-
-    def get_status(self, dtype=None, config=None):
-        """
-        测试下载器状态
-        """
-        if not config or not dtype:
-            return False
-        # 测试状态
-        download_client = self.__build_class(ctype=dtype, conf=config)
-        state = download_client.get_status() if download_client else False
-        if not state:
-            log.error(f"【Downloader】下载器连接测试失败")
-        return state
 
     def recheck_torrents(self, downloader_id=None, ids=None):
         """
@@ -1021,55 +964,6 @@ class Downloader:
         """
         return self.dbhelper.get_download_history_by_downloader(downloader=downloader,
                                                                 download_id=download_id)
-
-    def update_downloader(self,
-                          did,
-                          name,
-                          enabled,
-                          dtype,
-                          transfer,
-                          only_nastool,
-                          match_path,
-                          rmt_mode,
-                          config,
-                          download_dir):
-        """
-        更新下载器
-        """
-        ret = self.dbhelper.update_downloader(
-            did=did,
-            name=name,
-            enabled=enabled,
-            dtype=dtype,
-            transfer=transfer,
-            only_nastool=only_nastool,
-            match_path=match_path,
-            rmt_mode=rmt_mode,
-            config=config,
-            download_dir=download_dir
-        )
-        self.init_config()
-        return ret
-
-    def delete_downloader(self, did):
-        """
-        删除下载器
-        """
-        ret = self.dbhelper.delete_downloader(did=did)
-        self.init_config()
-        return ret
-
-    def check_downloader(self, did=None, transfer=None, only_nastool=None, enabled=None, match_path=None):
-        """
-        检查下载器
-        """
-        ret = self.dbhelper.check_downloader(did=did,
-                                             transfer=transfer,
-                                             only_nastool=only_nastool,
-                                             enabled=enabled,
-                                             match_path=match_path)
-        self.init_config()
-        return ret
 
     def set_downloadspeed_limit(self, downloader_id, torrent_ids, limit):
         """

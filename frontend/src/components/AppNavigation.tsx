@@ -66,6 +66,7 @@ export function AppNavigation({ user, currentPath, onNavigate }: AppNavigationPr
         })}
         {String(user.userid) === "0" && [
           { path: "/filterrule", label: "筛选规则", mark: "≡" },
+          { path: "/downloader", label: "下载器", mark: "↓" },
           { path: "/download_setting", label: "下载设置", mark: "↓" },
           { path: "/media-category", label: "媒体分类", mark: "▤" },
         ].map(item => <a key={item.path} href={item.path} onClick={event => navigate(event, item.path)}

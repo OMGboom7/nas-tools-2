@@ -204,7 +204,7 @@ func (api downloaderConfigurationAPI) profileResult(ctx context.Context, cmd str
 		if sid == "" {
 			sid = form.Get("value")
 		}
-		err := setDefaultDownloadSetting(ctx, api.system, sid)
+		err := setDownloadDefault(ctx, api.system, "DefaultDownloadSetting", sid)
 		if errors.Is(err, downloaderconfig.ErrSettingNotFound) {
 			return nil, &filterFailure{400, "默认下载设置不存在"}
 		}
@@ -248,29 +248,43 @@ func (api downloaderConfigurationAPI) profileResult(ctx context.Context, cmd str
 	return nil, &filterFailure{400, "未知下载设置操作"}
 }
 
-func setDefaultDownloadSetting(ctx context.Context, system *systemconfig.Store, sid string) error {
-	n, err := strconv.ParseInt(sid, 10, 64)
-	if err != nil || n != -1 && n <= 0 {
-		return downloaderconfig.ErrSettingNotFound
+func setDownloadDefault(ctx context.Context, system *systemconfig.Store, key, raw string) error {
+	id, err := strconv.ParseInt(raw, 10, 64)
+	query := "SELECT EXISTS(SELECT 1 FROM DOWNLOAD_SETTING WHERE ID=?)"
+	missing := downloaderconfig.ErrSettingNotFound
+	switch key {
+	case "DefaultDownloadSetting":
+		if err != nil || id != -1 && id <= 0 {
+			return missing
+		}
+	case "DefaultDownloader":
+		missing = downloaderconfig.ErrNotFound
+		if err != nil || id <= 0 {
+			return missing
+		}
+		query = "SELECT EXISTS(SELECT 1 FROM DOWNLOADER WHERE ID=?)"
+	default:
+		return systemconfig.ErrInvalidSetting
 	}
 	return system.Transaction(ctx, func(tx *sql.Tx) error {
-		if n > 0 {
+		if id > 0 {
 			var exists bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM DOWNLOAD_SETTING WHERE ID=?)", n).Scan(&exists); err != nil {
+			if err := tx.QueryRowContext(ctx, query, id).Scan(&exists); err != nil {
 				return err
 			}
 			if !exists {
-				return downloaderconfig.ErrSettingNotFound
+				return missing
 			}
 		}
-		return systemconfig.UpdateManyTx(ctx, tx, []string{"DefaultDownloadSetting"}, func(map[string]string) (map[string]string, error) {
-			return map[string]string{"DefaultDownloadSetting": strconv.FormatInt(n, 10)}, nil
+		return systemconfig.UpdateManyTx(ctx, tx, []string{key}, func(map[string]string) (map[string]string, error) {
+			return map[string]string{key: strconv.FormatInt(id, 10)}, nil
 		})
 	})
 }
 
 func DownloadSettingsCommand(ctx context.Context, path, cmd string, in io.Reader, out io.Writer) error {
-	if !isDownloadProfileCommand(cmd) && cmd != "get_default_download_setting" {
+	clientCommand := downloaderPagePaths[cmd] != "" || cmd == "default_downloader" || cmd == "get_default_downloader"
+	if !clientCommand && !isDownloadProfileCommand(cmd) && cmd != "get_default_download_setting" {
 		return errors.New("unknown download setting operation")
 	}
 	release, err := backuprestore.HoldStartup(path)
@@ -289,7 +303,10 @@ func DownloadSettingsCommand(ctx context.Context, path, cmd string, in io.Reader
 		return err
 	}
 	defer system.Close()
-	api := downloaderConfigurationAPI{store: store, system: system}
+	api := downloaderConfigurationAPI{store: store, system: system, client: &http.Client{}}
+	if clientCommand {
+		return json.NewEncoder(out).Encode(api.classicClient(ctx, cmd, in))
+	}
 	if cmd == "get_download_dirs" {
 		api.sites, err = siteconfig.Open(db)
 		if err != nil {

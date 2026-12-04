@@ -358,7 +358,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		}
 		downloaderConfiguration := downloaderConfigurationAPI{
 			store: nativeDownloaders, system: nativeSystemConfig, sites: nativeSites, authentication: nativeAuth,
-			client: &http.Client{Transport: transport}, legacyURL: cfg.LegacyBackendURL,
+			client: &http.Client{Transport: transport},
 		}
 		filterConfiguration := filterConfigurationAPI{store: nativeFilters, authentication: nativeAuth}
 		nativeWords, err = wordconfig.Open(application.UserDatabasePath())
@@ -392,11 +392,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/config/update", configuration.update)
 		mux.HandleFunc("POST /api/v1/config/directory", configuration.updateDirectory)
 		mux.HandleFunc("POST /api/v1/config/set", configuration.setSystem)
-		mux.HandleFunc("POST /api/v1/download/client/list", downloaderConfiguration.list)
-		mux.HandleFunc("POST /api/v1/download/client/add", downloaderConfiguration.upsert)
-		mux.HandleFunc("POST /api/v1/download/client/delete", downloaderConfiguration.delete)
-		mux.HandleFunc("POST /api/v1/download/client/check", downloaderConfiguration.setFlag)
-		mux.HandleFunc("POST /api/v1/download/client/test", downloaderConfiguration.testConnection)
+		for cmd, path := range downloaderPagePaths {
+			mux.HandleFunc("POST /api/v1/download/client/"+path, downloaderConfiguration.clientHandler(cmd, false))
+		}
 		for path, command := range map[string]string{"info": "get_download_setting", "list": "get_download_setting", "update": "update_download_setting", "delete": "delete_download_setting", "directory": "get_download_dirs", "default": "default_download_setting"} {
 			mux.HandleFunc("POST /api/v1/download/config/"+path, downloaderConfiguration.profileForm(command))
 		}
@@ -1108,7 +1106,11 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	}
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
 	if nativeAuth != nil && nativeDownloaders != nil {
-		profiles := downloaderConfigurationAPI{store: nativeDownloaders, system: nativeSystemConfig, sites: nativeSites, authentication: nativeAuth}
+		profiles := downloaderConfigurationAPI{store: nativeDownloaders, system: nativeSystemConfig, sites: nativeSites, authentication: nativeAuth, client: &http.Client{Transport: transport}}
+		for cmd := range downloaderPagePaths {
+			commandHandlers[cmd] = profiles.clientHandler(cmd, true)
+		}
+		commandHandlers["default_downloader"] = profiles.clientHandler("default_downloader", true)
 		for _, cmd := range []string{"get_download_setting", "update_download_setting", "delete_download_setting", "get_download_dirs", "default_download_setting"} {
 			commandHandlers[cmd] = profiles.profileHandler(cmd)
 		}

@@ -244,13 +244,17 @@ func (service serviceOverviewService) deleteDownloader(response http.ResponseWri
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), 15*time.Second)
 	defer cancel()
-	if service.downloaders == nil {
+	if service.downloaders == nil || service.systemConfig == nil {
 		writeAPIError(response, http.StatusServiceUnavailable, 503, "native downloader store is unavailable")
 		return
 	}
 	numericID, _ := strconv.ParseInt(id, 10, 64)
-	if err := service.downloaders.Delete(ctx, numericID); err != nil {
-		writeAPIError(response, http.StatusNotFound, 404, "downloader could not be deleted")
+	if err := deleteDownloadClient(ctx, service.systemConfig, numericID); err != nil {
+		if errors.Is(err, downloaderconfig.ErrNotFound) {
+			writeAPIError(response, http.StatusNotFound, 404, "downloader not found")
+		} else {
+			writeAPIError(response, 500, 500, "downloader could not be deleted")
+		}
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "message": "下载器已删除"})
@@ -279,8 +283,12 @@ func (service serviceOverviewService) setDefaultDownloader(response http.Respons
 		writeAPIError(response, http.StatusServiceUnavailable, 503, "native system configuration is unavailable")
 		return
 	}
-	if err := service.systemConfig.Set(ctx, "DefaultDownloader", id); err != nil {
-		writeAPIError(response, http.StatusInternalServerError, 500, "default downloader could not be updated")
+	if err := setDownloadDefault(ctx, service.systemConfig, "DefaultDownloader", id); err != nil {
+		if errors.Is(err, downloaderconfig.ErrNotFound) {
+			writeAPIError(response, 404, 404, "downloader not found")
+		} else {
+			writeAPIError(response, 500, 500, "default downloader could not be updated")
+		}
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "message": "默认下载器已更新"})
@@ -451,7 +459,7 @@ func buildDownloaderConfig(input downloaderConfigRequest, current map[string]any
 		}
 		config["username"], config["password"] = username, password
 	case "aria2":
-		if secret == "" {
+		if secret == "" && (text(current["type"]) != "aria2" || text(currentConfig["secret"]) != "") {
 			return nil, "Aria2 token is required"
 		}
 		config["secret"] = secret

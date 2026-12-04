@@ -290,7 +290,13 @@ func (store *Store) Upsert(ctx context.Context, item Downloader) (Downloader, er
 }
 
 func (store *Store) Delete(ctx context.Context, id int64) error {
-	result, err := store.database.ExecContext(ctx, "DELETE FROM DOWNLOADER WHERE ID = ?", id)
+	return DeleteIn(ctx, store.database, id)
+}
+
+func DeleteIn(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, id int64) error {
+	result, err := db.ExecContext(ctx, "DELETE FROM DOWNLOADER WHERE ID = ?", id)
 	if err != nil {
 		return fmt.Errorf("delete downloader: %w", err)
 	}

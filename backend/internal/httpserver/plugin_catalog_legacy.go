@@ -68,6 +68,9 @@ func legacyCommandLimit(cmd string) int {
 	if cmd == "update_category_config" {
 		return categoryRequestLimit
 	}
+	if downloaderPagePaths[cmd] != "" {
+		return 2 << 20
+	}
 	if filterPageActions[cmd] != "" || wordPageActions[cmd] != "" {
 		return filterPageLimit
 	}
@@ -174,6 +177,8 @@ func (s pluginService) legacyCommandRoutes(commands map[string]http.HandlerFunc,
 			var target struct{ Key string }
 			if json.Unmarshal(envelope.Data, &target) == nil && target.Key == "DefaultDownloadSetting" {
 				envelope.Cmd = "default_download_setting"
+			} else if target.Key == "DefaultDownloader" {
+				envelope.Cmd = "default_downloader"
 			}
 		}
 		if handler := commands[envelope.Cmd]; handler != nil {
@@ -190,7 +195,7 @@ func (s pluginService) legacyCommandRoutes(commands map[string]http.HandlerFunc,
 					r.Form = r.PostForm
 				}
 			}
-			if isDownloadProfileCommand(envelope.Cmd) || envelope.Cmd == "name_test" || envelope.Cmd == "rule_test" || envelope.Cmd == "run_userrss" || envelope.Cmd == "rss_articles_download" || envelope.Cmd == "refresh_rss" || rssArticleCommands[envelope.Cmd] || rssManagementPaths[envelope.Cmd] != "" || subscriptionPageCommands[envelope.Cmd] || wordPageActions[envelope.Cmd] != "" || notificationPageOperations[envelope.Cmd] != nil || classicCategoryCommand(envelope.Cmd) || filterPageActions[envelope.Cmd] != "" || envelope.Cmd == "download" || envelope.Cmd == "download_link" || envelope.Cmd == "search" || envelope.Cmd == "sch" || envelope.Cmd == "test_connection" || envelope.Cmd == "get_recommend" || envelope.Cmd == "media_info" || envelope.Cmd == "search_media_infos" || envelope.Cmd == "start_mediasync" || envelope.Cmd == "person_medias" || envelope.Cmd == "media_person" || envelope.Cmd == "pt_info" || envelope.Cmd == "pt_start" || envelope.Cmd == "pt_stop" || envelope.Cmd == "pt_remove" || envelope.Cmd == "get_downloading" {
+			if downloaderPagePaths[envelope.Cmd] != "" || envelope.Cmd == "default_downloader" || isDownloadProfileCommand(envelope.Cmd) || envelope.Cmd == "name_test" || envelope.Cmd == "rule_test" || envelope.Cmd == "run_userrss" || envelope.Cmd == "rss_articles_download" || envelope.Cmd == "refresh_rss" || rssArticleCommands[envelope.Cmd] || rssManagementPaths[envelope.Cmd] != "" || subscriptionPageCommands[envelope.Cmd] || wordPageActions[envelope.Cmd] != "" || notificationPageOperations[envelope.Cmd] != nil || classicCategoryCommand(envelope.Cmd) || filterPageActions[envelope.Cmd] != "" || envelope.Cmd == "download" || envelope.Cmd == "download_link" || envelope.Cmd == "search" || envelope.Cmd == "sch" || envelope.Cmd == "test_connection" || envelope.Cmd == "get_recommend" || envelope.Cmd == "media_info" || envelope.Cmd == "search_media_infos" || envelope.Cmd == "start_mediasync" || envelope.Cmd == "person_medias" || envelope.Cmd == "media_person" || envelope.Cmd == "pt_info" || envelope.Cmd == "pt_start" || envelope.Cmd == "pt_stop" || envelope.Cmd == "pt_remove" || envelope.Cmd == "get_downloading" {
 				r.Body = io.NopCloser(bytes.NewReader(envelope.Data))
 				r.ContentLength = int64(len(envelope.Data))
 			} else {

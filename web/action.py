@@ -12,7 +12,6 @@ from math import floor
 from pathlib import Path
 from urllib.parse import unquote
 import ast
-import copy
 
 import cn2an
 from flask import g
@@ -66,6 +65,14 @@ def service_test(action, data, fields):
                                         payload=json.dumps(payload, ensure_ascii=False).encode(), timeout=60))
     except (OSError, ValueError, subprocess.SubprocessError):
         return {"code": -1, "msg": "诊断服务暂不可用"}
+
+
+def admin_download_client(action, data):
+    api_user = getattr(g, "api_username", None)
+    allowed = api_user == Config().get_config("app").get("login_user") if api_user else getattr(current_user, "admin", 0)
+    if not allowed:
+        return {"code": 403, "msg": "仅管理员可以管理下载器"}
+    return download_settings(action, data)
 
 
 def download_page(action, data=None):
@@ -2479,6 +2486,8 @@ class WebAction:
         value = data.get("value")
         if not key or not value:
             return {"code": 1}
+        if key == "DefaultDownloader":
+            return admin_download_client("default_downloader", {"value": value})
         if key == "DefaultDownloadSetting":
             return download_settings("default_download_setting", {"sid": value})
         try:
@@ -2752,111 +2761,23 @@ class WebAction:
 
     @staticmethod
     def __update_downloader(data):
-        """
-        更新下载器
-        """
-        did = data.get("did")
-        name = data.get("name")
-        dtype = data.get("type")
-        enabled = data.get("enabled")
-        transfer = data.get("transfer")
-        only_nastool = data.get("only_nastool")
-        match_path = data.get("match_path")
-        rmt_mode = data.get("rmt_mode")
-        config = data.get("config")
-        if not isinstance(config, str):
-            config = json.dumps(config)
-        download_dir = data.get("download_dir")
-        if not isinstance(download_dir, str):
-            download_dir = json.dumps(download_dir)
-        Downloader().update_downloader(did=did,
-                                       name=name,
-                                       dtype=dtype,
-                                       enabled=enabled,
-                                       transfer=transfer,
-                                       only_nastool=only_nastool,
-                                       match_path=match_path,
-                                       rmt_mode=rmt_mode,
-                                       config=config,
-                                       download_dir=download_dir)
-        return {"code": 0}
+        return admin_download_client("update_downloader", data)
 
     @staticmethod
     def __del_downloader(data):
-        """
-        删除下载器
-        """
-        did = data.get("did")
-        Downloader().delete_downloader(did=did)
-        return {"code": 0}
+        return admin_download_client("del_downloader", data)
 
     @staticmethod
     def __check_downloader(data):
-        """
-        检查下载器
-        """
-        did = data.get("did")
-        if not did:
-            return {"code": 1}
-        checked = data.get("checked")
-        flag = data.get("flag")
-        enabled, transfer, only_nastool, match_path = None, None, None, None
-        if flag == "enabled":
-            enabled = 1 if checked else 0
-        elif flag == "transfer":
-            transfer = 1 if checked else 0
-        elif flag == "only_nastool":
-            only_nastool = 1 if checked else 0
-        elif flag == "match_path":
-            match_path = 1 if checked else 0
-        Downloader().check_downloader(did=did,
-                                      enabled=enabled,
-                                      transfer=transfer,
-                                      only_nastool=only_nastool,
-                                      match_path=match_path)
-        return {"code": 0}
+        return admin_download_client("check_downloader", data)
 
     @staticmethod
     def __get_downloaders(data):
-        """
-        获取下载器
-        """
-        def add_is_default(dl_conf, defualt_id):
-            dl_conf["is_default"] = str(dl_conf["id"]) == defualt_id
-            return dl_conf
-        
-        did = data.get("did")
-        downloader = Downloader()
-        resp = downloader.get_downloader_conf(did=did)
-        default_dl_id = downloader.default_downloader_id
-
-        if did:
-            """
-              单个下载器 conf
-            """
-            return {"code": 0, "detail": add_is_default(copy.deepcopy(resp), default_dl_id) if resp else None}
-        else:
-            """
-              所有下载器 conf
-            """
-            confs = copy.deepcopy(resp)
-            for key in confs:
-                add_is_default(confs[key], default_dl_id)
-
-            return {"code": 0, "detail": confs}
+        return admin_download_client("get_downloaders", data)
 
     @staticmethod
     def __test_downloader(data):
-        """
-        测试下载器
-        """
-        dtype = data.get("type")
-        config = json.loads(data.get("config"))
-        res = Downloader().get_status(dtype=dtype, config=config)
-        if res:
-            return {"code": 0}
-        else:
-            return {"code": 1}
+        return admin_download_client("test_downloader", data)
 
     @staticmethod
     def __get_indexer_statistics():

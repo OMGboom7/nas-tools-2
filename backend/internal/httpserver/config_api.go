@@ -41,8 +41,12 @@ func (api configurationAPI) setSystem(response http.ResponseWriter, request *htt
 		return
 	}
 	var err error
-	if key == "DefaultDownloadSetting" {
-		err = setDefaultDownloadSetting(request.Context(), api.system, value)
+	if key == "DefaultDownloadSetting" || key == "DefaultDownloader" {
+		err = setDownloadDefault(request.Context(), api.system, key, value)
+		if errors.Is(err, downloaderconfig.ErrNotFound) {
+			writeAPIError(response, 400, 400, "下载器不存在")
+			return
+		}
 		if errors.Is(err, downloaderconfig.ErrSettingNotFound) {
 			writeAPIError(response, 400, 400, "默认下载设置不存在")
 			return

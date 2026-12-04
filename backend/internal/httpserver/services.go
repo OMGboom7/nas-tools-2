@@ -14,6 +14,7 @@ import (
 
 	"github.com/0xforee/nas-tools/backend/internal/config"
 	"github.com/0xforee/nas-tools/backend/internal/downloaderconfig"
+	"github.com/0xforee/nas-tools/backend/internal/organization"
 	"github.com/0xforee/nas-tools/backend/internal/siteconfig"
 	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 )
@@ -187,7 +188,7 @@ func downloaderRecord(item downloaderconfig.Downloader, defaultID string) map[st
 		"id": item.ID, "name": item.Name, "type": item.Type,
 		"enabled": item.Enabled, "transfer": item.Transfer,
 		"only_nastool": item.OnlyNastool, "match_path": item.MatchPath,
-		"rmt_mode": item.RmtMode, "config": configuration,
+		"rmt_mode": item.RmtMode, "rmt_mode_name": organization.ModeLabel(item.RmtMode), "config": configuration,
 		"download_dir": directories, "is_default": strconv.FormatInt(item.ID, 10) == defaultID,
 	}
 }

@@ -67,21 +67,6 @@ class CONFIGUSERS(Base):
     PRIS = Column(Text)
 
 
-class DOWNLOADER(Base):
-    __tablename__ = 'DOWNLOADER'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    NAME = Column(Text)
-    ENABLED = Column(Integer)
-    TYPE = Column(Text)
-    TRANSFER = Column(Integer)
-    ONLY_NASTOOL = Column(Integer)
-    MATCH_PATH = Column(Integer)
-    RMT_MODE = Column(Text)
-    CONFIG = Column(Text)
-    DOWNLOAD_DIR = Column(Text)
-
-
 class DOWNLOADHISTORY(Base):
     __tablename__ = 'DOWNLOAD_HISTORY'
 

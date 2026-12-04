@@ -1478,6 +1478,29 @@ export async function testManagedService(token: string, service: Pick<ManagedSer
   return result.data;
 }
 
+export async function testDownloaderDraft(token: string, input: DownloaderConfigInput): Promise<boolean> {
+  let config: Record<string, string>;
+  switch (input.type) {
+    case "pan115":
+      config = { cookie: input.clearCookie ? "" : input.cookie };
+      break;
+    case "pikpak":
+      config = { username: input.clearUsername ? "" : input.username.trim(), password: input.clearPassword ? "" : input.password, proxy: input.proxy.trim() };
+      break;
+    case "aria2":
+      config = { host: input.host.trim(), port: input.port.trim(), secret: input.clearSecret ? "" : input.secret };
+      break;
+    default:
+      config = { host: input.host.trim(), port: input.port.trim(), username: input.clearUsername ? "" : input.username.trim(), password: input.clearPassword ? "" : input.password };
+  }
+  const response = await fetch("/api/v1/download/client/test", {
+    method: "POST", headers: { Authorization: token },
+    body: new URLSearchParams({ type: input.type, config: JSON.stringify(config) }),
+  });
+  const result = await readResponse<unknown>(response);
+  return result.success && result.code === 0;
+}
+
 export async function getDownloaderConfig(token: string, id: string): Promise<DownloaderConfigDetail> {
   const response = await fetch(`/api/v1/services/downloader/${encodeURIComponent(id)}`, { headers: { Authorization: token } });
   const result = await readResponse<DownloaderConfigDetail>(response);
