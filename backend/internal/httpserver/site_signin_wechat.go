@@ -140,6 +140,8 @@ func (api *siteSigninAPI) wechatHTTP(w http.ResponseWriter, r *http.Request, c s
 				content = "/udt"
 			case "_1_2":
 				content = "/utf"
+			case "_1_0":
+				content = "/rst"
 			case "_1_1":
 				content = "/db"
 			case "_2_2":

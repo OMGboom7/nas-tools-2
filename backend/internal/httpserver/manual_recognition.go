@@ -49,6 +49,10 @@ func manualRecognitionMode(r organization.SyncRecord, cfg map[string]any) string
 }
 
 func (api organizationAPI) checkManualRecognition(ctx context.Context, r organization.SyncRecord) error {
+	return api.inspectManualRecognition(ctx, r, false)
+}
+
+func (api organizationAPI) inspectManualRecognition(ctx context.Context, r organization.SyncRecord, reviewOnly bool) error {
 	cfg, err := api.service.configStore.Snapshot()
 	if err != nil {
 		return err
@@ -76,7 +80,7 @@ func (api organizationAPI) checkManualRecognition(ctx context.Context, r organiz
 			return organization.ErrSyncNeedsRecognition
 		}
 		grant := api.manualRemote
-		if grant == nil || grant.actor == "" || !grant.options.ConfirmRemoteExclusive || !grant.options.ConfirmRemoteRecoveryCopy || !grant.options.ConfirmOldExecutorsStopped || organization.MoveMode(mode) && !grant.options.ConfirmSourceRemoval {
+		if grant == nil || grant.actor == "" || !reviewOnly && (!grant.options.ConfirmRemoteExclusive || !grant.options.ConfirmRemoteRecoveryCopy || !grant.options.ConfirmOldExecutorsStopped || organization.MoveMode(mode) && !grant.options.ConfirmSourceRemoval) {
 			return errManualRemoteConsent
 		}
 		client, err := factory.Open(nil)

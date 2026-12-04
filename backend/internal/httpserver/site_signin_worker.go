@@ -35,6 +35,7 @@ type siteSigninPrompt struct {
 	consumed  bool
 }
 type siteSigninAPI struct {
+	configPath    string
 	maintenance   func(bool) error
 	subscriptions *subscriptionSearchRunner
 	removal       *chatRemovalService

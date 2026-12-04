@@ -73,7 +73,7 @@ func (api *siteSigninAPI) chatJobAvailable(command string) bool {
 	switch command {
 	case "/udt":
 		return api.maintenance != nil
-	case "/utf":
+	case "/rst", "/utf":
 		return api.organizer != nil && api.organizer.jobs != nil
 	case "/ptr":
 		return api.removal != nil
@@ -111,8 +111,11 @@ func (api *siteSigninAPI) systemChatCommand(ctx context.Context, c sitesignin.Co
 		if err := bus.PublishSignal(ctx, tx, "message.incoming", key, source.digest, remoteMessageData(source.channel.Type, user, username, command)); err != nil {
 			return err
 		}
+		if original, ok := chatSyncConfirmation(command); ok {
+			return confirmChatSync(ctx, tx, source, key, user, original)
+		}
 		if queued {
-			return spec.queue(ctx, tx, key, source.digest, user, source.channel.ID)
+			return spec.queue(ctx, tx, api, key, source.digest, user, source.channel.ID)
 		}
 		var reply string
 		switch command {

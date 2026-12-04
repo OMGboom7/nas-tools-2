@@ -785,7 +785,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 
 	nativeSiteLogin := &siteLoginAPI{store: nativeSiteLogins, sites: nativeSites, config: nativeConfig, auth: nativeAuth, browser: nativeBrowser, transport: transport, catalogPath: cfg.SiteCatalogPath, limits: siteLimits, guards: &organizationJobs, pureGo: cfg.DisableLegacy}
 	rssRunner.siteLogin = nativeSiteLogin
-	nativeSiteSignin := &siteSigninAPI{subscriptions: subscriptionRunner, store: nativeSiteSignins, login: nativeSiteLogin, system: nativeSystemConfig, channels: nativeNotifications, cache: &sitesignin.FileCache{Directory: filepath.Dir(cfg.ApplicationConfigPath)}}
+	nativeSiteSignin := &siteSigninAPI{configPath: cfg.ApplicationConfigPath, subscriptions: subscriptionRunner, store: nativeSiteSignins, login: nativeSiteLogin, system: nativeSystemConfig, channels: nativeNotifications, cache: &sitesignin.FileCache{Directory: filepath.Dir(cfg.ApplicationConfigPath)}}
 	if cfg.DisableLegacy && organizationJobs != nil {
 		nativeSiteSignin.organizer = &organizer
 		nativeSiteSignin.maintenance = maintenance

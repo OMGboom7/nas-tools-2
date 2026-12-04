@@ -241,7 +241,8 @@ func (api *siteSigninAPI) incoming(ctx context.Context, c sitesignin.Control, s 
 		return sitesignin.ErrScope
 	}
 	_, queued := chatJobs[body]
-	systemCommand := queued || body == "/tbl" || body == "/trh"
+	_, confirmsSync := chatSyncConfirmation(body)
+	systemCommand := queued || confirmsSync || body == "/tbl" || body == "/trh"
 	if c.Scope.PluginDigest == sitesignin.ChatReceiver && (body == "/pts" || body == "/sta" || body == "/db") {
 		return errChatPluginDisabled
 	}

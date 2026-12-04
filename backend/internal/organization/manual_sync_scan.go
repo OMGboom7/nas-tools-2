@@ -19,10 +19,15 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/config"
 )
 
+// EnabledManualSyncRecords uses the source order of the all-directory command.
+func EnabledManualSyncRecords(ctx context.Context, db syncReader) ([]SyncRecord, error) {
+	return manualSyncRecords(ctx, db, nil)
+}
+
 // A nil selection runs the enabled configurations in the same source order as
 // the scheduler. An explicit list may also request a one-off run of a disabled
 // configuration. Nothing in the request supplies a filesystem path.
-func manualSyncRecords(ctx context.Context, db *sql.DB, ids []int64) ([]SyncRecord, error) {
+func manualSyncRecords(ctx context.Context, db syncReader, ids []int64) ([]SyncRecord, error) {
 	rows, err := db.QueryContext(ctx, "SELECT "+syncColumns+" FROM CONFIG_SYNC_PATHS ORDER BY SOURCE, ID")
 	if err != nil {
 		return nil, err
@@ -237,14 +242,44 @@ type ManualRecognition struct {
 // On success done is called exactly once, after all guards and the database
 // have been released. The request can finish while the service owns the run.
 func StartManualSyncRun(ctx, runCtx context.Context, path string, ids []int64, recognition *ManualRecognition, done func(error)) error {
-	release, err := backuprestore.HoldStartup(path)
+	run, err := prepareManualSyncRun(ctx, path, ids, "", recognition)
 	if err != nil {
 		return err
+	}
+	if run == nil {
+		done(nil)
+		return nil
+	}
+	go func() { done(run(runCtx)) }()
+	return nil
+}
+
+// RunReviewedManualSync owns the full run until history and file receipts have
+// been written. The selection is reloaded under the same guard as HTTP runs.
+func RunReviewedManualSync(ctx context.Context, path, selection string, recognition *ManualRecognition) error {
+	if selection == "" {
+		return ErrState
+	}
+	run, err := prepareManualSyncRun(ctx, path, nil, selection, recognition)
+	if err != nil || run == nil {
+		return err
+	}
+	return run(ctx)
+}
+
+func prepareManualSyncRun(ctx context.Context, path string, ids []int64, selection string, recognition *ManualRecognition) (func(context.Context) error, error) {
+	release, err := backuprestore.HoldStartup(path)
+	if err != nil {
+		return nil, err
 	}
 	records, err := loadManualRecords(ctx, path, ids)
 	if err != nil {
 		release()
-		return err
+		return nil, err
+	}
+	if selection != "" && selection != Digest(records) {
+		release()
+		return nil, ErrState
 	}
 	for _, record := range records {
 		if record.Rename == 0 {
@@ -252,37 +287,34 @@ func StartManualSyncRun(ctx, runCtx context.Context, path string, ids []int64, r
 		}
 		if recognition == nil {
 			release()
-			return ErrSyncNeedsRecognition
+			return nil, ErrSyncNeedsRecognition
 		}
 		if err := recognition.Check(ctx, record); err != nil {
 			release()
-			return err
+			return nil, err
 		}
 	}
 	if len(records) == 0 {
 		release()
-		done(nil)
-		return nil
+		return nil, nil
 	}
 	direct, err := openDirectSync(ctx, path)
 	if err != nil {
 		release()
-		return err
+		return nil, err
 	}
-	go func() {
+	return func(runCtx context.Context) error {
+		defer release()
+		defer direct.db.Close()
 		var run func(SyncRecord, []string) error
 		if recognition != nil {
 			run = func(r SyncRecord, paths []string) error { return recognition.Run(runCtx, path, r, paths) }
 		}
-		err := runManualRecords(runCtx, records, direct, run, func(v any) error {
+		return runManualRecords(runCtx, records, direct, run, func(v any) error {
 			slog.Error("directory synchronization failed", "detail", v)
 			return nil
 		}, true)
-		direct.db.Close()
-		release()
-		done(err)
-	}()
-	return nil
+	}, nil
 }
 
 func runManualRecords(ctx context.Context, records []SyncRecord, direct *directSync, inventory func(SyncRecord, []string) error, report func(any) error, background bool) error {

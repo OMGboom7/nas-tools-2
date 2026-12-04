@@ -20,6 +20,7 @@ type chatJobSpec struct {
 }
 
 var chatJobs = map[string]chatJobSpec{
+	"/rst": {"GO_CHAT_SYNC", "chat-directory-sync", "chat_sync", "目录同步", "上次目录同步结果未确认，请查看同步历史与整理任务。", runChatSync},
 	"/utf": {"GO_CHAT_REDO", "chat-unknown-redo", "chat_redo", "重新识别", "上次重新识别已中断，请核对未识别记录和整理任务。", runChatRedo},
 	"/ptr": {"GO_CHAT_REMOVALS", "chat-auto-remove", "chat_auto_remove", "自动删种", "上次自动删种结果未确认，请核对下载器状态和删种通知。", runChatRemoval},
 	"/udt": {"GO_CHAT_UPDATES", "chat-system-update", "system_update", "系统更新", "上次更新结果未确认，请查看套件版本和日志。", runChatUpdate},
@@ -32,7 +33,7 @@ type chatJob struct {
 	channel                 int64
 }
 
-func (spec chatJobSpec) queue(ctx context.Context, tx *sql.Tx, id, source, user string, channel int64) error {
+func (spec chatJobSpec) queue(ctx context.Context, tx *sql.Tx, api *siteSigninAPI, id, source, user string, channel int64) error {
 	if !organization.CopySupported {
 		message := "当前平台不支持运行此聊天任务。"
 		if spec.event == "system_update" {
@@ -56,6 +57,11 @@ func (spec chatJobSpec) queue(ctx context.Context, tx *sql.Tx, id, source, user 
 	}
 	if n == 0 {
 		return bus.EmitChatJobResult(ctx, tx, spec.event+"_result", id, source, user, channel, spec.title, "已有"+spec.title+"请求正在处理。")
+	}
+	if spec.event == "chat_sync" {
+		if err := api.freezeChatSync(ctx, tx, id); err != nil {
+			return err
+		}
 	}
 	if spec.event == "chat_redo" {
 		if err := freezeChatRedo(ctx, tx, id); err != nil {
@@ -134,7 +140,11 @@ func (spec chatJobSpec) finish(ctx context.Context, api *siteSigninAPI, job chat
 		if err != nil || n == 0 || message == "" {
 			return err
 		}
-		err = bus.EmitChatJobResult(ctx, tx, spec.event+"_result", job.id, job.source, job.user, job.channel, spec.title, message)
+		kind := spec.event + "_result"
+		if spec.event == "chat_sync" && state == "needs_review" {
+			kind = "chat_sync_review"
+		}
+		err = bus.EmitChatJobResult(ctx, tx, kind, job.id, job.source, job.user, job.channel, spec.title, message)
 		if errors.Is(err, bus.ErrState) {
 			return nil // The original channel can no longer receive this result.
 		}
