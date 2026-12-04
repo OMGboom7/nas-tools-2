@@ -59,6 +59,11 @@ from web.backend.pro_user import ProUser
 from web.backend.web_utils import WebUtils
 
 
+def download_page(action, data=None):
+    payload = json.dumps(data or {}).encode()
+    return json.loads(run_go_helper("download-page", action, payload=payload, timeout=100))
+
+
 def hardlink_lookup(action, data=None):
     payload = json.dumps(data or {}, ensure_ascii=False).encode()
     return json.loads(run_go_helper("hardlink-lookup", action, payload=payload, timeout=600))
@@ -83,9 +88,9 @@ class WebAction:
             "download": self.__download,
             "download_link": self.__download_link,
             "download_torrent": self.__download_torrent,
-            "pt_start": self.__pt_start,
-            "pt_stop": self.__pt_stop,
-            "pt_remove": self.__pt_remove,
+            "pt_start": partial(download_page, "pt_start"),
+            "pt_stop": partial(download_page, "pt_stop"),
+            "pt_remove": partial(download_page, "pt_remove"),
             "pt_info": self.__pt_info,
             "del_unknown_path": self.__del_unknown_path,
             "rename": self.__rename,
@@ -723,36 +728,6 @@ class WebAction:
             accepted.append(task)
 
         return {"code": 0, "tasks": accepted, "msg": "添加下载完成！"}
-
-    @staticmethod
-    def __pt_start(data):
-        """
-        开始下载
-        """
-        tid = data.get("id")
-        if id:
-            Downloader().start_torrents(ids=tid)
-        return {"retcode": 0, "id": tid}
-
-    @staticmethod
-    def __pt_stop(data):
-        """
-        停止下载
-        """
-        tid = data.get("id")
-        if id:
-            Downloader().stop_torrents(ids=tid)
-        return {"retcode": 0, "id": tid}
-
-    @staticmethod
-    def __pt_remove(data):
-        """
-        删除下载
-        """
-        tid = data.get("id")
-        if id:
-            Downloader().delete_torrents(ids=tid, delete_file=True)
-        return {"retcode": 0, "id": tid}
 
     @staticmethod
     def __pt_info(data):
@@ -2952,57 +2927,8 @@ class WebAction:
         return {"code": 0, "result": [rec.as_dict() for rec in Rss().get_rss_history(rtype=mtype)]}
 
     @staticmethod
-    def get_downloading(data = {}):
-        """
-        查询正在下载的任务
-        """
-        dl_id = data.get("id")
-        force_list = data.get("force_list")
-        MediaHander = Media()
-        DownloaderHandler = Downloader()
-        torrents = DownloaderHandler.get_downloading_progress(downloader_id=dl_id, force_list=bool(force_list))
-        
-        for torrent in torrents:
-            # 先查询下载记录，没有再识别
-            name = torrent.get("name")
-            site_url = torrent.get("site_url")
-            download_info = DownloaderHandler.get_download_history_by_downloader(
-                downloader=DownloaderHandler.default_downloader_id,
-                download_id=torrent.get("id")
-            )
-            if download_info:
-                name = download_info.TITLE
-                year = download_info.YEAR
-                poster_path = download_info.POSTER
-                se = download_info.SE
-            else:
-                media_info = MediaHander.get_media_info(title=name)
-                if not media_info:
-                    torrent.update({
-                        "site_url": site_url,
-                        "title": name,
-                        "image": ""
-                    })
-                    continue
-                year = media_info.year
-                name = media_info.title or media_info.get_name()
-                se = media_info.get_season_episode_string()
-                poster_path = media_info.get_poster_image()
-            # 拼装标题
-            if year:
-                title = "%s (%s) %s" % (name,
-                                        year,
-                                        se)
-            else:
-                title = "%s %s" % (name, se)
-
-            torrent.update({
-                "site_url": site_url,
-                "title": title,
-                "image": poster_path or ""
-            })
-
-        return {"code": 0, "result": torrents}
+    def get_downloading(data=None):
+        return download_page("get_downloading", data)
 
     @staticmethod
     def get_transfer_history(data):

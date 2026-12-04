@@ -250,23 +250,23 @@ func (client *Client) Control(ctx context.Context, hash, action string) error {
 	if !ValidHash(hash) {
 		return ErrConfiguration
 	}
-	path := ""
-	form := url.Values{"hashes": {hash}}
 	switch action {
 	case "start":
-		path = "torrents/resume"
+		return client.StartSelected(ctx, hash)
 	case "stop":
-		path = "torrents/pause"
+		return client.StopForOrganization(ctx, hash)
 	case "remove":
-		path = "torrents/delete"
-		form.Set("deleteFiles", "true")
+		// Remove both the task and its downloaded files.
 	default:
 		return ErrConfiguration
 	}
 	if err := client.login(ctx); err != nil {
 		return err
 	}
-	_, err := client.request(ctx, http.MethodPost, path, form)
+	body, err := client.request(ctx, http.MethodPost, "torrents/delete", url.Values{"hashes": {hash}, "deleteFiles": {"true"}})
+	if err == nil && strings.TrimSpace(string(body)) != "" && strings.TrimSpace(string(body)) != "Ok." {
+		return ErrResponse
+	}
 	return err
 }
 

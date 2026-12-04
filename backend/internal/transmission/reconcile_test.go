@@ -66,3 +66,50 @@ func TestHasTorrentScopesBothProtocolsAndKeepsCompletedTasks(t *testing.T) {
 		}
 	}
 }
+
+func TestClassicDownloadPageResolvesNumericID(t *testing.T) {
+	const hash = "0123456789abcdef0123456789abcdef01234567"
+	for _, modern := range []bool{false, true} {
+		for _, returned := range []int{17, 18} {
+			client, err := New("tr.example", "9091", "user", "fixture", transportFunc(func(r *http.Request) (*http.Response, error) {
+				if r.Header.Get("X-Transmission-Session-Id") == "" {
+					w := reply(409, "")
+					w.Header.Set("X-Transmission-Session-Id", "session")
+					if modern {
+						w.Header.Set("X-Transmission-Rpc-Version", "6.0.0")
+					}
+					return w, nil
+				}
+				var call struct {
+					Method            string
+					Arguments, Params struct {
+						IDs    []int
+						Fields []string
+					}
+				}
+				if err := json.NewDecoder(r.Body).Decode(&call); err != nil {
+					t.Fatal(err)
+				}
+				args, method, field := call.Arguments, "torrent-get", "hashString"
+				if modern {
+					args, method, field = call.Params, "torrent_get", "hash_string"
+				}
+				if method != call.Method || len(args.IDs) != 1 || args.IDs[0] != 17 || len(args.Fields) != 2 || args.Fields[0] != "id" || args.Fields[1] != field {
+					t.Fatal(call)
+				}
+				data := fmt.Sprintf(`{"torrents":[{"id":%d,"%s":"%s"}]}`, returned, field, hash)
+				if modern {
+					return reply(200, `{"jsonrpc":"2.0","id":1,"result":`+data+`}`), nil
+				}
+				return reply(200, `{"tag":1,"result":"success","arguments":`+data+`}`), nil
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := client.HashForID(t.Context(), 17)
+			if returned == 17 && (err != nil || got != hash) || returned != 17 && (err == nil || got != "") {
+				t.Fatal(returned, got, err)
+			}
+		}
+	}
+}

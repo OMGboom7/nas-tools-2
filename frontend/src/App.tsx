@@ -108,7 +108,7 @@ export function App() {
     return <SearchPage session={session} currentPath="/search" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
   }
-  if (path === "/downloads" && session.user.userpris.includes("下载管理")) {
+  if ((path === "/downloads" || path === "/downloading") && session.user.userpris.includes("下载管理")) {
     return <DownloadsPage session={session} currentPath="/downloads" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
   }

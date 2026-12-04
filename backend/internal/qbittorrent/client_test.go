@@ -140,6 +140,8 @@ func TestTasksAndControlsUseSingleValidatedHash(t *testing.T) {
 				t.Fatalf("filter = %q", request.URL.Query().Get("filter"))
 			}
 			return reply(200, `[{"hash":"`+hash+`","name":"Movie","progress":0.25,"dlspeed":1024,"upspeed":5,"eta":65,"state":"pausedDL"}]`), nil
+		case strings.HasSuffix(request.URL.Path, "/app/version"):
+			return reply(200, "v4.6.7"), nil
 		case strings.HasSuffix(request.URL.Path, "/torrents/resume"), strings.HasSuffix(request.URL.Path, "/torrents/pause"):
 			if err := request.ParseForm(); err != nil || request.Form.Get("hashes") != hash {
 				t.Fatalf("control form = %v", request.Form)

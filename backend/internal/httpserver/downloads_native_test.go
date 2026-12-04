@@ -110,6 +110,8 @@ func TestNativeQbittorrentDownloadListAndControls(t *testing.T) {
 				t.Fatalf("filter = %q", request.URL.Query().Get("filter"))
 			}
 			return jsonResponse(request, `[{"hash":"`+hash+`","name":"Native.Movie.2026","tags":"NASTOOL","progress":0.425,"dlspeed":1048576,"upspeed":1024,"eta":65,"state":"pausedDL"}]`), nil
+		case "/api/v2/app/version":
+			return jsonResponse(request, "v4.6.7"), nil
 		case "/api/v2/torrents/resume", "/api/v2/torrents/pause", "/api/v2/torrents/delete":
 			payload, _ := io.ReadAll(request.Body)
 			form, _ := url.ParseQuery(string(payload))

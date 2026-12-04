@@ -502,3 +502,33 @@ func textValue(value any) string {
 	text, _ := value.(string)
 	return text
 }
+
+// HashForID binds a session-local numeric torrent ID to its persistent identity.
+func (client *Client) HashForID(ctx context.Context, id int64) (string, error) {
+	if id < 0 {
+		return "", ErrConfiguration
+	}
+	args := func(field string) map[string]any {
+		return map[string]any{"ids": []int64{id}, "fields": []string{"id", field}}
+	}
+	data, modern, err := client.transferRPC(ctx, "torrent-get", "torrent_get", args("hashString"), args("hash_string"))
+	if err != nil {
+		return "", err
+	}
+	var rows []struct {
+		ID      *int64 `json:"id"`
+		OldHash string `json:"hashString"`
+		NewHash string `json:"hash_string"`
+	}
+	if json.Unmarshal(data["torrents"], &rows) != nil || len(rows) != 1 || rows[0].ID == nil || *rows[0].ID != id {
+		return "", ErrResponse
+	}
+	hash := rows[0].OldHash
+	if modern {
+		hash = rows[0].NewHash
+	}
+	if !ValidHash(hash) {
+		return "", ErrResponse
+	}
+	return hash, nil
+}

@@ -92,24 +92,7 @@ func (api mediaTitleCatalog) classicInfo(ctx context.Context, fields map[string]
 	result["link_url"], result["overview"] = classicDetailURL(actualKind, providerID), row["overview"]
 	vote, _ := strconv.ParseFloat(strconv.FormatFloat(number(row["vote_average"]), 'f', 1, 64), 64)
 	result["vote_average"] = vote
-	poster := tmdbImageURL(classicImageBase(snapshot), text(row["poster_path"]))
-	if poster == "" {
-		artID := providerID
-		if actualKind == "tv" {
-			artID = text(objectValue(row["external_ids"])["tvdb_id"])
-		}
-		if numericTMDBID(artID) {
-			c, closeClient, err := recognitionAPIClient(snapshot, api.service.client.Transport)
-			if err == nil {
-				defer closeClient()
-				deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
-				defer cancel()
-				art, _ := (scraper.Client{Transport: c.Transport}).Fanart(deadline, actualKind, artID)
-				poster = art.Images["poster"]
-			}
-		}
-	}
-	result["poster_path"] = poster
+	result["poster_path"] = api.classicPoster(ctx, snapshot, row, actualKind)
 	if kind == "movie" {
 		result["release_date"] = row["release_date"]
 	} else {
@@ -415,4 +398,25 @@ func (api mediaTitleCatalog) serveClassicInfo(w http.ResponseWriter, r *http.Req
 	delete(result, "code")
 	delete(result, "retmsg")
 	writeJSON(w, 200, map[string]any{"code": code, "success": code == 0, "message": msg, "data": result})
+}
+
+func (api mediaTitleCatalog) classicPoster(ctx context.Context, snapshot, row map[string]any, actualKind string) string {
+	poster := tmdbImageURL(classicImageBase(snapshot), text(row["poster_path"]))
+	if poster == "" {
+		artID := text(row["id"])
+		if actualKind == "tv" {
+			artID = text(objectValue(row["external_ids"])["tvdb_id"])
+		}
+		if numericTMDBID(artID) {
+			c, closeClient, err := recognitionAPIClient(snapshot, api.service.client.Transport)
+			if err == nil {
+				defer closeClient()
+				deadline, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				art, _ := (scraper.Client{Transport: c.Transport}).Fanart(deadline, actualKind, artID)
+				poster = art.Images["poster"]
+			}
+		}
+	}
+	return poster
 }

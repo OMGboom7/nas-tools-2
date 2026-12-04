@@ -1106,6 +1106,12 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
+	if nativeAuth != nil && nativeDownloaders != nil {
+		page := classicDownloadPage{downloads, titleCatalog}
+		for _, command := range []string{"pt_start", "pt_stop", "pt_remove", "get_downloading"} {
+			commandHandlers[command] = page.handler(command)
+		}
+	}
 	if cfg.DisableLegacy && nativeAuth != nil {
 		registerSystemMaintenance(mux, commandHandlers, nativeAuth, maintenance)
 		classicSearch := classicSearchAPI{catalog: titleCatalog, search: search.native, path: cfg.ApplicationConfigPath}
