@@ -71,10 +71,17 @@ func (r *pageReader) libraryID(ctx context.Context, q MediaQuery) (*string, erro
 	if q.Title == "" {
 		return nil, nil
 	}
+	if err := r.openMedia(ctx); err != nil {
+		return nil, err
+	}
+	return mediasync.IndexedTitleID(ctx, r.media, r.server, q.Title, q.Year, q.ID, q.Movie)
+}
+
+func (r *pageReader) openMedia(ctx context.Context) error {
 	if r.media == nil {
 		snap, err := config.NewStore(r.path).Snapshot()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		media, _ := snap["media"].(map[string]any)
 		r.server, _ = media["media_server"].(string)
@@ -83,14 +90,39 @@ func (r *pageReader) libraryID(ctx context.Context, q MediaQuery) (*string, erro
 		}
 		r.mediaDB, err = openResultsDB(filepath.Join(filepath.Dir(r.path), "media.db"), "ro")
 		if err != nil {
-			return nil, err
+			return err
 		}
 		r.media, err = r.mediaDB.BeginTx(ctx, nil)
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return mediasync.IndexedTitleID(ctx, r.media, r.server, q.Title, q.Year, q.ID, q.Movie)
+	return nil
+}
+
+// PageMediaState reads the subscription and the requested season/episode flags
+// from the same database snapshots when a classic media page needs both.
+func PageMediaState(ctx context.Context, path string, q MediaQuery, titleState bool, selections []mediasync.IndexSelection) (MediaState, []*string, error) {
+	var state MediaState
+	ids := make([]*string, len(selections))
+	err := withPageReader(ctx, path, func(ctx context.Context, r *pageReader) error {
+		var err error
+		if titleState {
+			state, err = r.state(ctx, q)
+			if err != nil {
+				return err
+			}
+		}
+		if q.Title == "" || len(selections) == 0 {
+			return nil
+		}
+		if err = r.openMedia(ctx); err != nil {
+			return err
+		}
+		ids, err = mediasync.IndexedItems(ctx, r.media, r.server, q.Title, q.Year, q.ID, selections)
+		return err
+	})
+	return state, ids, err
 }
 
 func (r *pageReader) state(ctx context.Context, q MediaQuery) (MediaState, error) {

@@ -32,18 +32,18 @@ func readLegacyStatistics(ctx context.Context, db mediaRowReader, server string)
 	return &result, err
 }
 
-type legacySelection struct {
+type IndexSelection struct {
 	Season  *int `json:"season"`
 	Episode *int `json:"episode"`
 }
 
 type legacyRead struct {
-	Server     string            `json:"server"`
-	Title      string            `json:"title"`
-	Year       string            `json:"year"`
-	TMDBID     string            `json:"tmdbid"`
-	Movie      bool              `json:"movie"`
-	Selections []legacySelection `json:"selections"`
+	Server     string           `json:"server"`
+	Title      string           `json:"title"`
+	Year       string           `json:"year"`
+	TMDBID     string           `json:"tmdbid"`
+	Movie      bool             `json:"movie"`
+	Selections []IndexSelection `json:"selections"`
 }
 
 func legacyItemIDs(ctx context.Context, db mediaRowReader, q legacyRead) ([]*string, error) {
@@ -115,10 +115,15 @@ func legacyItemIDs(ctx context.Context, db mediaRowReader, q legacyRead) ([]*str
 	return result, nil
 }
 
+// IndexedItems returns the cached item IDs for one title in selection order.
+func IndexedItems(ctx context.Context, db mediaRowReader, server, title, year, id string, selections []IndexSelection) ([]*string, error) {
+	return legacyItemIDs(ctx, db, legacyRead{Server: server, Title: title, Year: year, TMDBID: id, Selections: selections})
+}
+
 // IndexedTitleID applies the original unqualified movie or series lookup to
 // an open snapshot. For series this checks season one, just as the classic page did.
 func IndexedTitleID(ctx context.Context, db mediaRowReader, server, title, year, tmdbID string, movie bool) (*string, error) {
-	ids, err := legacyItemIDs(ctx, db, legacyRead{Server: server, Title: title, Year: year, TMDBID: tmdbID, Movie: movie, Selections: []legacySelection{{}}})
+	ids, err := legacyItemIDs(ctx, db, legacyRead{Server: server, Title: title, Year: year, TMDBID: tmdbID, Movie: movie, Selections: []IndexSelection{{}}})
 	if err != nil {
 		return nil, err
 	}

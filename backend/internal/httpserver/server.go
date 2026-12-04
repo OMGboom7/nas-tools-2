@@ -1205,6 +1205,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		})
 	}
 	if nativeWords != nil {
+		for op := range mediaPageCommands {
+			commandHandlers[op] = titleCatalog.mediaPageHandler(op)
+		}
 		commandHandlers["media_info"] = titleCatalog.serveClassicInfo
 		commandHandlers["get_recommend"] = titleCatalog.serveRecommendationList
 		commandHandlers["search_media_infos"] = titleCatalog.serve

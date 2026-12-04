@@ -182,7 +182,6 @@ func (c tmdbPeople) lookup(ctx context.Context, id, kind, keyword string) ([]per
 }
 
 func (c tmdbPeople) cast(ctx context.Context, id, kind string) ([]personListingRow, error) {
-	rows := []personListingRow{}
 	if !numericTMDBID(id) {
 		return nil, errors.New("媒体编号无效")
 	}
@@ -201,7 +200,12 @@ func (c tmdbPeople) cast(ctx context.Context, id, kind string) ([]personListingR
 	if payload.ID != n || payload.Cast == nil {
 		return nil, errors.New("演员列表与媒体不匹配")
 	}
-	for _, cast := range payload.Cast {
+	return c.castRows(payload.Cast), nil
+}
+
+func (c tmdbPeople) castRows(entries []map[string]json.RawMessage) []personListingRow {
+	rows := make([]personListingRow, 0, len(entries))
+	for _, cast := range entries {
 		var path string
 		_ = json.Unmarshal(cast["profile_path"], &path)
 		row := personListingRow{"role": cast["character"], "image": c.portrait(path), "profile": "https://www.themoviedb.org/person/" + string(cast["id"])}
@@ -210,7 +214,7 @@ func (c tmdbPeople) cast(ctx context.Context, id, kind string) ([]personListingR
 		}
 		rows = append(rows, row)
 	}
-	return rows, nil
+	return rows
 }
 
 func TMDBPeopleCommand(ctx context.Context, path, action string, in io.Reader, out io.Writer) error {

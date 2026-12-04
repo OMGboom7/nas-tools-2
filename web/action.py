@@ -13,7 +13,6 @@ from pathlib import Path
 from urllib.parse import unquote
 import ast
 
-import cn2an
 from flask import g
 from flask_login import logout_user, current_user
 from werkzeug.security import generate_password_hash
@@ -73,6 +72,13 @@ def admin_download_client(action, data):
     if not allowed:
         return {"code": 403, "msg": "仅管理员可以管理下载器"}
     return download_settings(action, data)
+
+
+def media_page(action, data):
+    try:
+        return json.loads(run_go_helper("search-titles", action, payload=json.dumps(data or {}).encode(), timeout=100))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"code": 1, "msg": "媒体查询暂不可用"}
 
 
 def download_page(action, data=None):
@@ -1726,37 +1732,7 @@ class WebAction:
 
     @staticmethod
     def __get_tvseason_list(data):
-        """
-        获取剧集季列表
-        """
-        tmdbid = data.get("tmdbid")
-        title = data.get("title")
-        if title:
-            title_season = MetaInfo(title=title).begin_season
-        else:
-            title_season = None
-        if not str(tmdbid).isdigit():
-            media_info = WebUtils.get_mediainfo_from_id(mtype=MediaType.TV,
-                                                        mediaid=tmdbid)
-            season_infos = Media().get_tmdb_tv_seasons(media_info.tmdb_info)
-        else:
-            season_infos = Media().get_tmdb_tv_seasons_byid(tmdbid=tmdbid)
-        if title_season:
-            seasons = [
-                {
-                    "text": "第%s季" % title_season,
-                    "num": title_season
-                }
-            ]
-        else:
-            seasons = [
-                {
-                    "text": "第%s季" % cn2an.an2cn(season.get("season_number"), mode='low'),
-                    "num": season.get("season_number")
-                }
-                for season in season_infos
-            ]
-        return {"code": 0, "seasons": seasons}
+        return media_page("get_tvseason_list", data)
 
     @staticmethod
     def __get_userrss_task(data):
@@ -2432,97 +2408,15 @@ class WebAction:
         } for value, name in RmtModes.items()]
 
     def media_detail(self, data):
-        """
-        获取媒体详情
-        """
-        # TMDBID 或 DB:豆瓣ID
-        tmdbid = data.get("tmdbid")
-        mtype = MediaType.MOVIE if data.get(
-            "type") in MovieTypes else MediaType.TV
-        if not tmdbid:
-            return {"code": 1, "msg": "未指定媒体ID"}
-        media_info = WebUtils.get_mediainfo_from_id(
-            mtype=mtype, mediaid=tmdbid)
-        # 检查TMDB信息
-        if not media_info or not media_info.tmdb_info:
-            return {
-                "code": 1,
-                "msg": "无法查询到TMDB信息"
-            }
-        # 查询存在及订阅状态
-        fav, rssid, item_url = self.get_media_exists_info(mtype=mtype,
-                                                          title=media_info.title,
-                                                          year=media_info.year,
-                                                          mediaid=media_info.tmdb_id)
-        MediaHandler = Media()
-        MediaServerHandler = MediaServer()
-        # 查询季
-        seasons = MediaHandler.get_tmdb_tv_seasons(media_info.tmdb_info)
-        # 查询季是否存在
-        if seasons:
-            ids = MediaServerHandler.cached_item_ids(
-                mtype, media_info.title, media_info.year, media_info.tmdb_id,
-                [(season.get("season_number"), None) for season in seasons])
-            for season, item_id in zip(seasons, ids):
-                season["state"] = bool(item_id)
-        return {
-            "code": 0,
-            "data": {
-                "tmdbid": media_info.tmdb_id,
-                "douban_id": media_info.douban_id,
-                "background": MediaHandler.get_tmdb_backdrops(tmdbinfo=media_info.tmdb_info),
-                "image": media_info.get_poster_image(),
-                "vote": media_info.vote_average,
-                "year": media_info.year,
-                "title": media_info.title,
-                "genres": MediaHandler.get_tmdb_genres_names(tmdbinfo=media_info.tmdb_info),
-                "overview": media_info.overview,
-                "runtime": StringUtils.str_timehours(media_info.runtime),
-                "fact": MediaHandler.get_tmdb_factinfo(media_info),
-                "crews": MediaHandler.get_tmdb_crews(tmdbinfo=media_info.tmdb_info, nums=6),
-                "actors": MediaHandler.get_tmdb_cats(mtype=mtype, tmdbid=media_info.tmdb_id),
-                "link": media_info.get_detail_url(),
-                "douban_link": media_info.get_douban_detail_url(),
-                "fav": fav,
-                "item_url": item_url,
-                "rssid": rssid,
-                "seasons": seasons
-            }
-        }
+        return media_page("media_detail", data)
 
     @staticmethod
     def __media_similar(data):
-        """
-        查询TMDB相似媒体
-        """
-        tmdbid = data.get("tmdbid")
-        page = data.get("page") or 1
-        mtype = MediaType.MOVIE if data.get(
-            "type") in MovieTypes else MediaType.TV
-        if not tmdbid:
-            return {"code": 1, "msg": "未指定TMDBID"}
-        if mtype == MediaType.MOVIE:
-            result = Media().get_movie_similar(tmdbid=tmdbid, page=page)
-        else:
-            result = Media().get_tv_similar(tmdbid=tmdbid, page=page)
-        return {"code": 0, "data": result}
+        return media_page("media_similar", data)
 
     @staticmethod
     def __media_recommendations(data):
-        """
-        查询TMDB同类推荐媒体
-        """
-        tmdbid = data.get("tmdbid")
-        page = data.get("page") or 1
-        mtype = MediaType.MOVIE if data.get(
-            "type") in MovieTypes else MediaType.TV
-        if not tmdbid:
-            return {"code": 1, "msg": "未指定TMDBID"}
-        if mtype == MediaType.MOVIE:
-            result = Media().get_movie_recommendations(tmdbid=tmdbid, page=page)
-        else:
-            result = Media().get_tv_recommendations(tmdbid=tmdbid, page=page)
-        return {"code": 0, "data": result}
+        return media_page("media_recommendations", data)
 
     @staticmethod
     def __media_person(data):
@@ -2601,40 +2495,8 @@ class WebAction:
         return {"code": 0, "msg": "保存成功"}
 
     @staticmethod
-    def _media_state_query(mtype, title, year, mediaid):
-        return {"movie": mtype in MovieTypes, "title": title or "",
-                "year": str(year or ""), "id": str(mediaid or "")}
-
-    @staticmethod
-    def get_media_exists_info(mtype, title, year, mediaid):
-        query = WebAction._media_state_query(mtype, title, year, mediaid)
-        state, = DbHelper().media_states([query])
-        play_url = MediaServer().get_play_url(state["item_id"]) if state["item_id"] else None
-        return state["fav"], state["rssid"], play_url
-
-    @staticmethod
     def __get_season_episodes(data=None):
-        """
-        查询TMDB剧集情况
-        """
-        tmdbid = data.get("tmdbid")
-        title = data.get("title")
-        year = data.get("year")
-        season = 1 if data.get("season") is None else data.get("season")
-        if not tmdbid:
-            return {"code": 1, "msg": "TMDBID为空"}
-        episodes = Media().get_tmdb_season_episodes(tmdbid=tmdbid,
-                                                    season=season)
-        MediaServerHandler = MediaServer()
-        ids = MediaServerHandler.cached_item_ids(
-            MediaType.TV, title, year, tmdbid,
-            [(season, episode.get("episode_number")) for episode in episodes])
-        for episode, item_id in zip(episodes, ids):
-            episode["state"] = bool(item_id)
-        return {
-            "code": 0,
-            "episodes": episodes
-        }
+        return media_page("get_season_episodes", data)
 
     @staticmethod
     def get_user_menus():

@@ -83,6 +83,9 @@ func newMediaDetailFixture(t *testing.T) *mediaDetailFixture {
 		switch r.URL.Path {
 		case "/3/movie/100":
 			body := displayMovieJSON
+			if strings.Contains(r.URL.Query().Get("append_to_response"), "credits") {
+				body = strings.TrimSuffix(body, "}") + `,"images":{"backdrops":[{"file_path":"/gallery.jpg"}]},"credits":{"crew":[{"name":"Director","job":"Director"}],"cast":[{"id":9,"character":"Role","name":"Actor"}]}}`
+			}
 			if f.mode == "wrong-id" {
 				body = strings.Replace(body, `"id":100`, `"id":101`, 1)
 			}

@@ -28,34 +28,48 @@ func (service subscriptionService) serveCompatTVSeasons(response http.ResponseWr
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), 20*time.Second)
 	defer cancel()
-	if !numericTMDBID(id) {
-		if !strings.HasPrefix(id, "DB:") && !strings.HasPrefix(id, "BG:") {
-			writeAPIError(response, http.StatusBadRequest, 400, "invalid media ID")
-			return
-		}
-		resolved, err := service.resolveNativeSubscriptionInput(ctx, subscriptionUpsertRequest{Type: "TV", MediaID: id})
-		if err != nil {
-			if errors.Is(err, errInvalidSubscriptionSelector) {
-				writeAPIError(response, http.StatusBadRequest, 400, "invalid media ID")
-			} else {
-				writeAPIError(response, http.StatusBadGateway, 502, "media identity lookup is unavailable")
-			}
-			return
-		}
-		if !numericTMDBID(resolved.MediaID) {
-			writeAPIError(response, http.StatusNotFound, 404, "matching TV show was not found")
-			return
-		}
-		id = resolved.MediaID
-	}
-	canonicalID, _ := strconv.ParseInt(id, 10, 64) // numericTMDBID has validated the ID.
-	id = strconv.FormatInt(canonicalID, 10)
-	seasons, err := service.fetchNativeTVSeasons(ctx, id)
+	seasons, err := service.seasonOptions(ctx, id, request.Form.Get("title"))
 	if err != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "TMDB TV seasons are unavailable")
+		switch {
+		case errors.Is(err, errInvalidSubscriptionSelector):
+			writeAPIError(response, 400, 400, "invalid media ID")
+		case errors.Is(err, errTVSeasonShowMissing):
+			writeAPIError(response, 404, 404, "matching TV show was not found")
+		default:
+			writeAPIError(response, 502, 502, "TMDB TV seasons are unavailable")
+		}
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "seasons": seasons})
+}
+
+var errTVSeasonShowMissing = errors.New("matching TV show was not found")
+
+func (service subscriptionService) seasonOptions(ctx context.Context, id, title string) ([]tvSeasonOption, error) {
+	if !validMediaPageID(id) {
+		return nil, errInvalidSubscriptionSelector
+	}
+	if title != "" {
+		meta, err := mediameta.Parse(title, "")
+		if err != nil {
+			return nil, err
+		}
+		if season := meta.Episodes.Season; season != nil && *season > 0 {
+			return []tvSeasonOption{{Num: *season, Text: "第" + strconv.Itoa(*season) + "季"}}, nil
+		}
+	}
+	if !numericTMDBID(id) {
+		resolved, err := service.resolveNativeSubscriptionInput(ctx, subscriptionUpsertRequest{Type: "TV", MediaID: id})
+		if err != nil {
+			return nil, err
+		}
+		id = resolved.MediaID
+		if !numericTMDBID(id) {
+			return nil, errTVSeasonShowMissing
+		}
+	}
+	canonical, _ := strconv.ParseInt(id, 10, 64)
+	return service.fetchNativeTVSeasons(ctx, strconv.FormatInt(canonical, 10))
 }
 
 type tvSeasonOption struct {
