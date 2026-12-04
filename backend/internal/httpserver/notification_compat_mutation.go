@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,33 +46,54 @@ func legacyNotificationFlag(raw string) (int, bool) {
 	}
 }
 
-func (service notificationService) serveLegacyUpdate(response http.ResponseWriter, request *http.Request) {
-	if !parseLegacyNotificationForm(response, request) {
-		return
+func (service notificationService) channelInfo(ctx context.Context, fields url.Values) (int, map[string]any) {
+	cid := strings.TrimSpace(fields.Get("cid"))
+	if cid != "" && cid != "0" {
+		id, err := strconv.ParseInt(cid, 10, 64)
+		if err != nil || id < 1 {
+			return notificationFailure(http.StatusBadRequest, "invalid notification channel id")
+		}
+		item, err := service.store.Get(ctx, id)
+		if errors.Is(err, notificationconfig.ErrNotFound) {
+			return 200, map[string]any{"code": 0, "detail": nil}
+		}
+		if err != nil {
+			return notificationFailure(http.StatusBadGateway, "notification channels are unavailable")
+		}
+		record, err := nativeNotificationRecord(item)
+		if err != nil {
+			return notificationFailure(http.StatusBadGateway, "notification configuration is invalid")
+		}
+		return 200, map[string]any{"code": 0, "detail": record}
 	}
-	id, ok := legacyNotificationID(request.Form.Get("cid"), true)
-	name := strings.TrimSpace(request.Form.Get("name"))
-	ctype := strings.ToLower(strings.TrimSpace(request.Form.Get("type")))
-	interactive, interactiveOK := legacyNotificationFlag(request.Form.Get("interactive"))
-	enabled, enabledOK := legacyNotificationFlag(request.Form.Get("enabled"))
+	result, err := service.channelRecords(ctx)
+	if err != nil {
+		return notificationFailure(http.StatusBadGateway, "notification channels are unavailable")
+	}
+	return 200, map[string]any{"code": 0, "detail": legacyPayload(result)["detail"]}
+}
+
+func (service notificationService) channelUpdate(ctx context.Context, fields url.Values) (int, map[string]any) {
+	id, ok := legacyNotificationID(fields.Get("cid"), true)
+	name := strings.TrimSpace(fields.Get("name"))
+	ctype := strings.ToLower(strings.TrimSpace(fields.Get("type")))
+	interactive, interactiveOK := legacyNotificationFlag(fields.Get("interactive"))
+	enabled, enabledOK := legacyNotificationFlag(fields.Get("enabled"))
 	if !ok || name == "" || len(name) > 80 || strings.ContainsAny(name, "\r\n\t") || notificationTypeLabels[ctype] == "" || !interactiveOK || !enabledOK || interactive != 0 && !interactiveNotificationTypes[ctype] {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid notification channel")
-		return
+		return notificationFailure(http.StatusBadRequest, "invalid notification channel")
 	}
-	configuration := request.Form.Get("config")
+	configuration := fields.Get("config")
 	var parsed map[string]any
 	if len(configuration) > 65536 || json.Unmarshal([]byte(configuration), &parsed) != nil || parsed == nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid notification configuration")
-		return
+		return notificationFailure(http.StatusBadRequest, "invalid notification configuration")
 	}
-	events := request.Form["switchs"]
+	events := fields["switchs"]
 	if events == nil {
 		events = []string{}
 	}
 	if len(events) == 1 && strings.HasPrefix(strings.TrimSpace(events[0]), "[") {
 		if json.Unmarshal([]byte(events[0]), &events) != nil {
-			writeAPIError(response, http.StatusBadRequest, 400, "invalid notification events")
-			return
+			return notificationFailure(http.StatusBadRequest, "invalid notification events")
 		}
 	}
 	allowed := make(map[string]bool, len(notificationEvents))
@@ -78,123 +101,143 @@ func (service notificationService) serveLegacyUpdate(response http.ResponseWrite
 		allowed[event.ID] = true
 	}
 	if len(events) > len(notificationEvents) {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid notification events")
-		return
+		return notificationFailure(http.StatusBadRequest, "invalid notification events")
 	}
 	for _, event := range events {
 		if !allowed[event] {
-			writeAPIError(response, http.StatusBadRequest, 400, "invalid notification events")
-			return
+			return notificationFailure(http.StatusBadRequest, "invalid notification events")
 		}
 	}
 	eventsJSON, _ := json.Marshal(events)
-	_, err := service.store.Save(request.Context(), notificationconfig.Channel{
+	_, err := service.store.SaveLegacy(ctx, notificationconfig.Channel{
 		ID: id, Name: name, Type: ctype, Config: configuration, Switches: string(eventsJSON),
 		Interactive: interactive, Enabled: enabled,
 	})
 	if err != nil {
-		writeLegacyNotificationMutationError(response, err)
-		return
+		return notificationMutationFailure(err)
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0})
+	return 200, map[string]any{"code": 0}
 }
 
-func (service notificationService) serveLegacyStatus(response http.ResponseWriter, request *http.Request) {
-	if !parseLegacyNotificationForm(response, request) {
-		return
-	}
-	id, ok := legacyNotificationID(request.Form.Get("cid"), false)
-	flag := request.Form.Get("flag")
-	checked, checkedOK := legacyNotificationFlag(request.Form.Get("checked"))
+func (service notificationService) channelStatus(ctx context.Context, fields url.Values) (int, map[string]any) {
+	id, ok := legacyNotificationID(fields.Get("cid"), false)
+	flag := fields.Get("flag")
+	checked, checkedOK := legacyNotificationFlag(fields.Get("checked"))
 	if !ok || !checkedOK || flag != "interactive" && flag != "enable" {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid notification status")
-		return
+		return notificationFailure(http.StatusBadRequest, "invalid notification status")
 	}
 	if flag == "interactive" && checked != 0 {
-		channel, err := service.store.Get(request.Context(), id)
+		channel, err := service.store.Get(ctx, id)
 		if err != nil {
-			writeLegacyNotificationMutationError(response, err)
-			return
+			return notificationMutationFailure(err)
 		}
 		if !interactiveNotificationTypes[channel.Type] {
-			writeAPIError(response, http.StatusBadRequest, 400, "notification channel does not support interaction")
-			return
+			return notificationFailure(http.StatusBadRequest, "notification channel does not support interaction")
 		}
 	}
-	if err := service.store.SetStatus(request.Context(), id, flag == "interactive", checked != 0); err != nil {
-		writeLegacyNotificationMutationError(response, err)
-		return
+	if err := service.store.SetStatus(ctx, id, flag == "interactive", checked != 0); err != nil {
+		return notificationMutationFailure(err)
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0})
+	return 200, map[string]any{"code": 0}
 }
 
-func (service notificationService) serveLegacyDelete(response http.ResponseWriter, request *http.Request) {
-	if !parseLegacyNotificationForm(response, request) {
-		return
-	}
-	id, ok := legacyNotificationID(request.Form.Get("cid"), false)
+func (service notificationService) channelDelete(ctx context.Context, fields url.Values) (int, map[string]any) {
+	id, ok := legacyNotificationID(fields.Get("cid"), false)
 	if !ok {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid notification channel id")
-		return
+		return notificationFailure(http.StatusBadRequest, "invalid notification channel id")
 	}
-	if err := service.store.Delete(request.Context(), id); err != nil {
-		writeLegacyNotificationMutationError(response, err)
-		return
+	if err := service.store.Delete(ctx, id); err != nil {
+		return notificationMutationFailure(err)
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0})
+	return 200, map[string]any{"code": 0}
 }
 
-func (service notificationService) serveLegacyTest(response http.ResponseWriter, request *http.Request) {
-	if !parseLegacyNotificationForm(response, request) {
-		return
-	}
-	ctype := strings.ToLower(strings.TrimSpace(request.Form.Get("type")))
-	configuration := request.Form.Get("config")
+func (service notificationService) channelTest(ctx context.Context, fields url.Values) (int, map[string]any) {
+	ctype := strings.ToLower(strings.TrimSpace(fields.Get("type")))
+	configuration := fields.Get("config")
 	var parsed map[string]any
 	if len(configuration) > 65536 || json.Unmarshal([]byte(configuration), &parsed) != nil || parsed == nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid notification configuration")
-		return
+		return notificationFailure(http.StatusBadRequest, "invalid notification configuration")
 	}
 	if !nativeNotificationDeliverySupported(ctype) {
-		writeAPIError(response, http.StatusNotImplemented, 501, "notification channel test is not migrated")
-		return
+		return notificationFailure(http.StatusNotImplemented, "notification channel test is not migrated")
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	sent, _ := service.sendNativeNotification(ctx, ctype, parsed, "测试", "这是一条测试消息", "", "https://github.com/0xforee/nas-tools")
 	code := 1
 	if sent {
 		code = 0
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": code})
+	return 200, map[string]any{"code": code}
 }
 
-func (service notificationService) serveLegacyCustomMessage(response http.ResponseWriter, request *http.Request) {
-	if !parseLegacyNotificationForm(response, request) {
-		return
-	}
+func (service notificationService) channelMessage(ctx context.Context, fields url.Values, plugin bool) (int, map[string]any) {
 	input := customMessageRequest{
-		Title: strings.TrimSpace(request.Form.Get("title")), Text: request.Form.Get("text"),
-		Image: strings.TrimSpace(request.Form.Get("image")), ChannelIDs: request.Form["message_clients"],
+		Title: strings.TrimSpace(fields.Get("title")), Text: fields.Get("text"),
+		Image: strings.TrimSpace(fields.Get("image")), ChannelIDs: fields["message_clients"],
 	}
 	if input.Title == "" || len(input.Title) > 200 || strings.ContainsAny(input.Title, "\r\n\x00") || len(input.Text) > 10000 || strings.ContainsRune(input.Text, '\x00') || input.Image != "" && (len(input.Image) > 2048 || !validHTTPURL(input.Image)) {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid custom message")
-		return
+		return notificationFailure(http.StatusBadRequest, "invalid custom message")
+	}
+	if plugin {
+		return service.deliverPluginMessage(ctx, input)
 	}
 	ids, message := validateCustomMessageChannelIDs(input.ChannelIDs)
 	if message != "" {
-		writeAPIError(response, http.StatusBadRequest, 400, message)
-		return
+		return notificationFailure(http.StatusBadRequest, message)
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	service.deliverCustomMessage(response, ctx, request.Header.Get("Authorization"), input, ids, true)
+	return service.deliverCustomMessage(ctx, input, ids)
 }
 
-func writeLegacyNotificationMutationError(response http.ResponseWriter, err error) {
-	if errors.Is(err, notificationconfig.ErrNotFound) {
-		writeAPIError(response, http.StatusNotFound, 404, "notification channel not found")
-		return
+// Plugin broadcasts always enter the message center. An invalid receiver
+// cannot prevent other opted-in channels from receiving the event.
+func (service notificationService) deliverPluginMessage(ctx context.Context, input customMessageRequest) (int, map[string]any) {
+	channels, err := service.store.List(ctx)
+	if err != nil {
+		return notificationFailure(502, "无法读取通知渠道")
 	}
-	writeAPIError(response, http.StatusBadGateway, 502, "notification channel could not be saved")
+	if err := service.store.AddSystemMessage(ctx, input.Title, input.Text); err != nil {
+		return notificationFailure(503, "系统消息写入失败")
+	}
+	failed := false
+	for _, ch := range channels {
+		if ch.Enabled == 0 || ch.Switches == "" {
+			continue
+		}
+		var events []string
+		if err := json.Unmarshal([]byte(ch.Switches), &events); err != nil {
+			failed = true
+			continue
+		}
+		if !slices.Contains(events, "custom_message") {
+			continue
+		}
+		record, err := nativeNotificationRecord(ch)
+		if err != nil {
+			failed = true
+			continue
+		}
+		sent, err := service.sendNativeNotification(ctx, ch.Type, objectValue(record["config"]), input.Title, input.Text, input.Image, "")
+		if err != nil || !sent {
+			failed = true
+		}
+	}
+	if failed {
+		return notificationFailure(502, "插件消息已写入消息中心，部分渠道未确认送达")
+	}
+	return 200, map[string]any{"code": 0}
+}
+
+func notificationMutationFailure(err error) (int, map[string]any) {
+	if errors.Is(err, notificationconfig.ErrNotFound) {
+		return notificationFailure(404, "notification channel not found")
+	}
+	return notificationFailure(502, "notification channel could not be saved")
+}
+
+func notificationFailure(status int, message string) (int, map[string]any) {
+	return status, map[string]any{"code": status, "success": false, "message": message}
 }

@@ -177,7 +177,7 @@ export function App() {
       <FilterRulesPage key={session.token} token={session.token} onSessionExpired={handleSessionExpired} />
     </WorkspaceLayout>;
   }
-  if (path === "/notifications" && session.user.userpris.includes("系统设置")) {
+  if ((path === "/notifications" || path === "/notification") && session.user.userpris.includes("系统设置")) {
     return <NotificationsPage session={session} currentPath="/notifications" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
   }

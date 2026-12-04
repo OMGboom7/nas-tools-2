@@ -146,13 +146,13 @@ func (service notificationService) serveList(response http.ResponseWriter, reque
 	if !service.requireStore(response) {
 		return
 	}
-	token, ok := requireServiceToken(response, request)
+	_, ok := requireServiceToken(response, request)
 	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), 15*time.Second)
 	defer cancel()
-	result, err := service.channelRecords(ctx, token)
+	result, err := service.channelRecords(ctx)
 	if err != nil {
 		writeAPIError(response, http.StatusBadGateway, 502, "notification channels are unavailable")
 		return
@@ -167,50 +167,6 @@ func (service notificationService) serveList(response http.ResponseWriter, reque
 	}
 	data := notificationsData{Items: normalizeNotificationChannels(legacyPayload(result)["detail"]), Events: notificationEvents}
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": data})
-}
-
-func (service notificationService) serveLegacyInfo(response http.ResponseWriter, request *http.Request) {
-	token, ok := requireServiceToken(response, request)
-	if !ok {
-		return
-	}
-	request.Body = http.MaxBytesReader(response, request.Body, 1<<20)
-	if err := request.ParseForm(); err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid notification channel request")
-		return
-	}
-	ctx, cancel := context.WithTimeout(request.Context(), 15*time.Second)
-	defer cancel()
-	cid := strings.TrimSpace(request.Form.Get("cid"))
-	if cid != "" && cid != "0" {
-		id, err := strconv.ParseInt(cid, 10, 64)
-		if err != nil || id < 1 {
-			writeAPIError(response, http.StatusBadRequest, 400, "invalid notification channel id")
-			return
-		}
-		item, err := service.store.Get(ctx, id)
-		if errors.Is(err, notificationconfig.ErrNotFound) {
-			writeJSON(response, http.StatusOK, map[string]any{"code": 0, "detail": nil})
-			return
-		}
-		if err != nil {
-			writeAPIError(response, http.StatusBadGateway, 502, "notification channels are unavailable")
-			return
-		}
-		record, err := nativeNotificationRecord(item)
-		if err != nil {
-			writeAPIError(response, http.StatusBadGateway, 502, "notification configuration is invalid")
-			return
-		}
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0, "detail": record})
-		return
-	}
-	result, err := service.channelRecords(ctx, token)
-	if err != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "notification channels are unavailable")
-		return
-	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "detail": legacyPayload(result)["detail"]})
 }
 
 func (service notificationService) serveOptions(response http.ResponseWriter, request *http.Request) {
@@ -458,7 +414,7 @@ func (service notificationService) updateStatus(response http.ResponseWriter, re
 }
 
 func (service notificationService) sendCustomMessage(response http.ResponseWriter, request *http.Request) {
-	token, ok := requireServiceToken(response, request)
+	_, ok := requireServiceToken(response, request)
 	if !ok {
 		return
 	}
@@ -487,26 +443,20 @@ func (service notificationService) sendCustomMessage(response http.ResponseWrite
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), 30*time.Second)
 	defer cancel()
-	service.deliverCustomMessage(response, ctx, token, input, ids, false)
+	status, result := service.deliverCustomMessage(ctx, input, ids)
+	if status == 200 {
+		result = map[string]any{"code": 0, "success": true, "message": "自定义消息已发送", "data": customMessageData{ChannelCount: len(ids)}}
+	}
+	writeJSON(response, status, result)
 }
 
-func (service notificationService) deliverCustomMessage(response http.ResponseWriter, ctx context.Context, token string, input customMessageRequest, ids []string, legacy bool) {
+func (service notificationService) deliverCustomMessage(ctx context.Context, input customMessageRequest, ids []string) (int, map[string]any) {
 	if service.store == nil {
-		writeAPIError(response, http.StatusServiceUnavailable, 503, "native notification storage is unavailable")
-		return
+		return notificationFailure(http.StatusServiceUnavailable, "native notification storage is unavailable")
 	}
-	result, err := service.channelRecords(ctx, token)
+	result, err := service.channelRecords(ctx)
 	if err != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "notification channels are unavailable")
-		return
-	}
-	if number(result["code"]) == 403 {
-		writeAPIError(response, http.StatusUnauthorized, 401, "authorization token is invalid or expired")
-		return
-	}
-	if number(result["code"]) != 0 {
-		writeAPIError(response, http.StatusBadGateway, 502, "notification channels are unavailable")
-		return
+		return notificationFailure(http.StatusBadGateway, "notification channels are unavailable")
 	}
 	available := map[string]bool{}
 	for _, channel := range normalizeNotificationChannels(legacyPayload(result)["detail"]) {
@@ -516,8 +466,7 @@ func (service notificationService) deliverCustomMessage(response http.ResponseWr
 	}
 	for _, id := range ids {
 		if !available[id] {
-			writeAPIError(response, http.StatusBadRequest, 400, "notification channel is unavailable")
-			return
+			return notificationFailure(http.StatusBadRequest, "notification channel is unavailable")
 		}
 	}
 	records := objectValue(legacyPayload(result)["detail"])
@@ -525,22 +474,19 @@ func (service notificationService) deliverCustomMessage(response http.ResponseWr
 	for _, id := range ids {
 		record := objectValue(records[id])
 		if !nativeNotificationDeliverySupported(text(record["type"])) {
-			writeAPIError(response, http.StatusNotImplemented, 501, "notification channel delivery is not migrated")
-			return
+			return notificationFailure(http.StatusNotImplemented, "notification channel delivery is not migrated")
 		}
 		cfg := objectValue(record["config"])
 		if text(record["type"]) == "webhook" && text(cfg["json_tpl"]) != "" {
 			body, err := webhookMessageBody(ctx, cfg, input.Title, input.Text, input.Image, "")
 			if err != nil {
-				writeAPIError(response, 400, 400, "Webhook 消息模板无法渲染")
-				return
+				return notificationFailure(400, "Webhook 消息模板无法渲染")
 			}
 			bodies[id] = body
 		}
 	}
 	if err := service.store.AddSystemMessage(ctx, input.Title, input.Text); err != nil {
-		writeAPIError(response, 503, 503, "系统消息写入失败")
-		return
+		return notificationFailure(503, "系统消息写入失败")
 	}
 	for _, id := range ids {
 		record := objectValue(records[id])
@@ -553,17 +499,10 @@ func (service notificationService) deliverCustomMessage(response http.ResponseWr
 			sent, err = service.sendNativeNotification(ctx, text(record["type"]), cfg, input.Title, input.Text, input.Image, "")
 		}
 		if err != nil || !sent {
-			writeAPIError(response, http.StatusBadGateway, 502, "custom message could not be sent")
-			return
+			return notificationFailure(502, "custom message could not be sent")
 		}
 	}
-	if legacy {
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0})
-		return
-	}
-	writeJSON(response, http.StatusOK, map[string]any{
-		"code": 0, "success": true, "message": "自定义消息已发送", "data": customMessageData{ChannelCount: len(ids)},
-	})
+	return 200, map[string]any{"code": 0}
 }
 
 func (service notificationService) delete(response http.ResponseWriter, request *http.Request) {
@@ -620,7 +559,7 @@ func (service notificationService) detail(ctx context.Context, token, id string)
 	return record, nil, err
 }
 
-func (service notificationService) channelRecords(ctx context.Context, token string) (map[string]any, error) {
+func (service notificationService) channelRecords(ctx context.Context) (map[string]any, error) {
 	if service.store == nil {
 		return nil, errors.New("native notification storage is unavailable")
 	}
@@ -642,7 +581,7 @@ func (service notificationService) channelRecords(ctx context.Context, token str
 func nativeNotificationRecord(item notificationconfig.Channel) (map[string]any, error) {
 	configuration := map[string]any{}
 	if item.Config != "" && item.Config != "null" {
-		if err := json.Unmarshal([]byte(item.Config), &configuration); err != nil {
+		if err := json.Unmarshal([]byte(item.Config), &configuration); err != nil || configuration == nil {
 			return nil, errors.New("invalid stored notification configuration")
 		}
 	}

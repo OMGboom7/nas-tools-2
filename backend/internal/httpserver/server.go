@@ -914,13 +914,13 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("POST /api/v1/notifications/events/{id}/dismiss", businessMessages.dismiss)
 	if nativeNotifications != nil {
 		mux.HandleFunc("GET /api/v1/notifications/center", notifications.center)
-		mux.HandleFunc("POST /api/v1/message/client/info", notifications.serveLegacyInfo)
+		mux.HandleFunc("POST /api/v1/message/client/info", notifications.channelForm("get_message_client"))
 		mux.HandleFunc("POST /api/v1/message/client/options", notifications.serveLegacyOptions)
-		mux.HandleFunc("POST /api/v1/message/client/update", notifications.serveLegacyUpdate)
-		mux.HandleFunc("POST /api/v1/message/client/status", notifications.serveLegacyStatus)
-		mux.HandleFunc("POST /api/v1/message/client/delete", notifications.serveLegacyDelete)
-		mux.HandleFunc("POST /api/v1/message/client/test", notifications.serveLegacyTest)
-		mux.HandleFunc("POST /api/v1/message/custom/send", notifications.serveLegacyCustomMessage)
+		mux.HandleFunc("POST /api/v1/message/client/update", notifications.channelForm("update_message_client"))
+		mux.HandleFunc("POST /api/v1/message/client/status", notifications.channelForm("check_message_client"))
+		mux.HandleFunc("POST /api/v1/message/client/delete", notifications.channelForm("delete_message_client"))
+		mux.HandleFunc("POST /api/v1/message/client/test", notifications.channelForm("test_message_client"))
+		mux.HandleFunc("POST /api/v1/message/custom/send", notifications.channelForm("send_custom_message"))
 	}
 	mux.HandleFunc("GET /api/v1/notifications", notifications.serveList)
 	mux.HandleFunc("GET /api/v1/notifications/options", notifications.serveOptions)
@@ -1106,6 +1106,11 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
+	if nativeAuth != nil && nativeNotifications != nil {
+		for cmd := range notificationPageOperations {
+			commandHandlers[cmd] = notifications.channelPage(nativeAuth, cmd)
+		}
+	}
 	if nativeAuth != nil && nativeConfig != nil {
 		categories := mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}
 		for _, op := range []string{"get_categories", "get_category_config", "update_category_config"} {

@@ -89,6 +89,15 @@ func (store *Store) Get(ctx context.Context, id int64) (Channel, error) {
 // Save writes a complete channel while preserving the ID and note of an existing row.
 // Enabling interaction clears the flag on other channels of the same type atomically.
 func (store *Store) Save(ctx context.Context, channel Channel) (int64, error) {
+	return store.save(ctx, channel, false)
+}
+
+// The classic editor permits switching providers. Allocate a new ID in that
+// case so existing recipient selections cannot silently target the new provider.
+func (store *Store) SaveLegacy(ctx context.Context, channel Channel) (int64, error) {
+	return store.save(ctx, channel, true)
+}
+func (store *Store) save(ctx context.Context, channel Channel, replaceType bool) (int64, error) {
 	tx, err := store.database.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("begin notification channel save: %w", err)
@@ -102,7 +111,13 @@ func (store *Store) Save(ctx context.Context, channel Channel) (int64, error) {
 			return 0, fmt.Errorf("read notification channel: %w", err)
 		}
 		if currentType != channel.Type {
-			return 0, errors.New("notification channel type cannot be changed")
+			if !replaceType {
+				return 0, errors.New("notification channel type cannot be changed")
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM MESSAGE_CLIENT WHERE ID=?", channel.ID); err != nil {
+				return 0, err
+			}
+			channel.ID = 0
 		}
 	}
 	if channel.Interactive != 0 {

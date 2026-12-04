@@ -53,6 +53,7 @@ from app.utils import StringUtils, RequestUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
 from app.utils.types import RmtMode, OsType, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
     EventType, SystemConfigKey, RssType
+from app.message.message import notification_page
 from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message, start_media_message
 from web.backend.pro_user import ProUser
@@ -209,11 +210,11 @@ class WebAction:
             "get_download_setting": self.__get_download_setting,
             "update_download_setting": self.__update_download_setting,
             "delete_download_setting": self.__delete_download_setting,
-            "update_message_client": self.__update_message_client,
-            "delete_message_client": self.__delete_message_client,
-            "check_message_client": self.__check_message_client,
-            "get_message_client": self.__get_message_client,
-            "test_message_client": self.__test_message_client,
+            "update_message_client": partial(notification_page, "update_message_client"),
+            "delete_message_client": partial(notification_page, "delete_message_client"),
+            "check_message_client": partial(notification_page, "check_message_client"),
+            "get_message_client": partial(notification_page, "get_message_client"),
+            "test_message_client": partial(notification_page, "test_message_client"),
             "get_sites": self.__get_sites,
             "get_indexers": self.__get_indexers,
             "get_download_dirs": self.__get_download_dirs,
@@ -230,8 +231,8 @@ class WebAction:
             "set_system_config": self.__set_system_config,
             "get_site_user_statistics": self.get_site_user_statistics,
             "get_user_ranking_status": self.get_user_ranking_status,
-            "send_plugin_message": self.send_plugin_message,
-            "send_custom_message": self.send_custom_message,
+            "send_plugin_message": partial(notification_page, "send_plugin_message"),
+            "send_custom_message": partial(notification_page, "send_custom_message"),
             "media_detail": self.media_detail,
             "media_similar": self.__media_similar,
             "media_recommendations": self.__media_recommendations,
@@ -3216,92 +3217,6 @@ class WebAction:
         return {"code": 0}
 
     @staticmethod
-    def __update_message_client(data):
-        """
-        更新消息设置
-        """
-        _message = Message()
-        name = data.get("name")
-        cid = data.get("cid")
-        ctype = data.get("type")
-        config = data.get("config")
-        switchs = data.get("switchs") or []
-        if isinstance(switchs, str):
-            try:
-                switchs = json.loads(switchs)
-            except Exception:
-                switchs = [switchs]
-        switchs = [switch for switch in switchs if switch]
-        interactive = data.get("interactive")
-        enabled = data.get("enabled")
-        if cid:
-            _message.delete_message_client(cid=cid)
-        if int(interactive) == 1:
-            _message.check_message_client(interactive=0, ctype=ctype)
-        _message.insert_message_client(name=name,
-                                       ctype=ctype,
-                                       config=config,
-                                       switchs=switchs,
-                                       interactive=interactive,
-                                       enabled=enabled)
-        return {"code": 0}
-
-    @staticmethod
-    def __delete_message_client(data):
-        """
-        删除消息设置
-        """
-        if Message().delete_message_client(cid=data.get("cid")):
-            return {"code": 0}
-        else:
-            return {"code": 1}
-
-    @staticmethod
-    def __check_message_client(data):
-        """
-        维护消息设置
-        """
-        flag = data.get("flag")
-        cid = data.get("cid")
-        ctype = data.get("type")
-        checked = data.get("checked")
-        _message = Message()
-        if flag == "interactive":
-            # TG/WX只能开启一个交互
-            if checked:
-                _message.check_message_client(interactive=0, ctype=ctype)
-            _message.check_message_client(cid=cid,
-                                          interactive=1 if checked else 0)
-            return {"code": 0}
-        elif flag == "enable":
-            _message.check_message_client(cid=cid,
-                                          enabled=1 if checked else 0)
-            return {"code": 0}
-        else:
-            return {"code": 1}
-
-    @staticmethod
-    def __get_message_client(data):
-        """
-        获取消息设置
-        """
-        cid = data.get("cid")
-        return {"code": 0, "detail": Message().get_message_client_info(cid=cid)}
-
-    @staticmethod
-    def __test_message_client(data):
-        """
-        测试消息设置
-        """
-        ctype = data.get("type")
-        config = json.loads(data.get("config"))
-        res = Message().get_status(ctype=ctype, config=config)
-        if res:
-            return {"code": 0}
-        else:
-            return {"code": 1}
-
-    @staticmethod
     def __get_indexers():
         """
         获取索引器
@@ -3395,34 +3310,6 @@ class WebAction:
     @staticmethod
     def get_user_ranking_status(data):
         return read_site_statistics("get_user_ranking_status", data)
-
-    @staticmethod
-    def send_plugin_message(data):
-        """
-        发送插件消息
-        """
-        title = data.get("title")
-        text = data.get("text") or ""
-        image = data.get("image") or ""
-        Message().send_plugin_message(title=title, text=text, image=image)
-        return {"code": 0}
-
-    @staticmethod
-    def send_custom_message(data):
-        """
-        发送自定义消息
-        """
-        title = data.get("title")
-        text = data.get("text") or ""
-        image = data.get("image") or ""
-        message_clients = data.get("message_clients") or []
-        if isinstance(message_clients, str):
-            message_clients = [message_clients]
-        message_clients = [str(client) for client in message_clients if client]
-        if not message_clients:
-            return {"code": 1, "msg": "未选择消息服务"}
-        Message().send_custom_message(clients=message_clients, title=title, text=text, image=image)
-        return {"code": 0}
 
     @staticmethod
     def get_rmt_modes():

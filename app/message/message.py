@@ -8,13 +8,21 @@ from threading import Lock
 
 import log
 from app.conf import ModuleConf
-from app.helper import DbHelper, SubmoduleHelper
+from app.helper import SubmoduleHelper
 from app.message.message_center import MessageCenter
 from app.utils import StringUtils, ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import SearchType, MediaType
 from config import Config, go_helper_path, run_go_helper
 from web.backend.web_utils import WebUtils
+
+
+def notification_page(action, data=None):
+    payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()
+    result = json.loads(run_go_helper("notification-page", action, payload=payload, timeout=40))
+    if result.get("code") == 0 and action in {"update_message_client", "delete_message_client", "check_message_client"}:
+        Message().init_config()
+    return result
 
 
 class _GoPushClient:
@@ -132,12 +140,10 @@ class _WeChatClient(_GoMediaClient):
 
 @singleton
 class Message(object):
-    dbhelper = None
     messagecenter = None
     _message_schemas = []
     _active_clients = []
     _active_interactive_clients = {}
-    _client_configs = {}
     _domain = None
 
     def __init__(self):
@@ -149,9 +155,9 @@ class Message(object):
         self.init_config()
 
     def init_config(self):
-        self.dbhelper = DbHelper()
         self.messagecenter = MessageCenter()
         self._domain = Config().get_domain()
+        channels = self.get_message_client_info()
         # 停止旧服务
         if self._active_clients:
             for active_client in self._active_clients:
@@ -163,33 +169,13 @@ class Message(object):
         self._active_clients = []
         # 活跃的交互客户端
         self._active_interactive_clients = {}
-        # 全量客户端配置
-        self._client_configs = {}
-        for client_config in self.dbhelper.get_message_client() or []:
-            client_conf = self.__channel_record(client_config)
-            self._client_configs[str(client_config.ID)] = client_conf
-            if not client_config.ENABLED:
+        for client_conf in channels.values():
+            if not client_conf["enabled"]:
                 continue
             client = self.__configured_client(client_conf)
             self._active_clients.append(client)
             if client.get("interactive"):
                 self._active_interactive_clients[client.get("search_type")] = client
-
-    @staticmethod
-    def __channel_record(client_config):
-        config = json.loads(client_config.CONFIG) if client_config.CONFIG else {}
-        config.update({
-            "interactive": client_config.INTERACTIVE
-        })
-        return {
-            "id": client_config.ID,
-            "name": client_config.NAME,
-            "type": client_config.TYPE,
-            "config": config,
-            "switchs": json.loads(client_config.SWITCHS) if client_config.SWITCHS else [],
-            "interactive": client_config.INTERACTIVE,
-            "enabled": client_config.ENABLED
-        }
 
     def __configured_client(self, record):
         ctype = record["type"]
@@ -211,26 +197,6 @@ class Message(object):
             except Exception as e:
                 ExceptionUtils.exception_traceback(e)
         return None
-
-    def get_status(self, ctype=None, config=None):
-        """
-        测试消息设置状态
-        """
-        if not config or not ctype:
-            return False
-        # 测试状态不启动监听服务
-        if ctype == "slack":
-            config = dict(config, interactive=False)
-        client = self.__build_class(ctype=ctype, conf=config)
-        try:
-            state, ret_msg = client.send_msg(title="测试", text="这是一条测试消息",
-                                             url="https://github.com/0xforee/nas-tools")
-        finally:
-            if isinstance(client, _WeChatClient):
-                client.stop_service()
-        if not state:
-            log.error(f"【Message】{ctype} 发送测试消息失败：%s" % ret_msg)
-        return state
 
     def __sendmsg(self, client, title, text="", image="", url="", user_id=""):
         """
@@ -560,50 +526,14 @@ class Message(object):
                 )
 
     def send_plugin_message(self, title, text="", image=""):
-        """
-        发送插件消息
-        """
-        if not title:
-            return
-        # 插入消息中心
-        self.messagecenter.insert_system_message(title=title, content=text)
-        # 发送消息
-        for client in self._active_clients:
-            if "custom_message" in client.get("switchs"):
-                self.__sendmsg(
-                    client=client,
-                    title=title,
-                    text=text,
-                    image=image
-                )
-
-    def send_custom_message(self, clients, title, text="", image=""):
-        """
-        发送自定义消息
-        """
-        if not title:
-            return
-        if not clients:
-            return
-        # 插入消息中心
-        self.messagecenter.insert_system_message(title=title, content=text)
-        # 发送消息
-        for client in self._active_clients:
-            if str(client.get("id")) in clients:
-                self.__sendmsg(
-                    client=client,
-                    title=title,
-                    text=text,
-                    image=image
-                )
+        if title:
+            return notification_page("send_plugin_message", {"title": title, "text": text, "image": image})
 
     def get_message_client_info(self, cid=None):
-        """
-        获取消息端信息
-        """
-        if cid:
-            return self._client_configs.get(str(cid))
-        return self._client_configs
+        result = notification_page("get_message_client", {"cid": cid})
+        if result["code"] != 0:
+            raise RuntimeError("无法读取通知渠道")
+        return result["detail"]
 
     def get_interactive_client(self, client_type=None, expected_scope=None):
         """
@@ -616,10 +546,10 @@ class Message(object):
     def _interactive_client(self, client_type, expected_scope=None):
         if client_type == SearchType.TG:
             # The paired Go settings page can change the active bot while this process runs.
-            rows = [row for row in self.dbhelper.get_message_client() or []
-                    if row.TYPE == "telegram" and row.ENABLED and row.INTERACTIVE]
+            rows = [row for row in self.get_message_client_info().values()
+                    if row["type"] == "telegram" and row["enabled"] and row["interactive"]]
             if len(rows) == 1:
-                channel = self.__channel_record(rows[0])
+                channel = rows[0]
                 if expected_scope:
                     token = channel["config"].get("token") or ""
                     digest = hashlib.sha256(token.encode()).hexdigest()
@@ -640,47 +570,3 @@ class Message(object):
         return [info.get("search_type")
                 for info in ModuleConf.MESSAGE_CONF.get('client').values()
                 if info.get('search_type')]
-
-    def delete_message_client(self, cid):
-        """
-        删除消息端
-        """
-        ret = self.dbhelper.delete_message_client(cid=cid)
-        self.init_config()
-        return ret
-
-    def check_message_client(self, cid=None, interactive=None, enabled=None, ctype=None):
-        """
-        设置消息端
-        """
-        ret = self.dbhelper.check_message_client(
-            cid=cid,
-            interactive=interactive,
-            enabled=enabled,
-            ctype=ctype
-        )
-        self.init_config()
-        return ret
-
-    def insert_message_client(self,
-                              name,
-                              ctype,
-                              config,
-                              switchs: list,
-                              interactive,
-                              enabled,
-                              note=''):
-        """
-        插入消息端
-        """
-        ret = self.dbhelper.insert_message_client(
-            name=name,
-            ctype=ctype,
-            config=config,
-            switchs=switchs,
-            interactive=interactive,
-            enabled=enabled,
-            note=note
-        )
-        self.init_config()
-        return ret
