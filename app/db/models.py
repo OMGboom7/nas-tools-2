@@ -104,36 +104,6 @@ class CONFIGUSERRSS(Base):
     NOTE = Column(Text)
 
 
-class CUSTOMWORDS(Base):
-    __tablename__ = 'CUSTOM_WORDS'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    REPLACED = Column(Text)
-    REPLACE = Column(Text)
-    FRONT = Column(Text)
-    BACK = Column(Text)
-    OFFSET = Column(Text)
-    TYPE = Column(Integer)
-    GROUP_ID = Column(Integer)
-    SEASON = Column(Integer)
-    ENABLED = Column(Integer)
-    REGEX = Column(Integer)
-    HELP = Column(Text)
-    NOTE = Column(Text)
-
-
-class CUSTOMWORDGROUPS(Base):
-    __tablename__ = 'CUSTOM_WORD_GROUPS'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    TITLE = Column(Text)
-    YEAR = Column(Text)
-    TYPE = Column(Integer)
-    TMDBID = Column(Integer)
-    SEASON_COUNT = Column(Integer)
-    NOTE = Column(Text)
-
-
 class DOWNLOADER(Base):
     __tablename__ = 'DOWNLOADER'
 

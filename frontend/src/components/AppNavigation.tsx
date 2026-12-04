@@ -15,6 +15,7 @@ const navigation: NavigationItem[] = [
   { permission: "订阅管理", label: "订阅", mark: "◎", path: "/subscriptions" },
   { permission: "下载管理", label: "下载", mark: "↓", path: "/downloads" },
   { permission: "媒体整理", label: "整理预览", mark: "⇥", path: "/organization" },
+  { permission: "媒体整理", label: "自定义识别词", mark: "文", path: "/customwords" },
   { permission: "站点管理", label: "站点", mark: "▦", path: "/sites" },
   { permission: "服务", label: "服务", mark: "⌘", path: "/services" },
   { permission: "插件", label: "插件", mark: "⬡", path: "/plugins" },
@@ -50,7 +51,7 @@ export function AppNavigation({ user, currentPath, onNavigate }: AppNavigationPr
           const active = item.path === currentPath;
           if (item.path) {
             return (
-              <a key={item.permission} href={item.path} onClick={(event) => navigate(event, item.path!)}
+              <a key={item.path} href={item.path} onClick={(event) => navigate(event, item.path!)}
                 className={`nav-item ${active ? "is-active" : ""}`} aria-label={item.label}
                 aria-current={active ? "page" : undefined}>
                 <span className="nav-item__mark">{item.mark}</span><span>{item.label}</span>

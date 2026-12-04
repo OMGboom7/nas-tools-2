@@ -1,9 +1,10 @@
 package httpserver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -11,29 +12,25 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/wordconfig"
 )
 
-func (api customWordsAPI) share(response http.ResponseWriter, request *http.Request, action string) {
+func (api customWordsAPI) share(ctx context.Context, fields url.Values, action string) (int, map[string]any) {
 	if action == "item/export" {
 		values := []string{}
-		if raw := request.Form.Get("ids_info"); raw != "" {
+		if raw := fields.Get("ids_info"); raw != "" {
 			values = strings.Split(raw, "@")
 		}
 		selection, err := parseWordSelection(values)
 		if err != nil {
-			writeAPIError(response, 400, 400, "识别词选择无效")
-			return
+			return wordError(400, "识别词选择无效")
 		}
-		code, err := api.store.Export(request.Context(), selection, request.Form.Get("note"))
+		code, err := api.store.Export(ctx, selection, fields.Get("note"))
 		if err != nil {
-			writeAPIError(response, 400, 400, "识别词导出失败")
-			return
+			return wordError(400, "识别词导出失败")
 		}
-		writeJSON(response, 200, map[string]any{"code": 0, "string": code})
-		return
+		return 200, map[string]any{"code": 0, "string": code}
 	}
-	groups, note, err := wordconfig.ParseShare(request.Form.Get("import_code"))
+	groups, note, err := wordconfig.ParseShare(fields.Get("import_code"))
 	if err != nil {
-		writeAPIError(response, 400, 400, "识别词分享代码无效")
-		return
+		return wordError(400, "识别词分享代码无效")
 	}
 	if action == "item/analyse" {
 		keys := make([]string, 0, len(groups))
@@ -61,35 +58,32 @@ func (api customWordsAPI) share(response http.ResponseWriter, request *http.Requ
 			}
 			result = append(result, map[string]any{"id": group.ID, "name": name, "link": link, "type": group.Type, "seasons": seasons, "words": group.Words})
 		}
-		writeJSON(response, 200, map[string]any{"code": 0, "groups": result, "note_string": note})
-		return
+		return 200, map[string]any{"code": 0, "groups": result, "note_string": note}
 	}
-	values := request.Form["ids_info"]
+	values := fields["ids_info"]
 	if len(values) == 1 && strings.HasPrefix(strings.TrimSpace(values[0]), "[") {
 		if err := json.Unmarshal([]byte(values[0]), &values); err != nil {
-			writeAPIError(response, 400, 400, "识别词选择无效")
-			return
+			return wordError(400, "识别词选择无效")
 		}
 	}
 	selection, err := parseWordSelection(values)
 	if err == nil {
-		err = api.store.Import(request.Context(), groups, selection)
+		err = api.store.Import(ctx, groups, selection)
 	}
 	if err != nil {
 		if errors.Is(err, wordconfig.ErrDuplicate) {
-			writeJSON(response, 200, map[string]any{"code": 1, "msg": "识别词已存在"})
+			return 200, map[string]any{"code": 1, "msg": "识别词已存在"}
 		} else if errors.Is(err, wordconfig.ErrInvalidShare) {
-			writeAPIError(response, 400, 400, "识别词选择或分享代码无效")
+			return wordError(400, "识别词选择或分享代码无效")
 		} else {
-			writeAPIError(response, 502, 502, "识别词导入失败")
+			return wordError(502, "识别词导入失败")
 		}
-		return
 	}
-	writeJSON(response, 200, map[string]any{"code": 0, "msg": ""})
+	return 200, map[string]any{"code": 0, "msg": ""}
 }
 
 func parseWordSelection(values []string) ([]wordconfig.Selection, error) {
-	if len(values) > 1000 {
+	if len(values) > wordconfig.MaxShareEntries {
 		return nil, wordconfig.ErrInvalidShare
 	}
 	result := []wordconfig.Selection{}

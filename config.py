@@ -22,6 +22,11 @@ def run_go_helper(*args, payload=None, timeout=15):
                           stderr=subprocess.DEVNULL, check=True, timeout=timeout).stdout
 
 
+def word_page(action, data=None):
+    payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()
+    return json.loads(run_go_helper("word-page", action, payload=payload, timeout=30))
+
+
 def media_category(action, data=None):
     template = Path(__file__).resolve().parent / "config" / "default-category.yaml"
     def encode_field(value):

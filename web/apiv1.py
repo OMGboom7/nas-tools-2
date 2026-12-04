@@ -12,7 +12,7 @@ from app.plugins import PluginManager
 from app.rsschecker import RssChecker
 from app.sites import Sites
 from app.utils import TokenCache
-from config import Config, run_go_helper
+from config import Config, run_go_helper, word_page
 from web.action import WebAction
 from web.backend.pro_user import ProUser
 from web.security import require_auth, login_required, generate_access_token
@@ -2069,13 +2069,13 @@ class WordItemDelete(ClientResource):
         """
         删除识别词
         """
-        return WebAction().api_action(cmd='delete_custom_word', data=self.parser.parse_args())
+        return WebAction.api_result(word_page("form-delete", self.parser.parse_args()))
 
 
 @words.route('/item/status')
 class WordItemStatus(ClientResource):
     parser = reqparse.RequestParser()
-    parser.add_argument('ids_info', type=list, help='识别词IDS', location='form', required=True)
+    parser.add_argument('ids_info', type=str, action='append', help='识别词IDS', location='form', required=True)
     parser.add_argument('flag', type=int, help='状态（1/0）', location='form', required=True)
 
     @words.doc(parser=parser)
@@ -2083,7 +2083,7 @@ class WordItemStatus(ClientResource):
         """
         设置识别词状态
         """
-        return WebAction().api_action(cmd='check_custom_words', data=self.parser.parse_args())
+        return WebAction.api_result(word_page("form-status", self.parser.parse_args()))
 
 
 @words.route('/item/export')
@@ -2117,7 +2117,7 @@ class WordItemAnalyse(ClientResource):
 class WordItemImport(ClientResource):
     parser = reqparse.RequestParser()
     parser.add_argument('import_code', type=str, help='识别词代码', location='form', required=True)
-    parser.add_argument('ids_info', type=list, help='识别词IDS', location='form', required=True)
+    parser.add_argument('ids_info', type=str, action='append', help='识别词IDS', location='form', required=True)
 
     @words.doc(parser=parser)
     def post(self):

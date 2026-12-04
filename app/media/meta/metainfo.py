@@ -2,12 +2,11 @@ import os.path
 import regex as re
 
 import log
-from app.helper import WordsHelper
 from app.media.meta.metaanime import MetaAnime
 from app.media.meta.metavideo import MetaVideo
 from app.media.meta.metavideov2 import MetaVideoV2
 from app.utils.types import MediaType
-from config import Config, RMT_MEDIAEXT
+from config import Config, RMT_MEDIAEXT, word_page
 from app.helper import FfmpegHelper
 
 def MetaInfo(title,
@@ -35,11 +34,16 @@ def MetaInfo(title,
     # 记录原始名称
     org_title = title
     # 应用自定义识别词，获取识别词处理后名称
-    rev_title, msg, used_info = WordsHelper().process(title)
+    rules = word_page("process", {"title": title, "subtitle": subtitle})
+    if rules.get("code") != 0:
+        raise RuntimeError(rules.get("msg", "无法应用识别词"))
+    applied = rules["title"]
+    rev_title = applied["Title"]
+    msg = applied["Warnings"]
     if rev_title and ffmpeg_video_meta_enable and filePath:
         rev_title = FfmpegHelper.complete_video_title(rev_title, filePath)
     if subtitle:
-        subtitle, _, _ = WordsHelper().process(subtitle)
+        subtitle = rules["subtitle"]["Title"]
 
     if msg:
         for msg_item in msg:
@@ -68,9 +72,9 @@ def MetaInfo(title,
     # 设置识别词处理后名称
     meta_info.rev_string = rev_title
     # 设置应用的识别词
-    meta_info.ignored_words = used_info.get("ignored")
-    meta_info.replaced_words = used_info.get("replaced")
-    meta_info.offset_words = used_info.get("offset")
+    meta_info.ignored_words = applied["Ignored"]
+    meta_info.replaced_words = applied["Replaced"]
+    meta_info.offset_words = applied["Offsets"]
 
     return meta_info
 

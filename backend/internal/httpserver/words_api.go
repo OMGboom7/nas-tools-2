@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -21,14 +22,8 @@ type customWordsAPI struct {
 }
 
 func (api customWordsAPI) serveHTTP(response http.ResponseWriter, request *http.Request) {
-	claims, err := api.auth.service.VerifyToken(request.Header.Get("Authorization"))
-	if err != nil {
-		writeAPIError(response, 401, 401, "登录状态无效或已过期")
-		return
-	}
 	action := strings.TrimPrefix(request.URL.Path, "/api/v1/words/")
-	if action != "list" && action != "item/info" && action != "item/export" && action != "item/analyse" && !api.auth.service.IsAdministrator(claims.Username) {
-		writeAPIError(response, 403, 403, "仅管理员可以修改识别词")
+	if !api.wordAuthorized(response, request, action) {
 		return
 	}
 	request.Body = http.MaxBytesReader(response, request.Body, 2<<20)
@@ -36,15 +31,35 @@ func (api customWordsAPI) serveHTTP(response http.ResponseWriter, request *http.
 		writeAPIError(response, 400, 400, "识别词请求格式错误")
 		return
 	}
-	invalid := func() { writeAPIError(response, 400, 400, "识别词参数无效") }
-	ctx := request.Context()
+	status, result := api.wordResult(request.Context(), action, request.Form)
+	writeJSON(response, status, result)
+}
+
+func (api customWordsAPI) wordAuthorized(response http.ResponseWriter, request *http.Request, action string) bool {
+	response.Header().Set("Cache-Control", "private, no-store")
+	claims, err := api.auth.service.VerifyToken(request.Header.Get("Authorization"))
+	if err != nil {
+		writeAPIError(response, 401, 401, "登录状态无效或已过期")
+		return false
+	}
+	if action != "list" && action != "item/info" && action != "item/export" && action != "item/analyse" && !api.auth.service.IsAdministrator(claims.Username) {
+		writeAPIError(response, 403, 403, "仅管理员可以修改识别词")
+		return false
+	}
+	return true
+}
+
+func wordError(status int, message string) (int, map[string]any) {
+	return status, map[string]any{"code": status, "success": false, "message": message, "msg": message}
+}
+
+func (api customWordsAPI) wordResult(ctx context.Context, action string, fields url.Values) (int, map[string]any) {
+	var err error
 	switch action {
 	case "item/export", "item/analyse", "item/import":
-		api.share(response, request, action)
-		return
+		return api.share(ctx, fields, action)
 	case "group/add":
-		api.addGroup(response, request)
-		return
+		return api.addGroup(ctx, fields)
 	case "list":
 		groups, words, readErr := api.store.List(ctx)
 		if readErr != nil {
@@ -69,30 +84,25 @@ func (api customWordsAPI) serveHTTP(response http.ResponseWriter, request *http.
 			}
 			result = append(result, map[string]any{"id": group.ID, "name": group.Title + " (" + group.Year + ")", "link": "https://www.themoviedb.org/" + kind + "/" + strconv.FormatInt(group.TMDBID, 10), "type": group.Type, "seasons": group.Seasons, "words": groupWords(group.ID)})
 		}
-		writeJSON(response, 200, map[string]any{"code": 0, "result": result})
-		return
+		return 200, map[string]any{"code": 0, "result": result}
 	case "item/info":
-		id, parseErr := strconv.ParseInt(request.Form.Get("wid"), 10, 64)
+		id, parseErr := strconv.ParseInt(fields.Get("wid"), 10, 64)
 		if parseErr != nil || id <= 0 {
-			invalid()
-			return
+			return wordError(400, "识别词参数无效")
 		}
 		word, readErr := api.store.Get(ctx, id)
 		if errors.Is(readErr, wordconfig.ErrNotFound) {
-			writeJSON(response, 200, map[string]any{"code": 0, "data": map[string]any{}})
-			return
+			return 200, map[string]any{"code": 0, "data": map[string]any{}}
 		}
 		if readErr != nil {
 			err = readErr
 			break
 		}
-		writeJSON(response, 200, map[string]any{"code": 0, "data": word})
-		return
+		return 200, map[string]any{"code": 0, "data": word}
 	case "item/update":
-		word, valid := parseCustomWord(request)
+		word, valid := parseCustomWord(fields)
 		if !valid {
-			invalid()
-			return
+			return wordError(400, "识别词参数无效")
 		}
 		_, err = api.store.Save(ctx, word)
 	case "item/delete", "group/delete":
@@ -100,52 +110,64 @@ func (api customWordsAPI) serveHTTP(response http.ResponseWriter, request *http.
 		if action == "group/delete" {
 			key = "gid"
 		}
-		id, parseErr := strconv.ParseInt(request.Form.Get(key), 10, 64)
+		id, parseErr := strconv.ParseInt(fields.Get(key), 10, 64)
 		if parseErr != nil || id <= 0 {
-			invalid()
-			return
+			return wordError(400, "识别词参数无效")
 		}
 		if action == "group/delete" {
 			err = api.store.DeleteGroup(ctx, id)
 		} else {
 			err = api.store.Delete(ctx, id)
 		}
+	case "selection/delete", "selection/status":
+		ids, parseErr := parseWordSelection(fields["ids_info"])
+		if parseErr != nil {
+			return wordError(400, "识别词选择无效")
+		}
+		var enabled *int
+		if action == "selection/status" {
+			var value int
+			switch fields.Get("flag") {
+			case "enable":
+				value = 1
+			case "disable":
+			default:
+				return wordError(400, "识别词状态无效")
+			}
+			enabled = &value
+		}
+		err = api.store.ChangeSelection(ctx, ids, enabled)
 	case "item/status":
-		flag := request.Form.Get("flag")
+		flag := fields.Get("flag")
 		enabled := 0
 		switch flag {
 		case "1", "enable":
 			enabled = 1
 		case "0", "disable":
 		default:
-			invalid()
-			return
+			return wordError(400, "识别词参数无效")
 		}
-		ids, valid := customWordIDs(request.Form["ids_info"])
+		ids, valid := customWordIDs(fields["ids_info"])
 		if !valid {
-			invalid()
-			return
+			return wordError(400, "识别词参数无效")
 		}
 		err = api.store.SetStatus(ctx, ids, enabled)
 	default:
-		writeAPIError(response, 404, 404, "未知识别词操作")
-		return
+		return wordError(404, "未知识别词操作")
 	}
 	if err != nil {
 		if errors.Is(err, wordconfig.ErrDuplicate) {
-			writeJSON(response, 200, map[string]any{"code": 1, "msg": "识别词已存在"})
+			return 200, map[string]any{"code": 1, "msg": "识别词已存在"}
 		} else if errors.Is(err, wordconfig.ErrNotFound) {
-			writeAPIError(response, 404, 404, "识别词或识别词组不存在")
+			return wordError(404, "识别词或识别词组不存在")
 		} else {
-			writeAPIError(response, 502, 502, "识别词存储操作失败")
+			return wordError(502, "识别词存储操作失败")
 		}
-		return
 	}
-	writeJSON(response, 200, map[string]any{"code": 0, "msg": ""})
+	return 200, map[string]any{"code": 0, "msg": ""}
 }
 
-func parseCustomWord(request *http.Request) (wordconfig.Word, bool) {
-	form := request.Form
+func parseCustomWord(form url.Values) (wordconfig.Word, bool) {
 	word := wordconfig.Word{Replaced: form.Get("new_replaced"), Replace: form.Get("new_replace"), Front: form.Get("new_front"), Back: form.Get("new_back"), Offset: form.Get("new_offset"), Help: form.Get("new_help"), Season: -1}
 	var err error
 	word.ID, err = strconv.ParseInt(form.Get("id"), 10, 64)
@@ -232,40 +254,35 @@ func customWordIDs(values []string) ([]int64, bool) {
 	return ids, true
 }
 
-func (api customWordsAPI) addGroup(response http.ResponseWriter, request *http.Request) {
-	id, err := strconv.ParseInt(strings.TrimSpace(request.Form.Get("tmdb_id")), 10, 64)
-	kind := request.Form.Get("tmdb_type")
+func (api customWordsAPI) addGroup(ctx context.Context, fields url.Values) (int, map[string]any) {
+	id, err := strconv.ParseInt(strings.TrimSpace(fields.Get("tmdb_id")), 10, 64)
+	kind := fields.Get("tmdb_type")
 	if err != nil || id <= 0 || kind != "movie" && kind != "tv" {
-		writeAPIError(response, 400, 400, "媒体类型或 TMDB ID 无效")
-		return
+		return wordError(400, "媒体类型或 TMDB ID 无效")
 	}
 	groupType := 1
 	if kind == "tv" {
 		groupType = 2
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	exists, err := api.store.HasGroup(ctx, id, groupType)
 	if err != nil {
-		writeAPIError(response, 502, 502, "识别词组存储不可用")
-		return
+		return wordError(502, "识别词组存储不可用")
 	}
 	if exists {
-		writeJSON(response, 200, map[string]any{"code": 1, "msg": "识别词组（TMDB ID）已存在"})
-		return
+		return 200, map[string]any{"code": 1, "msg": "识别词组（TMDB ID）已存在"}
 	}
 	detail, err := fetchNativeTMDBDetails(ctx, api.config, api.transport, kind, strconv.FormatInt(id, 10))
 	if err != nil {
-		writeJSON(response, 200, map[string]any{"code": 1, "msg": "添加失败，无法查询到TMDB信息"})
-		return
+		return 200, map[string]any{"code": 1, "msg": "添加失败，无法查询到TMDB信息"}
 	}
 	title, date, seasons := strings.TrimSpace(detail.Title), detail.ReleaseDate, 0
 	if kind == "tv" {
 		title, date, seasons = strings.TrimSpace(detail.Name), detail.FirstAirDate, detail.SeasonCount
 	}
 	if title == "" || len(title) > 1000 || seasons < 0 || seasons > 10000 {
-		writeJSON(response, 200, map[string]any{"code": 1, "msg": "添加失败，TMDB信息无效"})
-		return
+		return 200, map[string]any{"code": 1, "msg": "添加失败，TMDB信息无效"}
 	}
 	year := ""
 	if len(date) >= 4 {
@@ -273,12 +290,10 @@ func (api customWordsAPI) addGroup(response http.ResponseWriter, request *http.R
 	}
 	err = api.store.AddGroup(ctx, wordconfig.Group{Title: title, Year: year, Type: groupType, TMDBID: id, Seasons: seasons})
 	if errors.Is(err, wordconfig.ErrDuplicate) {
-		writeJSON(response, 200, map[string]any{"code": 1, "msg": "识别词组（TMDB ID）已存在"})
-		return
+		return 200, map[string]any{"code": 1, "msg": "识别词组（TMDB ID）已存在"}
 	}
 	if err != nil {
-		writeAPIError(response, 502, 502, "识别词组保存失败")
-		return
+		return wordError(502, "识别词组保存失败")
 	}
-	writeJSON(response, 200, map[string]any{"code": 0, "msg": ""})
+	return 200, map[string]any{"code": 0, "msg": ""}
 }

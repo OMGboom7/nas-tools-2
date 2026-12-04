@@ -1,6 +1,7 @@
 package wordconfig
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -11,6 +12,10 @@ import (
 )
 
 var ErrInvalidShare = errors.New("invalid custom-word share")
+
+// The encoded payload is also bounded to one MiB. Keep the same entry
+// limit for export, preview and import so exported archives can be restored.
+const MaxShareEntries = 10000
 
 type Selection struct{ GroupID, WordID int64 }
 
@@ -38,7 +43,7 @@ type SharedGroup struct {
 }
 
 func (store *Store) Export(ctx context.Context, selection []Selection, note string) (string, error) {
-	if len(note) > 16<<10 || len(selection) > 1000 {
+	if len(note) > 16<<10 || len(selection) > MaxShareEntries {
 		return "", ErrInvalidShare
 	}
 	groups, words, err := store.List(ctx)
@@ -59,6 +64,7 @@ func (store *Store) Export(ctx context.Context, selection []Selection, note stri
 			shared[strconv.FormatInt(id, 10)] = group
 		}
 	}
+	entries := 0
 	for _, word := range words {
 		key := Selection{word.GroupID, word.ID}
 		if len(selection) != 0 && !wanted[key] {
@@ -68,6 +74,10 @@ func (store *Store) Export(ctx context.Context, selection []Selection, note stri
 		if !exists {
 			return "", ErrInvalidShare
 		}
+		entries++
+		if entries > MaxShareEntries {
+			return "", ErrInvalidShare
+		}
 		group.Words[strconv.FormatInt(word.ID, 10)] = SharedWord{word.ID, word.Replaced, word.Replace, word.Front, word.Back, word.Offset, word.Type, word.Season, word.Regex, word.Help}
 		shared[strconv.FormatInt(word.GroupID, 10)] = group
 		delete(wanted, key)
@@ -75,8 +85,11 @@ func (store *Store) Export(ctx context.Context, selection []Selection, note stri
 	if len(wanted) != 0 {
 		return "", ErrNotFound
 	}
+	if len(shared) > MaxShareEntries {
+		return "", ErrInvalidShare
+	}
 	contents, err := json.Marshal(shared)
-	if err != nil || len(contents)+len(note) > 1<<20 {
+	if err != nil || len(contents)+len("@@@@@@")+len(note) > 1<<20 {
 		return "", ErrInvalidShare
 	}
 	return base64.StdEncoding.EncodeToString(append(contents, []byte("@@@@@@"+note)...)), nil
@@ -90,12 +103,14 @@ func ParseShare(code string) (map[string]SharedGroup, string, error) {
 	if err != nil || len(contents) > 1<<20 {
 		return nil, "", ErrInvalidShare
 	}
-	parts := strings.SplitN(string(contents), "@@@@@@", 2)
-	if len(parts) != 2 || len(parts[1]) > 16<<10 {
+	var groups map[string]SharedGroup
+	dec := json.NewDecoder(bytes.NewReader(contents))
+	if dec.Decode(&groups) != nil || groups == nil || len(groups) > MaxShareEntries {
 		return nil, "", ErrInvalidShare
 	}
-	var groups map[string]SharedGroup
-	if json.Unmarshal([]byte(parts[0]), &groups) != nil || groups == nil || len(groups) > 1000 {
+	rest := strings.TrimLeft(string(contents[dec.InputOffset():]), " \t\r\n")
+	note, ok := strings.CutPrefix(rest, "@@@@@@")
+	if !ok || len(note) > 16<<10 {
 		return nil, "", ErrInvalidShare
 	}
 	count := 0
@@ -105,12 +120,12 @@ func ParseShare(code string) (map[string]SharedGroup, string, error) {
 		}
 		for wordKey, word := range group.Words {
 			count++
-			if count > 1000 || word.ID <= 0 || strconv.FormatInt(word.ID, 10) != wordKey || !validSharedWord(word) {
+			if count > MaxShareEntries || word.ID <= 0 || strconv.FormatInt(word.ID, 10) != wordKey || !validSharedWord(word) {
 				return nil, "", ErrInvalidShare
 			}
 		}
 	}
-	return groups, parts[1], nil
+	return groups, note, nil
 }
 
 func validSharedWord(word SharedWord) bool {
@@ -129,7 +144,7 @@ func validSharedWord(word SharedWord) bool {
 }
 
 func (store *Store) Import(ctx context.Context, groups map[string]SharedGroup, selection []Selection) error {
-	if len(selection) > 1000 {
+	if len(selection) > MaxShareEntries {
 		return ErrInvalidShare
 	}
 	for _, item := range selection {

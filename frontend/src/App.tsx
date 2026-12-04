@@ -5,6 +5,7 @@ import { PeoplePage } from "./pages/PeoplePage";
 import { PersonCreditsPage } from "./pages/PersonCreditsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { MediaCategoryPage } from "./pages/MediaCategoryPage";
+import { CustomWordsPage } from "./pages/CustomWordsPage";
 import { FilterRulesPage } from "./pages/FilterRulesPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
 import { RecommendationPage, recommendationRoute } from "./pages/RecommendationPage";
@@ -170,6 +171,11 @@ export function App() {
   if (path === "/media-category" && String(session.user.userid) === "0") {
     return <WorkspaceLayout user={session.user} currentPath={path} section="系统设置" page="媒体分类" onNavigate={handleNavigate} onLogout={handleLogout}>
       <MediaCategoryPage key={session.token} token={session.token} onSessionExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
+  }
+  if (path === "/customwords") {
+    return <WorkspaceLayout user={session.user} currentPath={path} section="媒体整理" page="自定义识别词" onNavigate={handleNavigate} onLogout={handleLogout}>
+      <CustomWordsPage key={session.token} token={session.token} admin={String(session.user.userid) === "0"} onSessionExpired={handleSessionExpired} />
     </WorkspaceLayout>;
   }
   if (path === "/filterrule" && String(session.user.userid) === "0") {

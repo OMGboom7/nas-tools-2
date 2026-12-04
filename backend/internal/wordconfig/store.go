@@ -234,3 +234,43 @@ func (store *Store) AddGroup(ctx context.Context, group Group) error {
 	}
 	return tx.Commit()
 }
+
+// An empty selection in the classic editor applies to all words. Group and
+// word IDs are checked together so a stale selection rolls back the whole batch.
+func (store *Store) ChangeSelection(ctx context.Context, selection []Selection, enabled *int) error {
+	query := "DELETE FROM CUSTOM_WORDS"
+	var args []any
+	if enabled != nil {
+		query = "UPDATE CUSTOM_WORDS SET ENABLED=?"
+		args = []any{*enabled}
+	}
+	if len(selection) == 0 {
+		_, err := store.database.ExecContext(ctx, query, args...)
+		return err
+	}
+	tx, err := store.database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	seen := map[Selection]bool{}
+	for _, item := range selection {
+		if seen[item] {
+			continue
+		}
+		seen[item] = true
+		params := append(append([]any{}, args...), item.GroupID, item.WordID)
+		res, err := tx.ExecContext(ctx, query+" WHERE COALESCE(GROUP_ID,-1)=? AND ID=?", params...)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrNotFound
+		}
+	}
+	return tx.Commit()
+}
