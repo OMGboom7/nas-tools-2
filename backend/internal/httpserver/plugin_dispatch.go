@@ -99,14 +99,19 @@ func (s pluginService) unavailablePlugin(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return true
 	}
+	s.writeUnavailablePlugin(w, r, id, admin)
+	return true
+}
+
+func (s pluginService) writeUnavailablePlugin(w http.ResponseWriter, r *http.Request, id string, admin bool) {
 	if !pluginIDPattern.MatchString(id) {
 		writeAPIError(w, 400, 400, "插件编号无效")
-		return true
+		return
 	}
 	catalog, err := bundledPluginCatalog()
 	if err != nil {
 		writeAPIError(w, 500, 500, "插件目录不可用")
-		return true
+		return
 	}
 	if entry, found := catalog[id]; found {
 		switch {
@@ -119,32 +124,31 @@ func (s pluginService) unavailablePlugin(w http.ResponseWriter, r *http.Request,
 		default:
 			writeAPIError(w, 409, 409, "当前部署缺少此插件所需的运行条件")
 		}
-		return true
+		return
 	}
 	if admin {
 		installed, err := s.nativeMetadataInstalled(r.Context())
 		if err != nil {
 			writeAPIError(w, 503, 503, "无法读取已安装插件")
-			return true
+			return
 		}
 		for _, current := range installed {
 			if current == id {
 				external, err := s.externalPluginCatalog(r.Context(), id)
 				if err != nil {
 					writeAPIError(w, 503, 503, "插件目录不可用")
-					return true
+					return
 				}
 				if entry, ok := external[id]; ok && !entry.Visible(pluginReaderLevel(admin)) {
 					writeAPIError(w, 404, 404, "未找到插件")
-					return true
+					return
 				}
 				writeAPIError(w, 409, 409, "已保留此扩展的安装记录，需要相应的 Go 实现")
-				return true
+				return
 			}
 		}
 	}
 	writeAPIError(w, 404, 404, "未找到插件")
-	return true
 }
 
 func (s pluginService) unavailablePluginRoute(w http.ResponseWriter, r *http.Request) bool {

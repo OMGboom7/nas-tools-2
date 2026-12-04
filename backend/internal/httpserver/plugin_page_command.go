@@ -50,9 +50,7 @@ func (s pluginService) commandPage(w http.ResponseWriter, r *http.Request, raw j
 	w.Header().Set("Cache-Control", "private, no-store")
 	entry, known := catalog[input.ID]
 	if !known {
-		// External plugins still executed by the transitional service supply
-		// the same permission-filtered, read-only page used by React.
-		s.pluginPage(pluginCommandPageWriter{w, input.ID}, r, input.ID)
+		s.writeUnavailablePlugin(w, r, input.ID, admin)
 		return
 	}
 	if entry.AuthLevel > 1 && !admin {
@@ -71,7 +69,9 @@ func (s pluginService) commandPage(w http.ResponseWriter, r *http.Request, raw j
 		}
 		req := r.Clone(r.Context())
 		req.URL.RawQuery = q.Encode()
-		if s.serveNativePage(pluginCommandPageWriter{w, input.ID}, req, input.ID) {
+		if handler := s.pageHandler(input.ID); handler != nil {
+			req.SetPathValue("id", input.ID)
+			handler(pluginCommandPageWriter{w, input.ID}, req)
 			return
 		}
 		if entry.HasPage && !s.ownsPlugin(input.ID) {

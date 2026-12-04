@@ -356,7 +356,11 @@ func (service pluginService) nativePluginCatalogData(ctx context.Context, admini
 	}
 	for i := range data.Items {
 		item := &data.Items[i]
-		item.CanViewPage = item.HasPage && (item.ActionsAvailable || item.NativeHistoryPage || item.NativeArchivePage || item.ID == helperID || item.ID == "IYUUAutoSeed" && service.iyuu != nil)
+		// A local reader can serve the original page even when another
+		// process owns the plugin's scheduling and configuration.
+		canRead := administrator && catalog[item.ID].HasPage || item.ActionsAvailable ||
+			item.NativeHistoryPage || item.NativeArchivePage || item.ID == helperID || item.ID == "IYUUAutoSeed"
+		item.CanViewPage = item.HasPage && canRead && service.pageHandler(item.ID) != nil
 		if item.Installed {
 			data.InstalledCount++
 		}

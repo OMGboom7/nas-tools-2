@@ -1,13 +1,10 @@
 package httpserver
 
 import (
-	"context"
 	"net/http"
-	"net/url"
 	"regexp"
-	"slices"
+
 	"strings"
-	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/mediaarchive"
 	"github.com/0xforee/nas-tools/backend/internal/pluginpage"
@@ -50,55 +47,53 @@ type pluginPageActionRequest struct {
 	Confirmation string `json:"confirmation"`
 }
 
-func (s pluginService) serveNativePage(w http.ResponseWriter, r *http.Request, id string) bool {
-	r.SetPathValue("id", id)
+func (s pluginService) pageHandler(id string) http.HandlerFunc {
 	switch {
 	case s.autoSub != nil && id == autoSubID:
-		s.autoSub.page(w, r, s)
+		return func(w http.ResponseWriter, r *http.Request) { s.autoSub.page(w, r, s) }
 	case s.disk != nil && id == diskID:
-		s.disk.page(w, r, s)
+		return func(w http.ResponseWriter, r *http.Request) { s.disk.page(w, r, s) }
 	case s.system != nil && id == helperID:
-		s.helperPage(w, r)
+		return s.helperPage
 	case s.iyuu != nil && id == "IYUUAutoSeed":
-		s.iyuuPartnerPage(w, r)
+		return s.iyuuPartnerPage
 	case s.nativeArchivePage(id):
-		s.serveArchivePage(w, r)
+		return s.serveArchivePage
 	case s.nativeSubscriptionHistory(id):
-		s.subscriptionHistoryPage(w, r, id)
+		return func(w http.ResponseWriter, r *http.Request) { s.subscriptionHistoryPage(w, r, id) }
 	case s.nativeTorrentRemover(id):
-		s.serveTorrentRemoverPlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveTorrentRemoverPlugin(w, r, "page") }
 	case s.nativeTorrentMark(id):
-		s.serveTorrentMarkPlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveTorrentMarkPlugin(w, r, "page") }
 	case s.nativeSyncTimer(id):
-		s.serveSyncTimerPlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveSyncTimerPlugin(w, r, "page") }
 	case s.nativeAutoBackup(id):
-		s.serveAutoBackupPlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveAutoBackupPlugin(w, r, "page") }
 	case s.nativeCookieCloud(id):
-		s.serveCookieCloudPlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveCookieCloudPlugin(w, r, "page") }
 	case s.nativeSignin(id):
-		s.serveSigninPlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveSigninPlugin(w, r, "page") }
 	case s.nativeMovieLike(id):
-		s.serveMovieLikePlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveMovieLikePlugin(w, r, "page") }
 	case s.nativeMediaSyncDelete(id):
-		s.serveMediaSyncDeletePlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveMediaSyncDeletePlugin(w, r, "page") }
 	case s.nativeSpeedLimiter(id):
-		s.serveSpeedLimiterPlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveSpeedLimiterPlugin(w, r, "page") }
 	case s.nativeEventWebhook(id):
-		s.serveEventWebhookPlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveEventWebhookPlugin(w, r, "page") }
 	case s.nativeMediaRefresh(id):
-		s.serveMediaRefreshPlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveMediaRefreshPlugin(w, r, "page") }
 	case s.nativeLibrary(id):
-		s.serveLibraryPlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveLibraryPlugin(w, r, "page") }
 	case s.nativeSubtitle(id):
-		s.serveSubtitlePlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveSubtitlePlugin(w, r, "page") }
 	case s.nativeOpenSubtitles(id):
-		s.serveOpenSubtitlePlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveOpenSubtitlePlugin(w, r, "page") }
 	case s.nativeIndexer(id):
-		s.serveIndexerPlugin(w, r, "page")
+		return func(w http.ResponseWriter, r *http.Request) { s.serveIndexerPlugin(w, r, "page") }
 	default:
-		return false
+		return nil
 	}
-	return true
 }
 
 func (service pluginService) servePage(response http.ResponseWriter, request *http.Request) {
@@ -111,141 +106,36 @@ func (s pluginService) legacyPage(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, 400, 400, "插件扩展页请求无效")
 		return
 	}
+	if after := r.PostForm.Get("after"); after != "" {
+		r = r.Clone(r.Context())
+		q := r.URL.Query()
+		q.Set("after", after)
+		r.URL.RawQuery = q.Encode()
+	}
 	s.pluginPage(pluginFormPageWriter{w}, r, strings.TrimSpace(r.PostForm.Get("id")))
 }
 
-func (service pluginService) pluginPage(response http.ResponseWriter, request *http.Request, id string) {
-	if service.serveNativePage(response, request, id) || service.unavailablePlugin(response, request, id) {
-		return
-	}
-	token, ok := requireServiceToken(response, request)
-	if !ok {
+func (s pluginService) pluginPage(w http.ResponseWriter, r *http.Request, id string) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if _, ok := requireServiceToken(w, r); !ok {
 		return
 	}
 	if !pluginIDPattern.MatchString(id) {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid plugin id")
+		writeAPIError(w, 400, 400, "插件编号无效")
 		return
 	}
-	// The bundled catalog is authoritative for original pages. Only pages
-	// actually provided by another executor need the transitional reader.
-	if service.system != nil {
-		catalog, err := bundledPluginCatalog()
-		if err != nil {
-			writeAPIError(response, 500, 500, "插件目录不可用")
-			return
-		}
-		if entry, known := catalog[id]; known {
-			admin, ok := service.catalogReader(response, request)
-			if !ok {
-				return
-			}
-			if !entry.HasPage || !admin && entry.AuthLevel > 1 {
-				writeAPIError(response, 404, 404, "未找到插件扩展页")
-				return
-			}
-			installed, err := service.nativeMetadataInstalled(request.Context())
-			if err != nil {
-				writeAPIError(response, 503, 503, "无法读取已安装插件")
-				return
-			}
-			if !slices.Contains(installed, id) {
-				writeAPIError(response, 404, 404, "尚未安装此插件")
-				return
-			}
-		}
-	}
-
-	ctx, cancel := context.WithTimeout(request.Context(), 20*time.Second)
-	defer cancel()
-	result, err := postLegacy(ctx, service.client, service.legacyURL, "/api/v1/plugin/page", token, url.Values{"id": {id}})
-	if err != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "legacy service is unavailable")
+	if s.system == nil || s.auth == nil {
+		writeAPIError(w, 503, 503, "请连接可访问插件数据的 Go 服务")
 		return
 	}
-	code := int(number(result["code"]))
-	if code == 403 {
-		writeAPIError(response, http.StatusUnauthorized, 401, "authorization token is invalid or expired")
+	if handler := s.pageHandler(id); handler != nil {
+		r.SetPathValue("id", id)
+		handler(w, r)
 		return
 	}
-	if code == 404 {
-		message := text(result["message"])
-		if message == "" {
-			message = "plugin page not found"
-		}
-		writeAPIError(response, http.StatusNotFound, 404, message)
-		return
+	if admin, ok := s.catalogReader(w, r); ok {
+		s.writeUnavailablePlugin(w, r, id, admin)
 	}
-	if code != 0 {
-		writeAPIError(response, http.StatusBadGateway, 502, "plugin page is unavailable")
-		return
-	}
-	data := normalizePluginPage(legacyPayload(result))
-	if data.Title == "" {
-		writeAPIError(response, http.StatusBadGateway, 502, "plugin page is invalid")
-		return
-	}
-	writeNativeRecordPage(response, data)
-}
-
-func normalizePluginPage(raw map[string]any) pluginPageData {
-	data := pluginPageData{
-		Title: cleanPluginPageText(raw["title"], 120), ReadOnly: true,
-		ActionsOmitted: truthy(raw["actions_omitted"]), Sections: []string{}, Tables: []pluginPageTable{},
-	}
-	for _, rawSection := range sliceOrJSON(raw["sections"]) {
-		if len(data.Sections) >= 80 {
-			break
-		}
-		section := cleanPluginPageText(rawSection, 500)
-		if section != "" {
-			data.Sections = append(data.Sections, section)
-		}
-	}
-	for _, rawTable := range sliceOrJSON(raw["tables"]) {
-		if len(data.Tables) >= 10 {
-			break
-		}
-		tableObject := objectValue(rawTable)
-		table := pluginPageTable{Columns: []string{}, Rows: [][]string{}, RowActions: []*pluginPageRowAction{}}
-		for _, rawColumn := range sliceOrJSON(tableObject["columns"]) {
-			if len(table.Columns) >= 30 {
-				break
-			}
-			column := cleanPluginPageText(rawColumn, 120)
-			if column != "" {
-				table.Columns = append(table.Columns, column)
-			}
-		}
-		if len(table.Columns) == 0 {
-			continue
-		}
-		for _, action := range sliceOrJSON(tableObject["row_actions"]) {
-			if action != nil {
-				data.ActionsOmitted = true
-				break
-			}
-		}
-		for _, rawRow := range sliceOrJSON(tableObject["rows"]) {
-			if len(table.Rows) >= 200 {
-				break
-			}
-			values := sliceOrJSON(rawRow)
-			row := make([]string, len(table.Columns))
-			nonempty := false
-			for index := range table.Columns {
-				if index < len(values) {
-					row[index] = cleanPluginPageText(values[index], 500)
-					nonempty = nonempty || row[index] != ""
-				}
-			}
-			if nonempty {
-				table.Rows = append(table.Rows, row)
-				table.RowActions = append(table.RowActions, nil)
-			}
-		}
-		data.Tables = append(data.Tables, table)
-	}
-	return data
 }
 
 func (service pluginService) deletePageRecord(response http.ResponseWriter, request *http.Request) {

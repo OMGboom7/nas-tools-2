@@ -171,7 +171,7 @@ func TestRemotePluginMarketIncludesStateWithoutFetchingEditor(t *testing.T) {
 	res := httptest.NewRecorder()
 	handler.ServeHTTP(res, req)
 	var reply struct{ Data pluginsData }
-	if res.Code != 200 || calls != 1 || json.Unmarshal(res.Body.Bytes(), &reply) != nil || reply.Data.InstalledCount != 2 || reply.Data.RunningCount != 1 || reply.Data.UnknownStateCount != 1 || !reply.Data.Items[0].Configurable || !reply.Data.Items[0].HasPage {
+	if res.Code != 200 || calls != 1 || json.Unmarshal(res.Body.Bytes(), &reply) != nil || reply.Data.InstalledCount != 2 || reply.Data.RunningCount != 1 || reply.Data.UnknownStateCount != 1 || !reply.Data.Items[0].Configurable || !reply.Data.Items[0].HasPage || reply.Data.Items[0].CanViewPage {
 		t.Fatal(calls, res.Body.String())
 	}
 }

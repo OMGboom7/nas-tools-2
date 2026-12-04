@@ -304,7 +304,7 @@ func (service pluginService) list(ctx context.Context, token string) (pluginsDat
 			item.Configurable = len(sliceOrJSON(configuration["fields"])) > 0 || len(objectValue(configuration["fields"])) > 0
 			item.HasPage = cleanPluginText(configuration["page"], 120) != ""
 		}
-		item.CanViewPage = item.HasPage
+		item.CanViewPage = item.HasPage && service.pageHandler(id) != nil
 		if item.Installed {
 			if !item.StateKnown {
 				data.UnknownStateCount++
