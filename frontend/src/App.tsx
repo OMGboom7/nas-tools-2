@@ -17,6 +17,7 @@ import { SitesPage } from "./pages/SitesPage";
 import { ServicesPage } from "./pages/ServicesPage";
 import { SubscriptionsPage } from "./pages/SubscriptionsPage";
 import { SubscriptionCalendar } from "./components/SubscriptionCalendar";
+import { ManualServicePanel } from "./components/ManualServicePanel";
 import { RemovalTasks } from "./components/RemovalTasks";
 import { RecognitionCachePanel } from "./components/RecognitionCachePanel";
 import { SiteStatisticsPanel } from "./components/SiteStatisticsPanel";
@@ -30,6 +31,7 @@ function currentRoute() {
   const { pathname, search } = window.location;
   const list = recommendationRoute(pathname, search);
   if (list) return list;
+  if (pathname === "/services" && new URLSearchParams(search).has("chatTransfer")) return pathname + search;
   return ["/tmdbcache", "/recommend", "/discovery_person", "/organization"].includes(pathname) ? pathname + search : pathname;
 }
 
@@ -152,6 +154,12 @@ export function App() {
   if (path === "/sites" && session.user.userpris.includes("站点管理")) {
     return <SitesPage session={session} currentPath="/sites" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
+  }
+  if (path.startsWith("/services?") && session.user.userpris.includes("服务")) {
+    const job = new URLSearchParams(path.slice("/services".length)).get("chatTransfer");
+    return <WorkspaceLayout user={session.user} currentPath="/services" section="服务" page="下载文件转移" onNavigate={handleNavigate} onLogout={handleLogout}>
+      {String(session.user.userid) === "0" ? <ManualServicePanel key={JSON.stringify([session.token, job])} token={session.token} job={job} onSessionExpired={handleSessionExpired} /> : <p>请使用管理员账号审核此请求。</p>}
+    </WorkspaceLayout>;
   }
   if (path === "/services" && session.user.userpris.includes("服务")) {
     return <ServicesPage session={session} currentPath="/services" onNavigate={handleNavigate}

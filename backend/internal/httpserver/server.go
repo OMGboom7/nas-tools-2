@@ -1123,6 +1123,8 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		services := manualServiceAPI{auth: nativeAuth, search: subscriptionRunner, jobs: mediaSync.manualJobs, configPath: cfg.ApplicationConfigPath}
 		mux.HandleFunc("POST /api/v1/service/run", services.serve)
 		mux.HandleFunc("POST /api/v1/organization/downloads/run", services.serve)
+		mux.HandleFunc("GET /api/v1/organization/downloads/chat/{job}", nativeSiteSignin.transferApproval)
+		mux.HandleFunc("POST /api/v1/organization/downloads/chat/{job}", nativeSiteSignin.transferApproval)
 		commandHandlers["sch"] = services.serve
 	} else {
 		mux.HandleFunc("POST /api/v1/organization/downloads/run", func(w http.ResponseWriter, r *http.Request) {

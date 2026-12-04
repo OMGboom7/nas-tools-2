@@ -215,7 +215,14 @@ func (store *Store) DeleteSetting(ctx context.Context, id int64) error {
 }
 
 func (store *Store) List(ctx context.Context) ([]Downloader, error) {
-	rows, err := store.database.QueryContext(ctx, "SELECT ID, COALESCE(NAME,''), COALESCE(ENABLED,0), COALESCE(TYPE,''), COALESCE(TRANSFER,0), COALESCE(ONLY_NASTOOL,0), COALESCE(MATCH_PATH,0), COALESCE(RMT_MODE,''), COALESCE(CONFIG,'{}'), COALESCE(DOWNLOAD_DIR,'[]') FROM DOWNLOADER ORDER BY ID")
+	return ListIn(ctx, store.database)
+}
+
+// ListIn includes configuration read within the caller's transaction.
+func ListIn(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}) ([]Downloader, error) {
+	rows, err := db.QueryContext(ctx, "SELECT ID, COALESCE(NAME,''), COALESCE(ENABLED,0), COALESCE(TYPE,''), COALESCE(TRANSFER,0), COALESCE(ONLY_NASTOOL,0), COALESCE(MATCH_PATH,0), COALESCE(RMT_MODE,''), COALESCE(CONFIG,'{}'), COALESCE(DOWNLOAD_DIR,'[]') FROM DOWNLOADER ORDER BY ID")
 	if err != nil {
 		return nil, fmt.Errorf("list downloaders: %w", err)
 	}

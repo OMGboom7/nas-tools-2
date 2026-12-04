@@ -73,7 +73,7 @@ func (api *siteSigninAPI) chatJobAvailable(command string) bool {
 	switch command {
 	case "/udt":
 		return api.maintenance != nil
-	case "/rst", "/utf":
+	case "/ptt", "/rst", "/utf":
 		return api.organizer != nil && api.organizer.jobs != nil
 	case "/ptr":
 		return api.removal != nil

@@ -1959,6 +1959,20 @@ export type ManualDownloadConsent = ManualSyncConsent & {
   confirmOmitted: boolean;
 };
 
+export type ChatTransferGroup = { name: string; mode: string; tasks: string[] };
+
+export async function chatDownloadTransfer(token: string, job: string, options?: ManualDownloadConsent): Promise<ChatTransferGroup[]> {
+  if (!/^[a-f0-9]{64}$/.test(job)) throw new ApiError("聊天请求编号无效", 400);
+  const response = await fetch(`/api/v1/organization/downloads/chat/${job}`, {
+    method: options ? "POST" : "GET",
+    headers: { Authorization: token, "Content-Type": "application/json" },
+    body: options ? JSON.stringify(options) : undefined,
+  });
+  const result = await readResponse<ChatTransferGroup[]>(response);
+  if (!result.success || result.code !== 0) throw new ApiError(result.message || "无法处理聊天整理请求", result.code);
+  return result.data ?? [];
+}
+
 export async function runManualService(token: string, item: ManualService, consent?: ManualSyncConsent | ManualDownloadConsent): Promise<void> {
   const body = new URLSearchParams({ item });
   if ((item === "sync" || item === "pttransfer") && consent) {

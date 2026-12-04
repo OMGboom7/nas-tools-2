@@ -48,7 +48,7 @@ func (jobs *manualSyncJobs) startDownloadTransfer(ctx context.Context, actor str
 	var scopes []downloadMonitorReview
 	for _, d := range rows {
 		// The two cloud clients have no local transfer queue in the classic service.
-		if d.Enabled != 1 || d.Transfer != 1 || d.Type == "pan115" || d.Type == "pikpak" {
+		if !manualTransferEnabled(d) {
 			continue
 		}
 		if !options.ConfirmOldExecutorsStopped {
@@ -58,14 +58,8 @@ func (jobs *manualSyncJobs) startDownloadTransfer(ctx context.Context, actor str
 		if failure != nil {
 			return failure
 		}
-		if scope.NeedsSourceRemoval && !options.ConfirmSourceRemoval || scope.NeedsPauseTasks && !options.ConfirmPauseTasks {
-			return &recognitionFailure{409, "移动整理需要确认移除源文件，并允许暂停需要停止做种的任务"}
-		}
-		if scope.NeedsTaskRemoval && !options.ConfirmTaskRemoval || scope.NeedsExclusiveLabels && !options.ConfirmExclusiveLabels {
-			return &recognitionFailure{409, "请确认当前下载器所需的任务移除或标签独占写入"}
-		}
-		if scope.Lease.Remote != nil && (!options.ConfirmRemoteExclusive || !options.ConfirmRemoteRecoveryCopy) {
-			return &recognitionFailure{409, "远端下载整理需要确认独占目标并保留恢复副本"}
+		if failure := options.check(scope); failure != nil {
+			return failure
 		}
 		scopes = append(scopes, scope)
 	}
@@ -86,7 +80,7 @@ func (jobs *manualSyncJobs) startDownloadTransfer(ctx context.Context, actor str
 				if run.Err() != nil || !api.auth.service.IsAdministrator(actor) {
 					return
 				}
-				if err := api.transferCompletedTask(run, scope, downloadCompletionInput{id, task}, actor, options); err != nil {
+				if err := api.transferCompletedTask(run, scope, downloadCompletionInput{id, task}, actor, options, ""); err != nil {
 					slog.Warn("manual download transfer requires review", "downloader", id, "task", task, "error", err)
 				}
 			}
@@ -95,7 +89,23 @@ func (jobs *manualSyncJobs) startDownloadTransfer(ctx context.Context, actor str
 	return nil
 }
 
-func (api organizationAPI) transferCompletedTask(ctx context.Context, scope downloadMonitorReview, input downloadCompletionInput, actor string, options manualDownloadOptions) error {
+func (options manualDownloadOptions) check(scope downloadMonitorReview) *recognitionFailure {
+	if !options.ConfirmOldExecutorsStopped {
+		return &recognitionFailure{409, "请确认其他下载整理程序已停止"}
+	}
+	if scope.NeedsSourceRemoval && !options.ConfirmSourceRemoval || scope.NeedsPauseTasks && !options.ConfirmPauseTasks {
+		return &recognitionFailure{409, "移动整理需要确认移除源文件，并允许暂停需要停止做种的任务"}
+	}
+	if scope.NeedsTaskRemoval && !options.ConfirmTaskRemoval || scope.NeedsExclusiveLabels && !options.ConfirmExclusiveLabels {
+		return &recognitionFailure{409, "请确认当前下载器所需的任务移除或标签独占写入"}
+	}
+	if scope.Lease.Remote != nil && (!options.ConfirmRemoteExclusive || !options.ConfirmRemoteRecoveryCopy) {
+		return &recognitionFailure{409, "远端下载整理需要确认独占目标并保留恢复副本"}
+	}
+	return nil
+}
+
+func (api organizationAPI) transferCompletedTask(ctx context.Context, scope downloadMonitorReview, input downloadCompletionInput, actor string, options manualDownloadOptions, expectedEvidence string) error {
 	api.manualDownload = true
 	guard, err := api.jobs.AcquireJob(ctx, "download-completion:"+organization.DownloadTaskKey(input.DownloaderID, input.TaskID))
 	if err != nil {
@@ -121,6 +131,9 @@ func (api organizationAPI) transferCompletedTask(ctx context.Context, scope down
 	completion, failure := api.reviewDownloadCompletion(ctx, input, actor)
 	if failure != nil {
 		return errors.New(failure.message)
+	}
+	if expectedEvidence != "" && completionEvidence(completion) != expectedEvidence {
+		return organization.ErrState
 	}
 	if !completion.Eligible {
 		return nil

@@ -20,6 +20,7 @@ type chatJobSpec struct {
 }
 
 var chatJobs = map[string]chatJobSpec{
+	"/ptt": {"GO_CHAT_TRANSFERS", "chat-download-transfer", "chat_transfer", "下载文件转移", "上次转移结果未确认，请核对整理批次和下载器记录。", runChatTransfer},
 	"/rst": {"GO_CHAT_SYNC", "chat-directory-sync", "chat_sync", "目录同步", "上次目录同步结果未确认，请查看同步历史与整理任务。", runChatSync},
 	"/utf": {"GO_CHAT_REDO", "chat-unknown-redo", "chat_redo", "重新识别", "上次重新识别已中断，请核对未识别记录和整理任务。", runChatRedo},
 	"/ptr": {"GO_CHAT_REMOVALS", "chat-auto-remove", "chat_auto_remove", "自动删种", "上次自动删种结果未确认，请核对下载器状态和删种通知。", runChatRemoval},
@@ -57,6 +58,11 @@ func (spec chatJobSpec) queue(ctx context.Context, tx *sql.Tx, api *siteSigninAP
 	}
 	if n == 0 {
 		return bus.EmitChatJobResult(ctx, tx, spec.event+"_result", id, source, user, channel, spec.title, "已有"+spec.title+"请求正在处理。")
+	}
+	if spec.event == "chat_transfer" {
+		if err := api.freezeChatTransfer(ctx, tx, id); err != nil {
+			return err
+		}
 	}
 	if spec.event == "chat_sync" {
 		if err := api.freezeChatSync(ctx, tx, id); err != nil {
@@ -141,8 +147,8 @@ func (spec chatJobSpec) finish(ctx context.Context, api *siteSigninAPI, job chat
 			return err
 		}
 		kind := spec.event + "_result"
-		if spec.event == "chat_sync" && state == "needs_review" {
-			kind = "chat_sync_review"
+		if (spec.event == "chat_sync" || spec.event == "chat_transfer") && state == "needs_review" {
+			kind = spec.event + "_review"
 		}
 		err = bus.EmitChatJobResult(ctx, tx, kind, job.id, job.source, job.user, job.channel, spec.title, message)
 		if errors.Is(err, bus.ErrState) {

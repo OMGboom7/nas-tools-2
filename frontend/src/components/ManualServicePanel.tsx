@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { ApiError, runManualService, type ManualDownloadConsent, type ManualService, type ManualSyncConsent } from "../api/client";
+import { useEffect, useState } from "react";
+import { ApiError, chatDownloadTransfer, runManualService, type ChatTransferGroup, type ManualDownloadConsent, type ManualService, type ManualSyncConsent } from "../api/client";
 
 const names: Record<ManualService, string> = {
   rssdownload: "扫描订阅 RSS",
@@ -26,20 +26,40 @@ const transferConfirmations = {
 } satisfies Record<keyof ManualDownloadConsent, string>;
 const emptyConsent: ManualDownloadConsent = { confirmPauseTasks: false, confirmTaskRemoval: false, confirmExclusiveLabels: false, confirmOmitted: false, confirmRemoteExclusive: false, confirmRemoteRecoveryCopy: false, confirmOldExecutorsStopped: false, confirmSourceRemoval: false };
 
-export function ManualServicePanel({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
-  const [item, setItem] = useState<ManualService>("rssdownload");
+export function ManualServicePanel({ token, onSessionExpired, job = null }: { token: string; onSessionExpired: () => void; job?: string | null }) {
+  const [choice, setItem] = useState<ManualService>("rssdownload");
+  const item = job !== null ? "pttransfer" : choice;
+  const [review, setReview] = useState<ChatTransferGroup[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [remote, setRemote] = useState(false);
   const [consent, setConsent] = useState(emptyConsent);
+  useEffect(() => {
+    if (job === null) return;
+    let active = true;
+    setReview(null);
+    setConsent(emptyConsent);
+    setMessage("");
+    chatDownloadTransfer(token, job).then(groups => { if (active) setReview(groups); }).catch(error => {
+      if (!active) return;
+      if (error instanceof ApiError && error.code === 401) onSessionExpired();
+      else setMessage(error instanceof Error ? error.message : "无法读取待确认任务");
+    });
+    return () => { active = false; };
+  }, [job, token, onSessionExpired]);
   function resetConsent() { setRemote(false); setConsent(emptyConsent); }
   async function run() {
     setBusy(true);
     setMessage("");
     try {
-      await runManualService(token, item, remote || item === "pttransfer" ? consent : undefined);
+      if (job !== null) {
+        await chatDownloadTransfer(token, job, consent);
+        setReview(null);
+      } else {
+        await runManualService(token, item, remote || item === "pttransfer" ? consent : undefined);
+      }
       resetConsent();
-      setMessage(`已启动“${names[item]}”`);
+      setMessage(job !== null ? "已提交本次任务，结果将回复到原聊天。" : `已启动“${names[item]}”`);
     } catch (error) {
       if (error instanceof ApiError && error.code === 401) onSessionExpired();
       else {
@@ -51,12 +71,13 @@ export function ManualServicePanel({ token, onSessionExpired }: { token: string;
     }
   }
   const choices = item === "pttransfer" ? transferConfirmations : confirmations;
-  return <section className="service-card" aria-label="手动运行服务">
-    <h2>手动运行服务</h2>
-    <select aria-label="选择服务" disabled={busy} value={item} onChange={e => { setItem(e.target.value as ManualService); setMessage(""); resetConsent(); }}>
+  return <section id="manual-download-transfer" className="service-card" aria-label="手动运行服务">
+    <h2>{job !== null ? "确认聊天请求的下载文件转移" : "手动运行服务"}</h2>
+    {job === null && <select aria-label="选择服务" disabled={busy} value={item} onChange={e => { setItem(e.target.value as ManualService); setMessage(""); resetConsent(); }}>
       {Object.entries(names).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-    </select>
-    <p>{item === "sync" ? "按已启用目录的整理方式处理文件。" : item === "pttransfer" ? "按已启用下载器的设置整理已完成的文件，并向下载器写回结果。请勾选本次整理需要的操作。" : "匹配订阅的资源会按已保存的下载设置提交。"}</p>
+    </select>}
+    {review?.map((group, i) => <div key={i}><h3>{group.name} · {group.mode}</h3><ul>{group.tasks.map(task => <li key={task}>{task}</li>)}</ul></div>)}
+    <p>{job !== null ? "本次只处理聊天请求列出的任务。请核对清单并勾选所需操作。" : item === "sync" ? "按已启用目录的整理方式处理文件。" : item === "pttransfer" ? "按已启用下载器的设置整理已完成的文件，并向下载器写回结果。请勾选本次整理需要的操作。" : "匹配订阅的资源会按已保存的下载设置提交。"}</p>
     {(remote || item === "pttransfer") && <fieldset disabled={busy}>
       <legend>{item === "pttransfer" ? "本次下载整理" : "确认本次远端目录同步"}</legend>
       {(Object.entries(choices) as [keyof ManualDownloadConsent, string][]).map(([key, label]) => <label key={key}>
@@ -64,7 +85,7 @@ export function ManualServicePanel({ token, onSessionExpired }: { token: string;
         {label}
       </label>)}
     </fieldset>}
-    <button type="button" disabled={busy} onClick={() => void run()}>{busy ? "启动中…" : "立即运行"}</button>
+    <button type="button" disabled={busy || (job !== null && !review?.length)} onClick={() => void run()}>{busy ? "启动中…" : "立即运行"}</button>
     {message && <p role="status">{message}</p>}
   </section>;
 }
