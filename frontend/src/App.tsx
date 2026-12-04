@@ -35,7 +35,7 @@ function currentRoute() {
   const list = recommendationRoute(pathname, search);
   if (list) return list;
   if (pathname === "/services" && new URLSearchParams(search).has("chatTransfer")) return pathname + search;
-  return ["/tmdbcache", "/recommend", "/discovery_person", "/organization"].includes(pathname) ? pathname + search : pathname;
+  return ["/tmdbcache", "/recommend", "/discovery_person", "/organization", "/rss_history"].includes(pathname) ? pathname + search : pathname;
 }
 
 export function App() {
@@ -125,8 +125,13 @@ export function App() {
       <SubscriptionCalendar key={session.token} token={session.token} onNavigate={handleNavigate} onSessionExpired={handleSessionExpired} />
     </WorkspaceLayout>;
   }
-  if (path === "/subscriptions" && session.user.userpris.includes("订阅管理")) {
-    return <SubscriptionsPage session={session} currentPath="/subscriptions" onNavigate={handleNavigate}
+  const [subscriptionPath, subscriptionQuery] = path.split("?");
+  if (["/subscriptions", "/movie_rss", "/tv_rss", "/rss_history"].includes(subscriptionPath) && session.user.userpris.includes("订阅管理")) {
+    const historyType = new URLSearchParams(subscriptionQuery).get("t");
+    const history = subscriptionPath === "/rss_history";
+    const initialType = history ? (historyType === "MOV" || historyType === "TV" ? historyType : "all")
+      : subscriptionPath === "/tv_rss" ? "TV" : "MOV";
+    return <SubscriptionsPage key={path} initialType={initialType} initialView={history ? "history" : "active"} session={session} currentPath="/subscriptions" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
   }
   if ((path === "/tmdbcache" || path.startsWith("/tmdbcache?")) && String(session.user.userid) === "0") {

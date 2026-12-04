@@ -22,6 +22,8 @@ import {SubscriptionEditionManager} from "../components/SubscriptionEditionManag
 import {SubscriptionFileSelectionManager} from "../components/SubscriptionFileSelectionManager";
 
 type SubscriptionsPageProps = {
+  initialType?: "MOV" | "TV" | "all";
+  initialView?: "active" | "history";
   session: AuthSession;
   currentPath: string;
   onNavigate: (path: string) => void;
@@ -34,10 +36,10 @@ type PageState =
   | { kind: "ready"; data: SubscriptionsData }
   | { kind: "error"; message: string };
 
-export function SubscriptionsPage({ session, currentPath, onNavigate, onLogout, onSessionExpired }: SubscriptionsPageProps) {
+export function SubscriptionsPage({ initialType = "MOV", initialView = "active", session, currentPath, onNavigate, onLogout, onSessionExpired }: SubscriptionsPageProps) {
   const [state, setState] = useState<PageState>({ kind: "loading" });
-  const [mediaType, setMediaType] = useState<"MOV" | "TV">("MOV");
-  const [view, setView] = useState<"active" | "history">("active");
+  const [mediaType, setMediaType] = useState(initialType);
+  const [view, setView] = useState(initialView);
   const [status, setStatus] = useState("");
   const [keyword, setKeyword] = useState("");
   const [busy, setBusy] = useState<Record<string, boolean>>({});
@@ -71,7 +73,7 @@ export function SubscriptionsPage({ session, currentPath, onNavigate, onLogout, 
     return {
       items: state.data.items.filter((item) => item.type === mediaType && (!status || item.state === status)
         && (!query || `${item.name} ${item.year} ${item.season} ${item.keyword}`.toLocaleLowerCase("zh-CN").includes(query))),
-      history: state.data.history.filter((item) => item.type === mediaType
+      history: state.data.history.filter((item) => (mediaType === "all" || item.type === mediaType)
         && (!query || `${item.name} ${item.year} ${item.season}`.toLocaleLowerCase("zh-CN").includes(query))),
     };
   }, [state, mediaType, status, keyword]);
@@ -143,11 +145,12 @@ export function SubscriptionsPage({ session, currentPath, onNavigate, onLogout, 
 
         <div className="subscription-toolbar">
           <div className="segmented" aria-label="订阅类型">
+            {view === "history" && <button type="button" className={mediaType === "all" ? "is-active" : ""} aria-pressed={mediaType === "all"} onClick={() => setMediaType("all")}>全部</button>}
             <button type="button" className={mediaType === "MOV" ? "is-active" : ""} aria-pressed={mediaType === "MOV"} onClick={() => setMediaType("MOV")}>电影</button>
             <button type="button" className={mediaType === "TV" ? "is-active" : ""} aria-pressed={mediaType === "TV"} onClick={() => setMediaType("TV")}>电视剧</button>
           </div>
           <div className="segmented" aria-label="订阅视图">
-            <button type="button" className={view === "active" ? "is-active" : ""} aria-pressed={view === "active"} onClick={() => setView("active")}>进行中</button>
+            <button type="button" className={view === "active" ? "is-active" : ""} aria-pressed={view === "active"} onClick={() => { if (mediaType === "all") setMediaType("MOV"); setView("active"); }}>进行中</button>
             <button type="button" className={view === "history" ? "is-active" : ""} aria-pressed={view === "history"} onClick={() => setView("history")}>历史</button>
           </div>
           <label className="subscription-search"><span>⌕</span><input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="筛选名称" aria-label="筛选订阅名称" /></label>
@@ -173,7 +176,7 @@ export function SubscriptionsPage({ session, currentPath, onNavigate, onLogout, 
             </section>
           ) : (
             <section className="subscription-section">
-              <div className="section-heading"><div><p className="eyebrow">HISTORY</p><h2>{mediaType === "MOV" ? "电影订阅历史" : "电视剧订阅历史"}</h2></div><span>{filtered.history.length} 条</span></div>
+              <div className="section-heading"><div><p className="eyebrow">HISTORY</p><h2>{mediaType === "all" ? "全部订阅历史" : mediaType === "MOV" ? "电影订阅历史" : "电视剧订阅历史"}</h2></div><span>{filtered.history.length} 条</span></div>
               {filtered.history.length === 0 ? <div className="inline-empty">当前没有已完成的订阅记录。</div> : <div className="subscription-history-list">{filtered.history.map((item) => (
                 <HistoryRow key={`${item.type}-${item.id}`} item={item} busy={busy[`history-${item.type}-${item.id}`]} onAction={(action) => void handleHistoryAction(item, action)} />
               ))}</div>}

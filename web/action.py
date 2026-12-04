@@ -31,7 +31,6 @@ from app.helper import DbHelper, ProgressHelper, ThreadHelper, \
     DisplayHelper
 from app.helper.db_helper import SearchResultsUnavailable
 from app.helper.meta_helper import manage_recognition_cache
-from app.helper import RssHelper
 from app.indexer import Indexer
 from app.media import Media, Scraper
 from app.media.meta import MetaInfo
@@ -67,6 +66,11 @@ def download_page(action, data=None):
 def hardlink_lookup(action, data=None):
     payload = json.dumps(data or {}, ensure_ascii=False).encode()
     return json.loads(run_go_helper("hardlink-lookup", action, payload=payload, timeout=600))
+
+
+def subscription_page(action, data=None):
+    return json.loads(run_go_helper("subscription-page", action, Config().get_user_sites_bin_path(),
+                                    payload=json.dumps(data or {}).encode(), timeout=60))
 
 
 def subscription_calendar(action, data=None):
@@ -1611,11 +1615,7 @@ class WebAction:
 
     @staticmethod
     def truncate_rsshistory():
-        """
-        清空RSS历史记录
-        """
-        RssHelper.clear_subscription_cache()
-        return {"code": 0}
+        return subscription_page("truncate_rsshistory")
 
     def __name_test(self, data):
         """
@@ -2219,35 +2219,11 @@ class WebAction:
 
     @staticmethod
     def __delete_rss_history(data):
-        rssid = data.get("rssid")
-        Rss().delete_rss_history(rssid=rssid)
-        return {"code": 0}
+        return subscription_page("delete_rss_history", data)
 
     @staticmethod
     def __re_rss_history(data):
-        rssid = data.get("rssid")
-        rtype = data.get("type")
-        rssinfo = Rss().get_rss_history(rtype=rtype, rid=rssid)
-        if rssinfo:
-            if rtype == "MOV":
-                mtype = MediaType.MOVIE
-            else:
-                mtype = MediaType.TV
-            if rssinfo[0].SEASON:
-                season = int(str(rssinfo[0].SEASON).replace("S", ""))
-            else:
-                season = None
-            code, msg, _ = Subscribe().add_rss_subscribe(mtype=mtype,
-                                                         name=rssinfo[0].NAME,
-                                                         year=rssinfo[0].YEAR,
-                                                         channel=RssType.Auto,
-                                                         season=season,
-                                                         mediaid=rssinfo[0].TMDBID,
-                                                         total_ep=rssinfo[0].TOTAL,
-                                                         current_ep=rssinfo[0].START)
-            return {"code": code, "msg": msg}
-        else:
-            return {"code": 1, "msg": "订阅历史记录不存在"}
+        return subscription_page("re_rss_history", data)
 
     @staticmethod
     def get_library_spacesize():
@@ -2384,25 +2360,15 @@ class WebAction:
 
     @staticmethod
     def get_movie_rss_list():
-        """
-        查询所有电影订阅
-        """
-        return {"code": 0, "result": Subscribe().get_subscribe_movies()}
+        return subscription_page("get_movie_rss_list")
 
     @staticmethod
     def get_tv_rss_list():
-        """
-        查询所有电视剧订阅
-        """
-        return {"code": 0, "result": Subscribe().get_subscribe_tvs()}
+        return subscription_page("get_tv_rss_list")
 
     @staticmethod
     def get_rss_history(data):
-        """
-        查询所有订阅历史
-        """
-        mtype = data.get("type")
-        return {"code": 0, "result": [rec.as_dict() for rec in Rss().get_rss_history(rtype=mtype)]}
+        return subscription_page("get_rss_history", data)
 
     @staticmethod
     def get_downloading(data=None):
@@ -3268,19 +3234,7 @@ class WebAction:
 
     @staticmethod
     def get_default_rss_setting(data):
-        """
-        获取默认订阅设置
-        """
-        match data.get("mtype"):
-            case "TV":
-                default_rss_setting = Subscribe().default_rss_setting_tv
-            case "MOV":
-                default_rss_setting = Subscribe().default_rss_setting_mov
-            case _:
-                default_rss_setting = {}
-        if default_rss_setting:
-            return {"code": 0, "data": default_rss_setting}
-        return {"code": 1}
+        return subscription_page("get_default_rss_setting", data)
 
     @staticmethod
     def install_plugin(data, reload=True):

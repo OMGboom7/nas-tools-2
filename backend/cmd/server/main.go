@@ -232,6 +232,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 4 && os.Args[1] == "subscription-page" {
+		if err := httpserver.SubscriptionPageCommand(context.Background(), config.ApplicationPath(), os.Args[3], os.Args[2], os.Stdin, os.Stdout); err != nil {
+			slog.Error("subscription page unavailable")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 4 && os.Args[1] == "subscription-calendar" {
 		if err := httpserver.SubscriptionCalendarCommand(context.Background(), config.ApplicationPath(), os.Args[3], os.Args[2], os.Stdin, os.Stdout); err != nil {
 			slog.Error("subscription calendar unavailable")

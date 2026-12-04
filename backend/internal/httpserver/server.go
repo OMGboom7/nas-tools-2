@@ -1106,6 +1106,11 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
+	if nativeAuth != nil && subscriptions.systemConfig != nil && subscriptions.databasePath != "" {
+		for cmd := range subscriptionPageCommands {
+			commandHandlers[cmd] = subscriptions.subscriptionPageHandler(nativeAuth, cmd)
+		}
+	}
 	if nativeAuth != nil && nativeWords != nil {
 		api := customWordsAPI{store: nativeWords, auth: nativeAuth, config: nativeConfig, transport: transport}
 		for cmd, action := range wordPageActions {

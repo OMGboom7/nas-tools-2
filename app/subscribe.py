@@ -1,6 +1,5 @@
 import json
 from threading import Lock
-from types import SimpleNamespace
 
 import log
 from app.conf import SystemConfig
@@ -26,20 +25,6 @@ lock = Lock()
 def _progress(operation, **request):
     reply = run_go_helper("subscription-progress", operation, payload=json.dumps(request).encode(), timeout=60)
     return json.loads(reply)
-
-
-def _progress_sources(kind, rid, state):
-    for item in _progress("list", kind=kind, id=int(rid or 0), state=state or ""):
-        row = SimpleNamespace(**item["Row"])
-        ledger = item["Episodes"]
-        row.progress = {"kind": kind, "id": row.ID, "token": item["Token"]}
-        row.episodes = None
-        if ledger:
-            if len(ledger) != 1:
-                log.warn(f"【Subscribe】订阅 {kind} {row.ID} 有多份缺集记录，跳过处理")
-                continue
-            row.episodes = [int(value) for value in (ledger[0]["EPISODES"] or "").split(",") if value]
-        yield row
 
 
 def _set_progress_state(source, state, **fields):
@@ -211,171 +196,20 @@ class Subscribe:
         log.info(f"【Subscribe】{media.get_title_string()} {media.get_season_string()} 订阅完成")
         return True
 
-    def get_subscribe_movies(self, rid=None, state=None, progress=False):
-        """
-        获取电影订阅
-        """
-        ret_dict = {}
-        rss_movies = (_progress_sources("MOV", rid, state) if progress else
-                     self.dbhelper.get_rss_movies(rssid=rid, state=state))
-        rss_sites_valid = self.sites.get_site_names(rss=True)
-        search_sites_valid = self.indexer.get_user_indexer_names()
-        for rss_movie in rss_movies:
-            desc = rss_movie.DESC
-            note = rss_movie.NOTE
-            tmdbid = rss_movie.TMDBID
-            rss_sites = json.loads(rss_movie.RSS_SITES) if rss_movie.RSS_SITES else []
-            search_sites = json.loads(rss_movie.SEARCH_SITES) if rss_movie.SEARCH_SITES else []
-            over_edition = True if rss_movie.OVER_EDITION == 1 else False
-            filter_restype = rss_movie.FILTER_RESTYPE
-            filter_pix = rss_movie.FILTER_PIX
-            filter_team = rss_movie.FILTER_TEAM
-            filter_rule = rss_movie.FILTER_RULE
-            filter_include = rss_movie.FILTER_INCLUDE
-            filter_exclude = rss_movie.FILTER_EXCLUDE
-            download_setting = rss_movie.DOWNLOAD_SETTING
-            save_path = rss_movie.SAVE_PATH
-            fuzzy_match = True if rss_movie.FUZZY_MATCH == 1 else False
-            keyword = rss_movie.KEYWORD
-            # 兼容旧配置
-            if desc and desc.find('{') != -1:
-                desc = self.__parse_rss_desc(desc)
-                rss_sites = desc.get("rss_sites")
-                search_sites = desc.get("search_sites")
-                over_edition = True if desc.get("over_edition") == 'Y' else False
-                filter_restype = desc.get("restype")
-                filter_pix = desc.get("pix")
-                filter_team = desc.get("team")
-                filter_rule = desc.get("rule")
-                download_setting = ""
-                save_path = ""
-                fuzzy_match = False if tmdbid else True
-            if note:
-                note_info = self.__parse_rss_desc(note)
-            else:
-                note_info = {}
-            rss_sites = [site for site in rss_sites if site in rss_sites_valid]
-            search_sites = [site for site in search_sites if site in search_sites_valid]
-            ret_dict[str(rss_movie.ID)] = {
-                "id": rss_movie.ID,
-                "name": rss_movie.NAME,
-                "year": rss_movie.YEAR,
-                "tmdbid": rss_movie.TMDBID,
-                "image": rss_movie.IMAGE,
-                "overview": rss_movie.DESC,
-                "rss_sites": rss_sites,
-                "search_sites": search_sites,
-                "over_edition": over_edition,
-                "filter_restype": filter_restype,
-                "filter_pix": filter_pix,
-                "filter_team": filter_team,
-                "filter_rule": filter_rule,
-                "filter_include": filter_include,
-                "filter_exclude": filter_exclude,
-                "save_path": save_path,
-                "download_setting": download_setting,
-                "fuzzy_match": fuzzy_match,
-                "state": rss_movie.STATE,
-                "poster": note_info.get("poster"),
-                "release_date": note_info.get("release_date"),
-                "vote": note_info.get("vote"),
-                "keyword": keyword
+    def _subscription_list(self, kind, rid, state, progress):
+        subscription_id = int(rid or 0)
+        if rid and subscription_id <= 0:
+            return {}
+        rows = _progress("worker-list", kind=kind, id=subscription_id, state=state or "",
+                         progress=progress, rssSites=self.sites.get_site_names(rss=True),
+                         searchSites=self.indexer.get_user_indexer_names())
+        return {str(row["id"]): row for row in rows}
 
-            }
-            if progress:
-                ret_dict[str(rss_movie.ID)].update(progress=rss_movie.progress, episodes=rss_movie.episodes, rank=rss_movie.FILTER_ORDER or 0)
-        return ret_dict
+    def get_subscribe_movies(self, rid=None, state=None, progress=False):
+        return self._subscription_list("MOV", rid, state, progress)
 
     def get_subscribe_tvs(self, rid=None, state=None, progress=False):
-        ret_dict = {}
-        rss_tvs = (_progress_sources("TV", rid, state) if progress else
-                     self.dbhelper.get_rss_tvs(rssid=rid, state=state))
-        rss_sites_valid = self.sites.get_site_names(rss=True)
-        search_sites_valid = self.indexer.get_user_indexer_names()
-        for rss_tv in rss_tvs:
-            desc = rss_tv.DESC
-            note = rss_tv.NOTE
-            tmdbid = rss_tv.TMDBID
-            rss_sites = json.loads(rss_tv.RSS_SITES) if rss_tv.RSS_SITES else []
-            search_sites = json.loads(rss_tv.SEARCH_SITES) if rss_tv.SEARCH_SITES else []
-            over_edition = True if rss_tv.OVER_EDITION == 1 else False
-            filter_restype = rss_tv.FILTER_RESTYPE
-            filter_pix = rss_tv.FILTER_PIX
-            filter_team = rss_tv.FILTER_TEAM
-            filter_rule = rss_tv.FILTER_RULE
-            filter_include = rss_tv.FILTER_INCLUDE
-            filter_exclude = rss_tv.FILTER_EXCLUDE
-            download_setting = rss_tv.DOWNLOAD_SETTING
-            save_path = rss_tv.SAVE_PATH
-            total_ep = rss_tv.TOTAL_EP
-            current_ep = rss_tv.CURRENT_EP
-            fuzzy_match = True if rss_tv.FUZZY_MATCH == 1 else False
-            keyword = rss_tv.KEYWORD
-            # 兼容旧配置
-            if desc and desc.find('{') != -1:
-                desc = self.__parse_rss_desc(desc)
-                rss_sites = desc.get("rss_sites")
-                search_sites = desc.get("search_sites")
-                over_edition = True if desc.get("over_edition") == 'Y' else False
-                filter_restype = desc.get("restype")
-                filter_pix = desc.get("pix")
-                filter_team = desc.get("team")
-                filter_rule = desc.get("rule")
-                filter_include = desc.get("include")
-                filter_exclude = desc.get("exclude")
-                save_path = ""
-                download_setting = ""
-                total_ep = desc.get("total")
-                current_ep = desc.get("current")
-                fuzzy_match = False if tmdbid else True
-            if note:
-                note_info = self.__parse_rss_desc(note)
-            else:
-                note_info = {}
-            rss_sites = [site for site in rss_sites if site in rss_sites_valid]
-            search_sites = [site for site in search_sites if site in search_sites_valid]
-            ret_dict[str(rss_tv.ID)] = {
-                "id": rss_tv.ID,
-                "name": rss_tv.NAME,
-                "year": rss_tv.YEAR,
-                "season": rss_tv.SEASON,
-                "tmdbid": rss_tv.TMDBID,
-                "image": rss_tv.IMAGE,
-                "overview": rss_tv.DESC,
-                "rss_sites": rss_sites,
-                "search_sites": search_sites,
-                "over_edition": over_edition,
-                "filter_restype": filter_restype,
-                "filter_pix": filter_pix,
-                "filter_team": filter_team,
-                "filter_rule": filter_rule,
-                "filter_include": filter_include,
-                "filter_exclude": filter_exclude,
-                "save_path": save_path,
-                "download_setting": download_setting,
-                "total": rss_tv.TOTAL,
-                "lack": rss_tv.LACK,
-                "total_ep": total_ep,
-                "current_ep": current_ep,
-                "fuzzy_match": fuzzy_match,
-                "state": rss_tv.STATE,
-                "poster": note_info.get("poster"),
-                "release_date": note_info.get("release_date"),
-                "vote": note_info.get("vote"),
-                "keyword": keyword
-            }
-            if progress:
-                ret_dict[str(rss_tv.ID)].update(progress=rss_tv.progress, episodes=rss_tv.episodes, rank=rss_tv.FILTER_ORDER or 0)
-        return ret_dict
-
-    @staticmethod
-    def __parse_rss_desc(desc):
-        """
-        解析订阅的JSON字段
-        """
-        if not desc:
-            return {}
-        return json.loads(desc) or {}
+        return self._subscription_list("TV", rid, state, progress)
 
     @staticmethod
     def gen_rss_note(media):

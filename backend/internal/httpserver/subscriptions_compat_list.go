@@ -52,16 +52,7 @@ func (service subscriptionService) serveCompatSubscriptions(response http.Respon
 		return
 	}
 	if table == "RSS_HISTORY" {
-		result := make([]map[string]any, 0, len(rows))
-		for _, row := range rows {
-			if requestedType == "" || text(row["TYPE"]) == requestedType {
-				result = append(result, row)
-			}
-		}
-		sort.SliceStable(result, func(left, right int) bool {
-			return text(result[left]["FINISH_TIME"]) > text(result[right]["FINISH_TIME"])
-		})
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0, "result": result})
+		writeJSON(response, http.StatusOK, map[string]any{"code": 0, "result": subscriptionHistoryRows(rows, requestedType)})
 		return
 	}
 	result := make(map[string]any, len(rows))
@@ -82,4 +73,17 @@ func (service subscriptionService) serveCompatSubscriptions(response http.Respon
 		}
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "result": result})
+}
+
+func subscriptionHistoryRows(rows []map[string]any, requestedType string) []map[string]any {
+	result := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		if requestedType == "" || text(row["TYPE"]) == requestedType {
+			result = append(result, row)
+		}
+	}
+	sort.SliceStable(result, func(left, right int) bool {
+		return text(result[left]["FINISH_TIME"]) > text(result[right]["FINISH_TIME"])
+	})
+	return result
 }

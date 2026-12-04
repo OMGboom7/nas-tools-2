@@ -40,88 +40,76 @@ func (service subscriptionService) serveNativeSubscriptionHistoryRedo(response h
 		writeAPIError(response, 400, 400, "invalid history request")
 		return
 	}
+	status, result := service.redoSubscriptionHistory(ctx, kind, id, request.PostForm.Get("request_id"), compat)
+	writeJSON(response, status, result)
+}
+
+func (service subscriptionService) redoSubscriptionHistory(ctx context.Context, kind string, id int64, requestID string, compat bool) (int, map[string]any) {
 	batch, lookupErr := service.fuzzyHistoryBatch(ctx, kind, id)
 	if lookupErr != nil {
-		writeAPIError(response, 409, 409, "original fuzzy history linkage could not be established")
-		return
+		return 409, map[string]any{"code": 409, "success": false, "message": "original fuzzy history linkage could not be established"}
 	}
 	if batch != "" {
-		requestID := request.PostForm.Get("request_id")
+
 		if requestID == "" {
 			requestID = fuzzyDigest([]any{"legacy-fuzzy-history-restore", batch, id})[:32]
 		}
 		created, err := restoreFuzzyRule(ctx, service, batch, requestID, id)
 		if errors.Is(err, errSubscriptionAlreadyExists) {
-			writeJSON(response, 409, map[string]any{"code": 9, "success": false, "message": "订阅已存在"})
-			return
+			return 409, map[string]any{"code": 9, "success": false, "message": "订阅已存在"}
 		}
 		if err != nil {
-			writeAPIError(response, 409, 409, "original fuzzy rule could not be restored without overwriting current data")
-			return
+			return 409, map[string]any{"code": 409, "success": false, "message": "original fuzzy rule could not be restored without overwriting current data"}
 		}
-		writeJSON(response, 200, map[string]any{"code": 0, "success": true, "message": "原模糊规则已恢复，执行授权保持关闭", "data": map[string]any{"id": strconv.FormatInt(created, 10)}})
-		return
+		return 200, map[string]any{"code": 0, "success": true, "message": "原模糊规则已恢复，执行授权保持关闭", "data": map[string]any{"id": strconv.FormatInt(created, 10)}}
 	}
-	created, handled, restoreErr := service.restoreEditionHistory(ctx, kind, id, request.PostForm.Get("request_id"))
+	created, handled, restoreErr := service.restoreEditionHistory(ctx, kind, id, requestID)
 	if handled || restoreErr != nil {
 		if errors.Is(restoreErr, errSubscriptionAlreadyExists) {
-			writeJSON(response, 409, map[string]any{"code": 9, "success": false, "message": "订阅已存在"})
-			return
+			return 409, map[string]any{"code": 9, "success": false, "message": "订阅已存在"}
 		}
 		if restoreErr != nil {
-			writeAPIError(response, 409, 409, "original edition rule could not be restored without overwriting current data")
-			return
+			return 409, map[string]any{"code": 409, "success": false, "message": "original edition rule could not be restored without overwriting current data"}
 		}
-		writeJSON(response, 200, map[string]any{"code": 0, "success": true, "message": "原洗版订阅配置已恢复并排队，未直接提交下载", "data": map[string]any{"id": strconv.FormatInt(created, 10)}})
-		return
+		return 200, map[string]any{"code": 0, "success": true, "message": "原洗版订阅配置已恢复并排队，未直接提交下载", "data": map[string]any{"id": strconv.FormatInt(created, 10)}}
 	}
 	input, err := service.nativeHistorySubscriptionInput(ctx, kind, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			writeAPIError(response, http.StatusNotFound, 404, "subscription history not found")
-			return
+			return http.StatusNotFound, map[string]any{"code": 404, "success": false, "message": "subscription history not found"}
 		}
-		writeAPIError(response, http.StatusBadGateway, 502, "subscription history is unavailable")
-		return
+		return http.StatusBadGateway, map[string]any{"code": 502, "success": false, "message": "subscription history is unavailable"}
 	}
 	if err := service.applyCompatSubscriptionDefaults(ctx, &input); err != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "default subscription settings are unavailable")
-		return
+		return http.StatusBadGateway, map[string]any{"code": 502, "success": false, "message": "default subscription settings are unavailable"}
 	}
 	if message := validateSubscription(&input); message != "" {
-		writeAPIError(response, http.StatusBadRequest, 400, message)
-		return
+		return http.StatusBadRequest, map[string]any{"code": 400, "success": false, "message": message}
 	}
 	if input.MediaID == "" || strings.HasPrefix(input.MediaID, "BG:") || strings.HasPrefix(input.MediaID, "DB:") {
 		input, err = service.resolveNativeSubscriptionInput(ctx, input)
 		if err != nil {
-			writeAPIError(response, http.StatusBadGateway, 502, "TMDB subscription search is unavailable")
-			return
+			return http.StatusBadGateway, map[string]any{"code": 502, "success": false, "message": "TMDB subscription search is unavailable"}
 		}
 		if input.MediaID == "" {
-			writeAPIError(response, http.StatusNotFound, 404, "matching media was not found")
-			return
+			return http.StatusNotFound, map[string]any{"code": 404, "success": false, "message": "matching media was not found"}
 		}
 	}
 	metadata, err := service.fetchNativeSubscriptionMetadata(ctx, input)
 	if err != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "TMDB subscription metadata is unavailable")
-		return
+		return http.StatusBadGateway, map[string]any{"code": 502, "success": false, "message": "TMDB subscription metadata is unavailable"}
 	}
 	subscriptionID, err := service.upsertNativeSubscription(ctx, input, metadata)
 	if err != nil {
 		if errors.Is(err, errSubscriptionAlreadyExists) {
-			writeJSON(response, http.StatusConflict, map[string]any{"code": 9, "success": false, "msg": "订阅已存在"})
-			return
+			return http.StatusConflict, map[string]any{"code": 9, "success": false, "msg": "订阅已存在"}
 		}
-		writeAPIError(response, http.StatusBadGateway, 502, "subscription storage is unavailable")
-		return
+		return http.StatusBadGateway, map[string]any{"code": 502, "success": false, "message": "subscription storage is unavailable"}
 	}
 	if compat {
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "msg": "添加订阅成功"})
-		return
+		return http.StatusOK, map[string]any{"code": 0, "success": true, "msg": "添加订阅成功"}
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "message": "添加订阅成功", "data": map[string]any{"id": strconv.FormatInt(subscriptionID, 10)}})
+	return http.StatusOK, map[string]any{"code": 0, "success": true, "message": "添加订阅成功", "data": map[string]any{"id": strconv.FormatInt(subscriptionID, 10)}}
 }
 
 func (service subscriptionService) nativeHistorySubscriptionInput(ctx context.Context, kind string, id int64) (subscriptionUpsertRequest, error) {

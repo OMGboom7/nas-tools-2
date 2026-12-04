@@ -243,15 +243,3 @@ class Rss:
             log.info("【Rss】实际下载了 %s 个资源" % len(download_items))
         else:
             log.info("【Rss】未下载到任何资源")
-
-    def delete_rss_history(self, rssid):
-        """
-        删除订阅历史
-        """
-        self.dbhelper.delete_rss_history(rssid=rssid)
-
-    def get_rss_history(self, rtype=None, rid=None):
-        """
-        获取订阅历史
-        """
-        return self.dbhelper.get_rss_history(rtype=rtype, rid=rid)

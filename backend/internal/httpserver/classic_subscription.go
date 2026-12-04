@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,13 +17,15 @@ import (
 )
 
 type classicSubscriptionRequest struct {
-	Kind, State, Token string
-	ID                 int64
-	Episodes           []int
-	Rank, Highest      int
-	Notice             downloaderconfig.SubscriptionNotice
-	Poster, Overview   *string
-	Markers            []classicRSSMarker
+	Progress              bool
+	RSSSites, SearchSites []string
+	Kind, State, Token    string
+	ID                    int64
+	Episodes              []int
+	Rank, Highest         int
+	Notice                downloaderconfig.SubscriptionNotice
+	Poster, Overview      *string
+	Markers               []classicRSSMarker
 }
 
 type classicRSSMarker = downloaderconfig.SubscriptionMarker
@@ -98,16 +101,8 @@ func listClassicSubscriptions(ctx context.Context, tx *sql.Tx, q classicSubscrip
 			return nil, err
 		}
 	}
-	query := "SELECT ID FROM " + table
-	var args []any
-	if q.ID > 0 {
-		query += " WHERE ID=?"
-		args = append(args, q.ID)
-	} else if q.State != "" {
-		query += " WHERE STATE=?"
-		args = append(args, q.State)
-	}
-	rows, err := tx.QueryContext(ctx, query+" ORDER BY ID", args...)
+	query, args := q.rowSelection()
+	rows, err := tx.QueryContext(ctx, "SELECT ID FROM "+table+query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -147,6 +142,27 @@ func ClassicSubscriptionCommand(ctx context.Context, path, op string, in io.Read
 		return errFuzzyScope
 	}
 	service := subscriptionService{databasePath: (config.Application{Path: path}).UserDatabasePath()}
+	if op == "worker-list" && !q.Progress {
+		db, err := service.openNativeSubscriptionDatabase(ctx)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		selection, args := q.rowSelection()
+		rows, err := querySubscriptionRows(ctx, db, subscriptionTable(q.Kind), selection, args...)
+		if err != nil {
+			return err
+		}
+		sources := make([]classicSubscriptionSource, 0, len(rows))
+		for _, row := range rows {
+			sources = append(sources, classicSubscriptionSource{Row: row})
+		}
+		result, err := workerSubscriptionRows(q, sources)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(result)
+	}
 	db, err := service.openNativeSubscriptionWriteDatabase()
 	if err != nil {
 		return err
@@ -159,6 +175,12 @@ func ClassicSubscriptionCommand(ctx context.Context, path, op string, in io.Read
 	defer tx.Rollback()
 	var result any
 	switch op {
+	case "worker-list":
+		var sources []classicSubscriptionSource
+		sources, err = listClassicSubscriptions(ctx, tx, q)
+		if err == nil {
+			result, err = workerSubscriptionRows(q, sources)
+		}
 	case "list":
 		result, err = listClassicSubscriptions(ctx, tx, q)
 	case "record":
@@ -329,4 +351,60 @@ func finishClassicSubscription(ctx context.Context, tx *sql.Tx, q classicSubscri
 		return result, err
 	}
 	return classicProgressResult{Status: "finished"}, nil
+}
+
+func (q classicSubscriptionRequest) rowSelection() (string, []any) {
+	if q.ID > 0 {
+		return " WHERE ID=? ORDER BY ID", []any{q.ID}
+	}
+	if q.State != "" {
+		return " WHERE STATE=? ORDER BY ID", []any{q.State}
+	}
+	return " ORDER BY ID", nil
+}
+
+func workerSubscriptionRows(q classicSubscriptionRequest, sources []classicSubscriptionSource) ([]map[string]any, error) {
+	allowed := map[string]map[string]bool{"rss_sites": {}, "search_sites": {}}
+	for _, name := range q.RSSSites {
+		allowed["rss_sites"][name] = true
+	}
+	for _, name := range q.SearchSites {
+		allowed["search_sites"][name] = true
+	}
+	lookup := func(field string) (map[string]bool, error) { return allowed[field], nil }
+	rows := make([]map[string]any, 0, len(sources))
+	for _, s := range sources {
+		if q.Progress && len(s.Episodes) > 1 {
+			slog.Warn("skipping subscription with multiple episode records", "kind", q.Kind, "id", s.Row["ID"])
+			continue
+		}
+		row, err := classicSubscriptionDetail(q.Kind, s.Row, lookup)
+		if err != nil {
+			return nil, err
+		}
+		if q.Progress {
+			row["progress"] = map[string]any{"kind": q.Kind, "id": s.Row["ID"], "token": s.Token}
+			row["rank"] = s.Row["FILTER_ORDER"]
+			if row["rank"] == nil {
+				row["rank"] = 0
+			}
+			var episodes []int
+			if len(s.Episodes) == 1 {
+				episodes = []int{}
+				for _, v := range strings.Split(text(s.Episodes[0]["EPISODES"]), ",") {
+					if v == "" {
+						continue
+					}
+					episode, err := strconv.Atoi(strings.TrimSpace(v))
+					if err != nil {
+						return nil, err
+					}
+					episodes = append(episodes, episode)
+				}
+			}
+			row["episodes"] = episodes
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
 }

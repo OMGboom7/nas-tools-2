@@ -269,65 +269,11 @@ func (s subscriptionService) calendarDetail(ctx context.Context, in calendarReco
 	if row == nil {
 		return calendarRecord{"code": 1}, nil
 	}
-	item := normalizeNativeSubscriptionRow(row)
-	detail := calendarRecord{"type": kind}
-	for _, k := range strings.Fields("id name year tmdbid image over_edition filter_restype filter_pix filter_team filter_rule filter_include filter_exclude save_path download_setting fuzzy_match state keyword") {
-		detail[k] = item[k]
+	detail, err := classicSubscriptionDetail(kind, row, s.subscriptionSiteNames(ctx))
+	if err != nil {
+		return nil, err
 	}
-	detail["overview"] = row["DESC"]
-	if kind == "MOV" {
-		detail["filter_include"], detail["filter_exclude"] = row["FILTER_INCLUDE"], row["FILTER_EXCLUDE"]
-	}
-	detail["over_edition"] = truthy(item["over_edition"])
-	detail["fuzzy_match"] = truthy(item["fuzzy_match"])
-	var note calendarRecord
-	if raw := text(row["NOTE"]); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &note); err != nil {
-			return nil, err
-		}
-	}
-	for _, k := range []string{"poster", "vote", "release_date"} {
-		detail[k] = note[k]
-	}
-	if kind == "TV" {
-		for _, k := range strings.Fields("total lack total_ep current_ep season") {
-			detail[k] = item[k]
-		}
-	}
-	for _, k := range []string{"rss_sites", "search_sites"} {
-		selected := stringsOf(item[k])
-		allowed := map[string]bool{}
-		names := []string{}
-		if len(selected) > 0 {
-			var values any
-			if k == "rss_sites" {
-				if s.sites == nil {
-					return nil, errors.New("site storage unavailable")
-				}
-				values, err = (siteService{store: s.sites}).nativeSiteList(ctx, true)
-			} else {
-				var options calendarRecord
-				var handled bool
-				options, handled, err = s.nativeIndexerOptions(ctx)
-				if err == nil && !handled {
-					return nil, errors.New("indexer options unavailable")
-				}
-				values = legacyPayload(options)["indexers"]
-			}
-			if err != nil {
-				return nil, err
-			}
-			for _, opt := range normalizeNamedOptions(values) {
-				allowed[opt.Label] = true
-			}
-			for _, name := range selected {
-				if allowed[name] {
-					names = append(names, name)
-				}
-			}
-		}
-		detail[k] = names
-	}
+	detail["type"] = kind
 	return calendarRecord{"code": 0, "detail": detail}, nil
 }
 

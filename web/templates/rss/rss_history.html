@@ -81,7 +81,7 @@
                         </a>
                         <div class="dropdown-menu dropdown-menu-end">
                           <a class="dropdown-item"
-                             href='javascript:re_rss_history("{{ Item.ID }}")'>
+                             href='javascript:re_rss_history("{{ Item.ID }}", {{ Item.TYPE | tojson }})'>
                             重新订阅
                           </a>
                           <a class="dropdown-item text-danger"
@@ -108,8 +108,8 @@
 </div>
 <script type="text/javascript">
   //重新订阅
-  function re_rss_history(rssid) {
-    ajax_post("re_rss_history", {"rssid": rssid, "type": "{{ Type }}"}, function (ret) {
+  function re_rss_history(rssid, type) {
+    ajax_post("re_rss_history", {"rssid": rssid, "type": type}, function (ret) {
       if (ret.code == 0) {
         show_success_modal("重新订阅成功！");
       } else {

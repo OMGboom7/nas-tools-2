@@ -211,32 +211,37 @@ func (authentication nativeAuthentication) protectAPI(next http.Handler) http.Ha
 		if requiresDownloadPermission(request) {
 			requiredPermission = "下载管理"
 		}
-		if requiredPermission != "" {
-			claims, err := authentication.service.VerifyToken(token)
-			if err != nil {
-				writeAPIError(response, 401, 401, "登录状态无效或已过期")
-				return
-			}
-			user, err := authentication.service.FindUser(request.Context(), claims.Username)
-			if err != nil {
-				status := 503
-				if errors.Is(err, auth.ErrUserNotFound) {
-					status = 401
-				}
-				writeAPIError(response, status, status, "无法核实当前"+requiredPermission+"权限")
-				return
-			}
-			allowed := false
-			for _, permission := range user.Permissions {
-				allowed = allowed || permission == requiredPermission
-			}
-			if !allowed {
-				writeAPIError(response, 403, 403, "需要"+requiredPermission+"权限")
-				return
-			}
+		if requiredPermission != "" && !authentication.requirePermission(response, request, requiredPermission) {
+			return
 		}
 		next.ServeHTTP(response, request)
 	})
+}
+
+func (authentication nativeAuthentication) requirePermission(response http.ResponseWriter, request *http.Request, requiredPermission string) bool {
+	claims, err := authentication.service.VerifyToken(request.Header.Get("Authorization"))
+	if err != nil {
+		writeAPIError(response, 401, 401, "登录状态无效或已过期")
+		return false
+	}
+	user, err := authentication.service.FindUser(request.Context(), claims.Username)
+	if err != nil {
+		status := 503
+		if errors.Is(err, auth.ErrUserNotFound) {
+			status = 401
+		}
+		writeAPIError(response, status, status, "无法核实当前"+requiredPermission+"权限")
+		return false
+	}
+	allowed := false
+	for _, permission := range user.Permissions {
+		allowed = allowed || permission == requiredPermission
+	}
+	if !allowed {
+		writeAPIError(response, 403, 403, "需要"+requiredPermission+"权限")
+		return false
+	}
+	return true
 }
 
 // Apply at the HTTP boundary so both modern and legacy mutation routes share

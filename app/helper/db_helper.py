@@ -265,18 +265,6 @@ class DbHelper:
             }
         )
 
-    def get_rss_movies(self, state=None, rssid=None):
-        """
-        查询订阅电影信息
-        """
-        if rssid:
-            return self._db.query(RSSMOVIES).filter(RSSMOVIES.ID == int(rssid)).all()
-        else:
-            if not state:
-                return self._db.query(RSSMOVIES).all()
-            else:
-                return self._db.query(RSSMOVIES).filter(RSSMOVIES.STATE == state).all()
-
     def get_rss_movie_id(self, title, year=None, tmdbid=None):
         """
         获取订阅电影ID
@@ -440,18 +428,6 @@ class DbHelper:
                 {
                     "STATE": state
                 })
-
-    def get_rss_tvs(self, state=None, rssid=None):
-        """
-        查询订阅电视剧信息
-        """
-        if rssid:
-            return self._db.query(RSSTVS).filter(RSSTVS.ID == int(rssid)).all()
-        else:
-            if not state:
-                return self._db.query(RSSTVS).all()
-            else:
-                return self._db.query(RSSTVS).filter(RSSTVS.STATE == state).all()
 
     def get_rss_tv_id(self, title, year=None, season=None, tmdbid=None):
         """
@@ -917,17 +893,6 @@ class DbHelper:
         return [USERRSSTASKHISTORY(TASK_ID=task_id, TITLE=row["title"], DOWNLOADER=row["downloader"], DATE=row["date"])
                 for row in rows]
 
-    def get_rss_history(self, rtype=None, rid=None):
-        """
-        查询RSS历史
-        """
-        if rid:
-            return self._db.query(RSSHISTORY).filter(RSSHISTORY.ID == int(rid)).all()
-        elif rtype:
-            return self._db.query(RSSHISTORY).filter(RSSHISTORY.TYPE == rtype) \
-                .order_by(RSSHISTORY.FINISH_TIME.desc()).all()
-        return self._db.query(RSSHISTORY).order_by(RSSHISTORY.FINISH_TIME.desc()).all()
-
     def check_rss_history(self, type_str, name, year, season):
         """
         检查RSS历史是否存在
@@ -942,15 +907,6 @@ class DbHelper:
             return True
         else:
             return False
-
-    @DbPersist(_db)
-    def delete_rss_history(self, rssid):
-        """
-        删除RSS历史
-        """
-        if not rssid:
-            return
-        self._db.query(RSSHISTORY).filter(RSSHISTORY.ID == int(rssid)).delete()
 
     @DbPersist(_db)
     def insert_config_sync_path(self, source, dest, unknown, mode, compatibility, rename, enabled, locating, note=None):
