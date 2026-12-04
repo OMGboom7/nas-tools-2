@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -83,37 +84,31 @@ func (api mediaNameAPI) serveAPIKey(response http.ResponseWriter, request *http.
 	writeAPIError(response, 401, 401, "安全认证未通过，请检查ApiKey")
 }
 
-func (api mediaNameAPI) serveHTTP(response http.ResponseWriter, request *http.Request) {
+func (api mediaNameAPI) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	serviceDiagnostic(api.testName).serveForm(w, r)
+}
+
+func (api mediaNameAPI) testName(ctx context.Context, form url.Values) (map[string]any, *recognitionFailure) {
 	if api.service.words == nil || api.service.configStore == nil || api.service.systemConfig == nil {
-		writeAPIError(response, 503, 503, "native media recognition is unavailable")
-		return
+		return nil, &recognitionFailure{503, "native media recognition is unavailable"}
 	}
-	request.Body = http.MaxBytesReader(response, request.Body, 256<<10)
-	if err := request.ParseForm(); err != nil {
-		writeAPIError(response, 400, 400, "invalid media recognition request")
-		return
-	}
-	title, subtitle := request.Form.Get("name"), request.Form.Get("subtitle")
+	title, subtitle := form.Get("name"), form.Get("subtitle")
 	if strings.TrimSpace(title) == "" {
-		writeJSON(response, 200, map[string]any{"code": -1})
-		return
+		return map[string]any{"code": -1}, nil
 	}
 	if len(title) > 64<<10 || len(subtitle) > 64<<10 {
-		writeAPIError(response, 400, 400, "media recognition input too large")
-		return
+		return nil, &recognitionFailure{400, "media recognition input too large"}
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	result, failure := api.recognizeKind(ctx, title, subtitle, "")
 	if failure != nil {
-		writeAPIError(response, failure.status, failure.status, failure.message)
-		return
+		return nil, failure
 	}
 	if result == nil {
-		writeUnrecognizedMedia(response)
-		return
+		return map[string]any{"code": 0, "data": map[string]string{"name": "无法识别"}}, nil
 	}
-	writeJSON(response, 200, map[string]any{"code": 0, "data": result.data})
+	return map[string]any{"code": 0, "data": result.data}, nil
 }
 
 type nativeRecognition struct {
@@ -356,8 +351,4 @@ func (api mediaNameAPI) recognizeMedia(ctx context.Context, title, subtitle, for
 		"team": meta.Team, "customization": meta.Customization, "video_codec": meta.VideoCodec, "audio_codec": meta.AudioCodec,
 		"org_string": title, "rev_string": processed.Title, "ignored_words": processed.Ignored, "replaced_words": processed.Replaced, "offset_words": processed.Offsets,
 	}}, nil
-}
-
-func writeUnrecognizedMedia(response http.ResponseWriter) {
-	writeJSON(response, 200, map[string]any{"code": 0, "data": map[string]any{"name": "无法识别"}})
 }

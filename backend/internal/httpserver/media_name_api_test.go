@@ -64,6 +64,10 @@ func TestNativeMediaNameRecognitionCombinesWordsMetadataIdentityAndCategory(t *t
 	if values, ok := payload.Data["offset_words"].([]any); !ok || len(values) != 1 {
 		t.Fatalf("offset diagnostics=%v", payload.Data["offset_words"])
 	}
+	classic := nativeJSONRequest(handler, "POST", "/do", token, `{"cmd":"name_test","data":{"name":"[WiKi] A.2025.1080p.WEB-DL.H264.S02E01-E03"}}`)
+	if classic.Code != response.Code || classic.Body.String() != response.Body.String() {
+		t.Fatalf("classic recognition differs from REST: %d %s", classic.Code, classic.Body.String())
+	}
 }
 
 func TestNativeNameRecognitionFailureNeverFallsBackToPython(t *testing.T) {

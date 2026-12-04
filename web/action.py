@@ -26,7 +26,7 @@ from app.brushtask import BrushTask, manage_brush_tasks
 from app.conf import SystemConfig, ModuleConf
 from app.downloader import Downloader
 from app.filetransfer import FileTransfer
-from app.filter import Filter, ResourceFilterUnavailable, filter_page
+from app.filter import filter_page
 from app.helper import DbHelper, ProgressHelper, ThreadHelper, \
     DisplayHelper
 from app.helper.db_helper import SearchResultsUnavailable
@@ -56,6 +56,16 @@ from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message, start_media_message
 from web.backend.pro_user import ProUser
 from web.backend.web_utils import WebUtils
+
+
+def service_test(action, data, fields):
+    payload = {key: data.get(key) for key in fields}
+    template = Path(__file__).resolve().parents[1] / "config" / "default-category.yaml"
+    try:
+        return json.loads(run_go_helper("service-test", action, str(template),
+                                        payload=json.dumps(payload, ensure_ascii=False).encode(), timeout=60))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"code": -1, "msg": "诊断服务暂不可用"}
 
 
 def download_page(action, data=None):
@@ -1511,78 +1521,13 @@ class WebAction:
     def truncate_rsshistory():
         return subscription_page("truncate_rsshistory")
 
-    def __name_test(self, data):
-        """
-        名称识别测试
-        """
-        name = data.get("name")
-        subtitle = data.get("subtitle")
-        if not name:
-            return {"code": -1}
-        media_info = Media().get_media_info(title=name, subtitle=subtitle)
-        if not media_info:
-            return {"code": 0, "data": {"name": "无法识别"}}
-        return {"code": 0, "data": self.mediainfo_dict(media_info)}
-
     @staticmethod
-    def mediainfo_dict(media_info):
-        if not media_info:
-            return {}
-        tmdb_id = media_info.tmdb_id
-        tmdb_link = media_info.get_detail_url()
-        tmdb_S_E_link = ""
-        if tmdb_id:
-            if media_info.get_season_string():
-                tmdb_S_E_link = "%s/season/%s" % (tmdb_link,
-                                                  media_info.get_season_seq())
-                if media_info.get_episode_string():
-                    tmdb_S_E_link = "%s/episode/%s" % (
-                        tmdb_S_E_link, media_info.get_episode_seq())
-        return {
-            "type": media_info.type.value if media_info.type else "",
-            "name": media_info.get_name(),
-            "title": media_info.title,
-            "year": media_info.year,
-            "season_episode": media_info.get_season_episode_string(),
-            "part": media_info.part,
-            "tmdbid": tmdb_id,
-            "tmdblink": tmdb_link,
-            "tmdb_S_E_link": tmdb_S_E_link,
-            "category": media_info.category,
-            "restype": media_info.resource_type,
-            "effect": media_info.resource_effect,
-            "pix": media_info.resource_pix,
-            "team": media_info.resource_team,
-            "customization": media_info.customization,
-            "video_codec": media_info.video_encode,
-            "audio_codec": media_info.audio_encode,
-            "org_string": media_info.org_string,
-            "rev_string": media_info.rev_string,
-            "ignored_words": media_info.ignored_words,
-            "replaced_words": media_info.replaced_words,
-            "offset_words": media_info.offset_words
-        }
+    def __name_test(data):
+        return service_test("name_test", data, ("name", "subtitle"))
 
     @staticmethod
     def __rule_test(data):
-        title = data.get("title")
-        subtitle = data.get("subtitle")
-        size = data.get("size")
-        rulegroup = data.get("rulegroup")
-        if not title:
-            return {"code": -1}
-        meta_info = MetaInfo(title=title, subtitle=subtitle)
-        meta_info.size = float(size) * 1024 ** 3 if size else 0
-        try:
-            match_flag, res_order, _ = Filter().check_rules(meta_info, rulegroup)
-        except ResourceFilterUnavailable as err:
-            return {"code": -1, "msg": str(err)}
-        return {
-            "code": 0,
-            "flag": match_flag,
-            "text": "匹配" if match_flag else "未匹配",
-            "order": 100 - res_order if res_order else 0
-        }
+        return service_test("rule_test", data, ("title", "subtitle", "size", "rulegroup"))
 
     @staticmethod
     def __net_test(data):

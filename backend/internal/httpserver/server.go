@@ -424,7 +424,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	systemTools := systemToolsAPI{config: nativeConfig, transport: transport}
 	mux.HandleFunc("POST /api/v1/system/version", systemTools.version)
 	mux.HandleFunc("POST /api/v1/service/network/test", systemTools.networkTest)
-	mux.HandleFunc("POST /api/v1/service/rule/test", (ruleTestAPI{filters: nativeFilters, words: nativeWords}).serveHTTP)
+	ruleTest := ruleTestAPI{filters: nativeFilters, words: nativeWords}
+	mux.HandleFunc("POST /api/v1/service/rule/test", serviceDiagnostic(ruleTest.testRule).serveForm)
+	mux.HandleFunc("GET /api/v1/service/rule/groups", ruleTest.groups)
 	mux.HandleFunc("POST /api/v1/media/category/list", (mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}).list)
 	mux.HandleFunc("POST /api/v1/rss/preview", (rssPreviewAPI{tasks: nativeRSSTasks, parsers: nativeRSSParsers, config: nativeConfig, transport: transport}).serveHTTP)
 	transferHistory := transferHistoryAPI{database: nativeUserDatabasePath}
@@ -707,8 +709,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("POST /api/v1/subscriptions/refresh", rssRunner.refresh.serveHTTP)
 	rssNames := rssNameAPI{tasks: nativeRSSTasks, filters: nativeFilters, recognition: rssRunner.recognition}
 	mux.HandleFunc("POST /api/v1/rss/name/test", rssNames.serveHTTP)
-	mux.HandleFunc("POST /api/v1/service/name/test", (mediaNameAPI{service: subscriptions, categories: mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}}).serveHTTP)
-	mux.HandleFunc("GET /api/v1/service/mediainfo", (mediaNameAPI{service: subscriptions, categories: mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}}).serveAPIKey)
+	nameTest := rssRunner.recognition
+	mux.HandleFunc("POST /api/v1/service/name/test", nameTest.serveHTTP)
+	mux.HandleFunc("GET /api/v1/service/mediainfo", nameTest.serveAPIKey)
 	mux.HandleFunc("/api/v1/service/mediainfo", func(response http.ResponseWriter, request *http.Request) {
 		response.Header().Set("Allow", "GET, HEAD")
 		writeAPIError(response, http.StatusMethodNotAllowed, 405, "method not allowed")
@@ -1106,6 +1109,10 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
+	if nativeAuth != nil && nativeWords != nil {
+		commandHandlers["name_test"] = serviceDiagnostic(nameTest.testName).classic(nativeAuth)
+		commandHandlers["rule_test"] = serviceDiagnostic(ruleTest.testRule).classic(nativeAuth)
+	}
 	if nativeAuth != nil && nativeRSSTasks != nil && nativeRSSParsers != nil {
 		api := rssTaskAPI{tasks: nativeRSSTasks, parsers: nativeRSSParsers, filters: nativeFilters}
 		reader := rssArticleReader{preview: rssRunner.preview, names: rssNames}

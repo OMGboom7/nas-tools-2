@@ -146,14 +146,14 @@ class Filter:
             "wantedYear": str(year_str or ""), "year": str(media_info.year or ""),
         })
 
-    def _match(self, media, args, upload=None, download=None, require_known=True):
+    def _match(self, media, args, upload=None, download=None):
         size = StringUtils.num_filesize(media.size)
         decision = _filter_call("match", filter={
             "group": _group_id(args.get("rule")), "original": media.org_string,
             "metadata": {"title": media.rev_string, "subtitle": media.subtitle,
                          "movie": media.type == MediaType.MOVIE, "episodes": int(media.total_episodes or 0),
                          "sizeBytes": size, "uploadFactor": _factor(media.upload_volume_factor),
-                         "downloadFactor": _factor(media.download_volume_factor), "requireKnown": require_known},
+                         "downloadFactor": _factor(media.download_volume_factor), "requireKnown": True},
             "quality": args.get("restype"), "edition": media.get_edtion_string() if args.get("restype") else "",
             "resolution": args.get("pix"), "pixels": media.resource_pix,
             "team": args.get("team"), "releaseGroup": media.resource_team,
@@ -166,12 +166,6 @@ class Filter:
         if decision["Team"]:
             media.resource_team = decision["Team"]
         return decision
-
-    def check_rules(self, meta_info, rulegroup=None):
-        if not meta_info:
-            return False, 0, ""
-        result = self._match(meta_info, {"rule": rulegroup}, require_known=False)
-        return result["Matched"], result["Order"], result["GroupName"]
 
     def check_torrent_filter(self, meta_info, filter_args, uploadvolumefactor=None, downloadvolumefactor=None):
         result = self._match(meta_info, filter_args, uploadvolumefactor, downloadvolumefactor)

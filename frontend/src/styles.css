@@ -1058,3 +1058,10 @@ a.nav-item:hover { color: #d9e5f2; background: #101e31; }
 .filter-settings details { margin-block: 0.65rem; }
 .category-editor { display: grid; gap: .5rem; margin-bottom: 1rem; }
 .category-editor textarea { width: 100%; padding: .8rem; color: inherit; background: #091421; border: 1px solid #30445d; border-radius: 8px; font: .86rem/1.5 monospace; resize: vertical; }
+
+.service-diagnostics label { display: grid; gap: .35rem; }
+.service-diagnostics select, .service-diagnostics input { max-width: 100%; min-width: 0; }
+.diagnostic-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .8rem; align-items: end; margin: .8rem 0 0; padding: 0; border: 0; }
+.service-diagnostics dl { display: flex; flex-wrap: wrap; gap: .65rem 1.5rem; }
+.service-diagnostics dt { font-weight: 600; }
+.service-diagnostics dd { margin: .25rem 0 0; overflow-wrap: anywhere; }

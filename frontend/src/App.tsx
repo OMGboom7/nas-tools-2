@@ -175,7 +175,7 @@ export function App() {
       {String(session.user.userid) === "0" ? <ManualServicePanel key={JSON.stringify([session.token, job])} token={session.token} job={job} onSessionExpired={handleSessionExpired} /> : <p>请使用管理员账号审核此请求。</p>}
     </WorkspaceLayout>;
   }
-  if (path === "/services" && session.user.userpris.includes("服务")) {
+  if ((path === "/services" || path === "/service") && session.user.userpris.includes("服务")) {
     return <ServicesPage session={session} currentPath="/services" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
   }
