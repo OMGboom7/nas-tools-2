@@ -314,8 +314,7 @@ def index():
 def search():
     # 权限
     if current_user.is_authenticated:
-        username = current_user.username
-        pris = ProUser().get_user(username).get("pris")
+        pris = current_user.get_pris()
     else:
         pris = ""
     # 结果
@@ -999,11 +998,13 @@ def notification():
 @App.route('/users', methods=['POST', 'GET'])
 @login_required
 def users():
+    if not current_user.admin:
+        return "仅管理员可以管理用户", 403
     Users = WebAction().get_users().get("result")
     TopMenus = WebAction().get_top_menus().get("menus")
     return render_template("setting/users.html",
                            Users=Users,
-                           UserCount=len(Users),
+                           UserCount=len(Users or []),
                            TopMenus=TopMenus)
 
 

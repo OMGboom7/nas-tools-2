@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"time"
 	"unicode"
 
 	"github.com/0xforee/nas-tools/backend/internal/config"
@@ -26,7 +25,7 @@ var administratorPermissions = []string{
 type Service struct {
 	mu          sync.RWMutex
 	application config.Application
-	users       UserStore
+	users       *SQLiteUserStore
 	tokens      *TokenManager
 }
 
@@ -44,24 +43,6 @@ func NewService(application config.Application) (*Service, error) {
 	return service, nil
 }
 
-func (service *Service) IssueToken(username string, lifetime time.Duration) (string, error) {
-	service.mu.RLock()
-	defer service.mu.RUnlock()
-	return service.tokens.Issue(username, lifetime)
-}
-
-func (service *Service) VerifyToken(token string) (Claims, error) {
-	service.mu.RLock()
-	defer service.mu.RUnlock()
-	return service.tokens.Verify(token)
-}
-
-func (service *Service) RevokeToken(token string) {
-	service.mu.RLock()
-	defer service.mu.RUnlock()
-	service.tokens.Revoke(token)
-}
-
 func (service *Service) ReloadApplication(application config.Application) error {
 	service.mu.Lock()
 	defer service.mu.Unlock()
@@ -77,15 +58,21 @@ func (service *Service) ReloadApplication(application config.Application) error 
 }
 
 func (service *Service) Authenticate(ctx context.Context, username, password string) (User, error) {
+	if username == "" || len(username) > 128 || password == "" || len(password) > 1024 {
+		return User{}, ErrInvalidCredentials
+	}
 	service.mu.RLock()
 	adminUser := service.application.App.LoginUser
 	adminPassword := service.application.App.LoginPassword
 	service.mu.RUnlock()
-	if username == adminUser && VerifyPassword(adminPassword, password) {
+	if username == adminUser {
+		if !VerifyPassword(adminPassword, password) {
+			return User{}, ErrInvalidCredentials
+		}
 		return User{ID: 0, Name: username, Permissions: append([]string(nil), administratorPermissions...)}, nil
 	}
 	user, err := service.users.FindByName(ctx, username)
-	if err != nil || !VerifyPassword(user.Password, password) {
+	if err != nil || user.ID <= 0 || !VerifyPassword(user.Password, password) {
 		return User{}, ErrInvalidCredentials
 	}
 	if NeedsPasswordRehash(user.Password) {
@@ -103,11 +90,25 @@ func (service *Service) FindUser(ctx context.Context, username string) (User, er
 	if username == adminUser {
 		return User{ID: 0, Name: username, Permissions: append([]string(nil), administratorPermissions...)}, nil
 	}
-	return service.users.FindByName(ctx, username)
+	user, err := service.users.FindByName(ctx, username)
+	if err == nil && user.ID <= 0 {
+		return User{}, ErrUserNotFound
+	}
+	return user, err
 }
 
 func (service *Service) ListUsers(ctx context.Context) ([]User, error) {
-	return service.users.List(ctx)
+	users, err := service.users.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list := users[:0]
+	for _, user := range users {
+		if user.ID > 0 && !service.IsAdministrator(user.Name) {
+			list = append(list, user)
+		}
+	}
+	return list, nil
 }
 
 func (service *Service) CreateUser(ctx context.Context, username, password string, permissions []string) (User, error) {
@@ -130,6 +131,10 @@ func (service *Service) CreateUser(ctx context.Context, username, password strin
 }
 
 func (service *Service) DeleteUser(ctx context.Context, username string) error {
+	return service.DeleteCurrentUser(ctx, username, 0)
+}
+
+func (service *Service) DeleteCurrentUser(ctx context.Context, username string, expectedID int64) error {
 	username = strings.TrimSpace(username)
 	if service.IsAdministrator(username) {
 		return ErrAdministratorImmutable
@@ -137,7 +142,7 @@ func (service *Service) DeleteUser(ctx context.Context, username string) error {
 	if !validUsername(username) {
 		return ErrInvalidUser
 	}
-	return service.users.Delete(ctx, username)
+	return service.users.deleteAccount(ctx, username, expectedID)
 }
 
 func (service *Service) IsAdministrator(username string) bool {
@@ -178,3 +183,19 @@ func normalizePermissions(values []string) ([]string, error) {
 	}
 	return permissions, nil
 }
+
+func (service *Service) FindUserByID(ctx context.Context, id int64) (User, error) {
+	if id == 0 {
+		service.mu.RLock()
+		defer service.mu.RUnlock()
+		return User{ID: 0, Name: service.application.App.LoginUser, Permissions: TopMenus()}, nil
+	}
+	user, err := scanUser(service.users.database.QueryRowContext(ctx,
+		"SELECT ID, NAME, PASSWORD, COALESCE(PRIS, '') FROM CONFIG_USERS WHERE ID=?", id))
+	if err == nil && service.IsAdministrator(user.Name) {
+		return User{}, ErrUserNotFound
+	}
+	return user, err
+}
+
+func (service *Service) Close() error { return service.users.Close() }

@@ -18,6 +18,7 @@ import { SyncConfigManager } from "./pages/SyncConfigManager";
 import { TransferRecordsPage } from "./pages/TransferRecordsPage";
 import { OrganizationPage } from "./pages/OrganizationPage";
 import { PluginsPage } from "./pages/PluginsPage";
+import { UsersPage } from "./pages/UsersPage";
 import { IndexerPage } from "./pages/IndexerPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SitesPage } from "./pages/SitesPage";
@@ -84,6 +85,11 @@ export function App() {
   }
 
   if (!session) return <LoginPage onLogin={handleLogin} />;
+  if (path === "/users") {
+    return <WorkspaceLayout user={session.user} currentPath={path} section="系统设置" page="用户管理" onNavigate={handleNavigate} onLogout={handleLogout}>
+      {String(session.user.userid) === "0" ? <UsersPage token={session.token} onExpired={handleSessionExpired} /> : <p>仅管理员可以管理用户。</p>}
+    </WorkspaceLayout>;
+  }
   if (path === "/discovery_person" || path.startsWith("/discovery_person?")) {
     const query = new URLSearchParams(path.slice("/discovery_person".length));
     return <WorkspaceLayout user={session.user} currentPath="/discover" section="媒体" page="演员" onNavigate={handleNavigate} onLogout={handleLogout}>

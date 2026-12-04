@@ -25,18 +25,13 @@ func (authentication nativeAuthentication) login(response http.ResponseWriter, r
 		writeAPIError(response, http.StatusUnauthorized, 1, "用户名或密码错误")
 		return
 	}
-	user, err := authentication.service.Authenticate(request.Context(), username, password)
+	user, token, err := authentication.service.Login(request.Context(), username, password, 2*time.Hour)
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidCredentials) {
 			writeAPIError(response, http.StatusUnauthorized, 1, "用户名或密码错误")
 			return
 		}
 		writeAPIError(response, http.StatusInternalServerError, 1, "用户数据读取失败")
-		return
-	}
-	token, err := authentication.service.IssueToken(user.Name, 2*time.Hour)
-	if err != nil {
-		writeAPIError(response, http.StatusInternalServerError, 1, "登录令牌生成失败")
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{
@@ -52,11 +47,14 @@ func (authentication nativeAuthentication) login(response http.ResponseWriter, r
 
 func (authentication nativeAuthentication) logout(response http.ResponseWriter, request *http.Request) {
 	token := request.Header.Get("Authorization")
-	if _, err := authentication.service.VerifyToken(token); err != nil {
-		writeAPIError(response, http.StatusUnauthorized, 401, "登录状态无效或已过期")
+	if err := authentication.service.RevokeToken(token); err != nil {
+		if errors.Is(err, auth.ErrInvalidToken) {
+			writeAPIError(response, 401, 401, "登录状态无效或已过期")
+		} else {
+			writeAPIError(response, 503, 1, "退出登录失败")
+		}
 		return
 	}
-	authentication.service.RevokeToken(token)
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": map[string]any{}})
 }
 
@@ -100,14 +98,10 @@ func (authentication nativeAuthentication) userList(response http.ResponseWriter
 		writeAPIError(response, http.StatusForbidden, 403, "仅管理员可以管理用户")
 		return
 	}
-	users, err := authentication.service.ListUsers(request.Context())
+	items, err := accountUsers(request.Context(), authentication.service)
 	if err != nil {
 		writeAPIError(response, http.StatusInternalServerError, 1, "用户列表读取失败")
 		return
-	}
-	items := make([]map[string]any, 0, len(users))
-	for _, user := range users {
-		items = append(items, map[string]any{"id": user.ID, "name": user.Name, "pris": user.Permissions})
 	}
 	writeJSON(response, http.StatusOK, map[string]any{
 		"code": 0, "success": true, "message": "",
@@ -128,44 +122,22 @@ func (authentication nativeAuthentication) manageUser(response http.ResponseWrit
 	}
 	operation := strings.TrimSpace(request.Form.Get("oper"))
 	username := strings.TrimSpace(request.Form.Get("name"))
-	switch operation {
-	case "add":
-		permissions := splitFormList(request.Form["pris"])
-		user, err := authentication.service.CreateUser(request.Context(), username, request.Form.Get("password"), permissions)
-		if err != nil {
-			switch {
-			case errors.Is(err, auth.ErrUserExists):
-				writeAPIError(response, http.StatusConflict, 1, "用户名已存在")
-			case errors.Is(err, auth.ErrInvalidUser):
-				writeAPIError(response, http.StatusBadRequest, 1, "用户名、密码或权限不符合要求")
-			default:
-				writeAPIError(response, http.StatusInternalServerError, 1, "用户创建失败")
-			}
-			return
-		}
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": userInfoData(user)})
-	case "del", "delete":
-		if err := authentication.service.DeleteUser(request.Context(), username); err != nil {
-			switch {
-			case errors.Is(err, auth.ErrUserNotFound):
-				writeAPIError(response, http.StatusNotFound, 1, "用户不存在")
-			case errors.Is(err, auth.ErrAdministratorImmutable):
-				writeAPIError(response, http.StatusBadRequest, 1, "配置文件管理员不能在此删除")
-			default:
-				writeAPIError(response, http.StatusBadRequest, 1, "用户删除失败")
-			}
-			return
-		}
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": map[string]any{}})
-	default:
-		writeAPIError(response, http.StatusBadRequest, 1, "不支持的用户操作")
+	status, result := accountChange(request.Context(), authentication.service, operation, username, request.Form.Get("password"), splitFormList(request.Form["pris"]), 0)
+	if status != 200 {
+		writeAPIError(response, status, 1, result["message"].(string))
+		return
 	}
+	writeJSON(response, status, result)
 }
 
-func (authentication nativeAuthentication) authorizeUser(response http.ResponseWriter, _ *http.Request) {
-	writeJSON(response, http.StatusOK, map[string]any{
-		"code": 0, "success": true, "message": "认证成功", "data": map[string]any{},
-	})
+func (authentication nativeAuthentication) authorizeUser(response http.ResponseWriter, request *http.Request) {
+	claims, err := authentication.service.VerifyToken(request.Header.Get("Authorization"))
+	if err != nil {
+		writeAPIError(response, 401, 401, "登录状态无效或已过期")
+		return
+	}
+	status, result := accountPageResult(request.Context(), authentication.service, claims.Username, "auth_user_level", nil)
+	writeJSON(response, status, result)
 }
 
 func userInfoData(user auth.User) map[string]any {

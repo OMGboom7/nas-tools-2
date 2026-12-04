@@ -49,10 +49,16 @@ from app.utils import StringUtils, RequestUtils, PathUtils, \
 from app.utils.types import RmtMode, OsType, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
     EventType, SystemConfigKey
 from app.message.message import notification_page
-from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management, download_settings, sync_paths, indexer_page
+from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management, download_settings, sync_paths, indexer_page, account_page
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message, start_media_message
 from web.backend.pro_user import ProUser
 from web.backend.web_utils import WebUtils
+
+
+def current_account_page(action, data=None):
+    fields = dict(data or {})
+    fields["actor"] = getattr(g, "api_username", None) or getattr(current_user, "username", "")
+    return account_page(action, fields)
 
 
 def service_test(action, data, fields):
@@ -1262,23 +1268,7 @@ class WebAction:
 
     @staticmethod
     def __user_manager(data):
-        """
-        用户管理
-        """
-        oper = data.get("oper")
-        name = data.get("name")
-        if oper == "add":
-            password = generate_password_hash(str(data.get("password")))
-            pris = data.get("pris")
-            if isinstance(pris, list):
-                pris = ",".join(pris)
-            ret = ProUser().add_user(name, password, pris)
-        else:
-            ret = ProUser().delete_user(name)
-
-        if ret == 1 or ret:
-            return {"code": 0, "success": False}
-        return {"code": -1, "success": False, 'message': '操作失败'}
+        return current_account_page("user_manager", data)
 
     @staticmethod
     def __refresh_rss(data):
@@ -1734,15 +1724,7 @@ class WebAction:
 
     @staticmethod
     def get_users():
-        """
-        查询所有用户
-        """
-        user_list = ProUser().get_users()
-        Users = []
-        for user in user_list:
-            pris = str(user.PRIS).split(",")
-            Users.append({"id": user.ID, "name": user.NAME, "pris": pris})
-        return {"code": 0, "result": Users}
+        return current_account_page("get_users")
 
     @staticmethod
     def get_filterrules():
@@ -2126,43 +2108,15 @@ class WebAction:
 
     @staticmethod
     def get_user_menus():
-        """
-        查询用户菜单
-        """
-        # 需要过滤的菜单
-        ignore = []
-        # 获取可用菜单
-        menus = current_user.get_usermenus(ignore=ignore)
-        return {
-            "code": 0,
-            "menus": menus,
-            "level": current_user.level
-        }
+        return current_account_page("get_user_menus")
 
     @staticmethod
     def get_top_menus():
-        """
-        查询顶底菜单列表
-        """
-        return {
-            "code": 0,
-            "menus": current_user.get_topmenus()
-        }
+        return current_account_page("get_top_menus")
 
     @staticmethod
     def auth_user_level(data=None):
-        """
-        用户认证
-        """
-        if data:
-            site = data.get("site")
-            params = data.get("params")
-        else:
-            site, params = None, {}
-        state, msg = ProUser().check_user(site, params)
-        if state:
-            return {"code": 0, "msg": "认证成功"}
-        return {"code": 1, "msg": f"{msg or '认证失败，请检查合作站点账号是否正常！'}"}
+        return current_account_page("auth_user_level")
 
     @staticmethod
     def __update_downloader(data):

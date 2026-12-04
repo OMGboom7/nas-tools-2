@@ -181,51 +181,6 @@ class DbHelper:
         except (OSError, ValueError, TypeError, subprocess.SubprocessError):
             return {"code": -1, "message": "订阅写入结果未确认，请查看订阅列表"}
 
-    def get_users(self, uid=None, name=None):
-        """
-        查询用户列表
-        """
-        if uid:
-            return self._db.query(CONFIGUSERS).filter(CONFIGUSERS.ID == uid).first()
-        elif name:
-            return self._db.query(CONFIGUSERS).filter(CONFIGUSERS.NAME == name).first()
-        return self._db.query(CONFIGUSERS).all()
-
-    def is_user_exists(self, name):
-        """
-        判断用户是否存在
-        """
-        if not name:
-            return False
-        count = self._db.query(CONFIGUSERS).filter(CONFIGUSERS.NAME == name).count()
-        if count > 0:
-            return True
-        else:
-            return False
-
-    @DbPersist(_db)
-    def insert_user(self, name, password, pris):
-        """
-        新增用户
-        """
-        if not name or not password:
-            return
-        if self.is_user_exists(name):
-            return
-        else:
-            self._db.insert(CONFIGUSERS(
-                NAME=name,
-                PASSWORD=password,
-                PRIS=pris
-            ))
-
-    @DbPersist(_db)
-    def delete_user(self, name):
-        """
-        删除用户
-        """
-        self._db.query(CONFIGUSERS).filter(CONFIGUSERS.NAME == name).delete()
-
     def is_exists_download_history(self, enclosure, downloader, download_id):
         return _download_history("exists", enclosure=enclosure,
                                  downloader=str(downloader) if downloader is not None else None,

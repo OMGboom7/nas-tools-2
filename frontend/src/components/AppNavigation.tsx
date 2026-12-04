@@ -65,6 +65,7 @@ export function AppNavigation({ user, currentPath, onNavigate }: AppNavigationPr
           );
         })}
         {String(user.userid) === "0" && [
+          { path: "/users", label: "用户管理", mark: "人" },
           { path: "/filterrule", label: "筛选规则", mark: "≡" },
           { path: "/downloader", label: "下载器", mark: "↓" },
           { path: "/download_setting", label: "下载设置", mark: "↓" },

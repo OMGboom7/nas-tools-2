@@ -63,7 +63,6 @@ pure-eval==0.2.2
 pycparser==2.21
 pycryptodome==3.18.0
 Pygments==2.16.1
-PyJWT==2.8.0
 pymongo==4.4.1
 PyMySQL==1.1.0
 pyperclip==1.8.2

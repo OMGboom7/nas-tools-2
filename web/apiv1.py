@@ -2,7 +2,7 @@ import json
 import re
 import subprocess
 
-from flask import Blueprint, request
+from flask import Blueprint, g, request
 from flask_restx import Api, reqparse, Resource
 
 from app.brushtask import manage_brush_tasks
@@ -10,12 +10,11 @@ from app.conf import ModuleConf
 from app.plugins import PluginManager
 from app.rsschecker import RssChecker
 from app.sites import Sites
-from app.utils import TokenCache
-from config import Config, run_go_helper, word_page
+from config import Config, run_go_helper, word_page, account_page
 from app.sync import run_sync_directories
 from web.action import WebAction, library_dashboard
 from web.backend.pro_user import ProUser
-from web.security import require_auth, login_required, generate_access_token
+from web.security import require_auth, login_required
 
 
 _PLUGIN_PAGE_DELETE_ACTIONS = {
@@ -123,28 +122,7 @@ class UserLogin(Resource):
         password = args.get('password')
         if not username or not password:
             return {"code": 1, "success": False, "message": "用户名或密码错误"}
-        user_info = ProUser().get_user(username)
-        if not user_info:
-            return {"code": 1, "success": False, "message": "用户名或密码错误"}
-        # 校验密码
-        if not user_info.verify_password(password):
-            return {"code": 1, "success": False, "message": "用户名或密码错误"}
-        # 缓存Token
-        token = generate_access_token(username)
-        TokenCache.set(token, token)
-        return {
-            "code": 0,
-            "success": True,
-            "data": {
-                "token": token,
-                "apikey": Config().get_config("security").get("api_key"),
-                "userinfo": {
-                    "userid": user_info.id,
-                    "username": user_info.username,
-                    "userpris": str(user_info.pris).split(",")
-                }
-            }
-        }
+        return account_page("login", {"name": username, "password": password})
 
 
 @user.route('/info')
@@ -159,6 +137,8 @@ class UserInfo(ClientResource):
         """
         args = self.parser.parse_args()
         username = args.get('username')
+        if username != g.api_username and g.api_username != Config().get_config("app").get("login_user"):
+            return {"code": 403, "success": False, "message": "无权查看其他用户"}
         user_info = ProUser().get_user(username)
         if not user_info:
             return {"code": 1, "success": False, "message": "用户名不正确"}
@@ -178,6 +158,7 @@ class UserManage(ClientResource):
     parser = reqparse.RequestParser()
     parser.add_argument('oper', type=str, help='操作类型（add 新增/del删除）', location='form', required=True)
     parser.add_argument('name', type=str, help='用户名', location='form', required=True)
+    parser.add_argument('password', type=str, location='form')
     parser.add_argument('pris', type=str, help='权限', location='form')
 
     @user.doc(parser=parser)
@@ -1078,12 +1059,7 @@ class SystemUpdate(ClientResource):
         注销
         """
         token = request.headers.get("Authorization", default=None)
-        if token:
-            TokenCache.delete(token)
-        return {
-            "code": 0,
-            "success": True
-        }
+        return account_page("logout", {"token": token})
 
 
 @system.route('/progress')

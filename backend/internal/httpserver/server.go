@@ -1234,6 +1234,10 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 			}
 			mux.HandleFunc("GET /api/v1/site/browse/options", indexers.handler("configured_indexers", nativeAuth))
 		}
+		for _, action := range []string{"get_users", "user_manager", "get_top_menus", "get_user_menus", "auth_user_level"} {
+			commandHandlers[action] = nativeAuth.accountHandler(action)
+		}
+		commandHandlers["logout"] = nativeAuth.logout
 		for action := range siteFormActions {
 			commandHandlers[action] = sites.siteFormHandler(action, nativeAuth)
 		}

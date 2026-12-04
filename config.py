@@ -22,6 +22,14 @@ def run_go_helper(*args, payload=None, timeout=15):
                           stderr=subprocess.DEVNULL, check=True, timeout=timeout).stdout
 
 
+def account_page(action, data=None):
+    try:
+        payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()
+        return json.loads(run_go_helper("account-page", action, payload=payload))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"code": 1, "message": "账户服务不可用"}
+
+
 def indexer_page(action, data=None):
     try:
         result = run_go_helper("indexer-page", Config().get_user_sites_bin_path(), action,

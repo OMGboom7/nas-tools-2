@@ -2,6 +2,7 @@ package auth
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -16,9 +17,11 @@ import (
 var ErrInvalidToken = errors.New("invalid or expired token")
 
 type Claims struct {
-	Username string `json:"username"`
-	IssuedAt int64  `json:"iat"`
-	Expires  int64  `json:"exp"`
+	Generation int64  `json:"generation,omitempty"`
+	SessionID  string `json:"jti,omitempty"`
+	Username   string `json:"username"`
+	IssuedAt   int64  `json:"iat"`
+	Expires    int64  `json:"exp"`
 }
 
 type TokenManager struct {
@@ -36,12 +39,20 @@ func NewTokenManager(secret string) (*TokenManager, error) {
 }
 
 func (manager *TokenManager) Issue(username string, lifetime time.Duration) (string, error) {
+	return manager.issue(username, lifetime, 0)
+}
+
+func (manager *TokenManager) issue(username string, lifetime time.Duration, generation int64) (string, error) {
 	if username == "" || lifetime <= 0 {
 		return "", errors.New("username and positive token lifetime are required")
 	}
 	now := manager.now().UTC()
 	header, _ := json.Marshal(map[string]string{"alg": "HS256", "typ": "JWT"})
-	payload, err := json.Marshal(Claims{Username: username, IssuedAt: now.Unix(), Expires: now.Add(lifetime).Unix()})
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	payload, err := json.Marshal(Claims{Generation: generation, SessionID: rawURL(nonce[:]), Username: username, IssuedAt: now.Unix(), Expires: now.Add(lifetime).Unix()})
 	if err != nil {
 		return "", fmt.Errorf("encode token claims: %w", err)
 	}
@@ -56,7 +67,7 @@ func (manager *TokenManager) Verify(token string) (Claims, error) {
 	}
 	unsigned := parts[0] + "." + parts[1]
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil || subtle.ConstantTimeCompare(signature, manager.sign(unsigned)) != 1 {
+	if err != nil || rawURL(signature) != parts[2] || subtle.ConstantTimeCompare(signature, manager.sign(unsigned)) != 1 {
 		return Claims{}, ErrInvalidToken
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])

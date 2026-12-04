@@ -1,5 +1,4 @@
 import base64
-import datetime
 import hashlib
 import hmac
 import json
@@ -11,11 +10,9 @@ from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad
 from cryptography.fernet import Fernet
 from base64 import b64encode
-import jwt
 from flask import g, request
 
-from app.utils import TokenCache
-from config import Config
+from config import Config, account_page
 
 
 def require_auth(func=None, force=True):
@@ -54,62 +51,6 @@ def require_auth(func=None, force=True):
     return wrapper
 
 
-def generate_access_token(username: str, algorithm: str = 'HS256', exp: float = 2):
-    """
-    生成access_token
-    :param username: 用户名(自定义部分)
-    :param algorithm: 加密算法
-    :param exp: 过期时间，默认2小时
-    :return:token
-    """
-
-    now = datetime.datetime.utcnow()
-    exp_datetime = now + datetime.timedelta(hours=exp)
-    access_payload = {
-        'exp': exp_datetime,
-        'iat': now,
-        'username': username
-    }
-    access_token = jwt.encode(access_payload,
-                              Config().get_config("security").get("api_key"),
-                              algorithm=algorithm)
-    return access_token
-
-
-def __decode_auth_token(token: str, algorithms='HS256'):
-    """
-    解密token
-    :param token:token字符串
-    :return: 是否有效，playload
-    """
-    key = Config().get_config("security").get("api_key")
-    try:
-        payload = jwt.decode(token,
-                             key=key,
-                             algorithms=algorithms)
-    except jwt.ExpiredSignatureError:
-        return False, jwt.decode(token,
-                                 key=key,
-                                 algorithms=algorithms,
-                                 options={'verify_exp': False})
-    except (jwt.DecodeError, jwt.InvalidTokenError, jwt.ImmatureSignatureError):
-        return False, {}
-    else:
-        return True, payload
-
-
-def identify(auth_header: str):
-    """
-    用户鉴权，返回是否有效、用户名
-    """
-    flag = False
-    if auth_header:
-        flag, payload = __decode_auth_token(auth_header)
-        if payload:
-            return flag, payload.get("username") or ""
-    return flag, ""
-
-
 def login_required(func):
     """
     登录保护，验证用户是否登录
@@ -130,20 +71,10 @@ def login_required(func):
         token = request.headers.get("Authorization", default=None)
         if not token:
             return auth_failed()
-        latest_token = TokenCache.get(token)
-        token_from_cache = bool(latest_token)
-        # Go 原生登录签发相同 HS256 密钥的 JWT。迁移期间允许 Flask
-        # 直接验证这类令牌；待所有接口迁移后，本兼容分支随 Flask 删除。
-        if not latest_token:
-            latest_token = token
-        flag, username = identify(latest_token)
-        if not username:
+        account = account_page("identify", {"token": token})
+        if account.get("code") != 0 or not account.get("name"):
             return auth_failed()
-        if not flag and not token_from_cache:
-            return auth_failed()
-        if not flag and username:
-            TokenCache.set(token, generate_access_token(username))
-        g.api_username = username
+        g.api_username = account["name"]
         return func(*args, **kwargs)
 
     return wrapper

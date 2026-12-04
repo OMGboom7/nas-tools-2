@@ -1,0 +1,9 @@
+.users-page { max-width: 54rem; }
+.users-page ul { padding: 0; }
+.users-page li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; border-bottom: 1px solid currentColor; padding: .8rem 0; }
+.users-page li strong, .users-page li small { display: block; overflow-wrap: anywhere; }
+.users-page form > fieldset { display: grid; gap: 1rem; margin: 0; padding: 0; border: 0; }
+.users-page form > fieldset > label { display: grid; gap: .25rem; max-width: 28rem; }
+.users-page form fieldset fieldset { display: flex; flex-wrap: wrap; gap: .7rem; }
+.users-page form button { justify-self: start; }
+.users-page button { margin-inline-end: .5rem; }

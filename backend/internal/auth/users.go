@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -23,14 +24,6 @@ type User struct {
 	Name        string
 	Password    string
 	Permissions []string
-}
-
-type UserStore interface {
-	FindByName(context.Context, string) (User, error)
-	List(context.Context) ([]User, error)
-	Create(context.Context, User) (User, error)
-	Delete(context.Context, string) error
-	UpdatePassword(context.Context, int64, string) error
 }
 
 type SQLiteUserStore struct {
@@ -54,6 +47,15 @@ func OpenSQLiteUserStore(path string) (*SQLiteUserStore, error) {
 	if _, err := database.Exec("CREATE TABLE IF NOT EXISTS CONFIG_USERS (ID INTEGER PRIMARY KEY AUTOINCREMENT, NAME TEXT NOT NULL, PASSWORD TEXT NOT NULL, PRIS TEXT)"); err != nil {
 		_ = database.Close()
 		return nil, fmt.Errorf("initialize user database: %w", err)
+	}
+	for _, statement := range []string{
+		"CREATE TABLE IF NOT EXISTS GO_ACCOUNT_GENERATIONS (name TEXT PRIMARY KEY, generation INTEGER NOT NULL, last_id INTEGER NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS GO_REVOKED_SESSIONS (digest BLOB PRIMARY KEY, expires INTEGER NOT NULL)",
+	} {
+		if _, err := database.Exec(statement); err != nil {
+			database.Close()
+			return nil, err
+		}
 	}
 	return &SQLiteUserStore{database: database}, nil
 }
@@ -104,6 +106,21 @@ func (store *SQLiteUserStore) Create(ctx context.Context, user User) (User, erro
 	if err != nil {
 		return User{}, fmt.Errorf("read inserted user ID: %w", err)
 	}
+	// Legacy SQLAlchemy databases can reuse the largest deleted rowid.
+	// Keep the numeric identity stored in Flask sessions tied to one account.
+	var retired int64
+	if err := transaction.QueryRowContext(ctx, "SELECT COALESCE(MAX(last_id),0) FROM GO_ACCOUNT_GENERATIONS").Scan(&retired); err != nil {
+		return User{}, err
+	}
+	if user.ID <= retired {
+		if retired == math.MaxInt64 {
+			return User{}, errors.New("account IDs exhausted")
+		}
+		if _, err := transaction.ExecContext(ctx, "UPDATE CONFIG_USERS SET ID=? WHERE ID=?", retired+1, user.ID); err != nil {
+			return User{}, err
+		}
+		user.ID = retired + 1
+	}
 	if err := transaction.Commit(); err != nil {
 		return User{}, fmt.Errorf("commit create user: %w", err)
 	}
@@ -111,7 +128,20 @@ func (store *SQLiteUserStore) Create(ctx context.Context, user User) (User, erro
 }
 
 func (store *SQLiteUserStore) Delete(ctx context.Context, name string) error {
-	result, err := store.database.ExecContext(ctx, "DELETE FROM CONFIG_USERS WHERE NAME = ?", name)
+	return store.deleteAccount(ctx, name, 0)
+}
+
+func (store *SQLiteUserStore) deleteAccount(ctx context.Context, name string, expectedID int64) error {
+	tx, err := store.database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var retired int64
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(ID),0) FROM CONFIG_USERS WHERE NAME=? AND (?=0 OR ID=?)", name, expectedID, expectedID).Scan(&retired); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM CONFIG_USERS WHERE NAME = ? AND (?=0 OR ID=?)", name, expectedID, expectedID)
 	if err != nil {
 		return fmt.Errorf("delete user: %w", err)
 	}
@@ -122,7 +152,10 @@ func (store *SQLiteUserStore) Delete(ctx context.Context, name string) error {
 	if count == 0 {
 		return ErrUserNotFound
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx, "INSERT INTO GO_ACCOUNT_GENERATIONS (name,generation,last_id) VALUES (?,1,?) ON CONFLICT(name) DO UPDATE SET generation=generation+1,last_id=MAX(last_id,excluded.last_id)", name, retired); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (store *SQLiteUserStore) UpdatePassword(ctx context.Context, id int64, password string) error {
@@ -134,11 +167,14 @@ func (store *SQLiteUserStore) UpdatePassword(ctx context.Context, id int64, pass
 }
 
 func (store *SQLiteUserStore) FindByName(ctx context.Context, name string) (User, error) {
+	return scanUser(store.database.QueryRowContext(ctx,
+		"SELECT ID, NAME, PASSWORD, COALESCE(PRIS, '') FROM CONFIG_USERS WHERE NAME = ? ORDER BY ID LIMIT 1", name))
+}
+
+func scanUser(row *sql.Row) (User, error) {
 	var user User
 	var permissions string
-	err := store.database.QueryRowContext(ctx,
-		"SELECT ID, NAME, PASSWORD, COALESCE(PRIS, '') FROM CONFIG_USERS WHERE NAME = ? LIMIT 1", name,
-	).Scan(&user.ID, &user.Name, &user.Password, &permissions)
+	err := row.Scan(&user.ID, &user.Name, &user.Password, &permissions)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrUserNotFound
 	}

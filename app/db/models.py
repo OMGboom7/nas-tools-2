@@ -27,15 +27,6 @@ class CONFIGFILTERRULES(Base):
     NOTE = Column(Text)
 
 
-class CONFIGUSERS(Base):
-    __tablename__ = 'CONFIG_USERS'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    NAME = Column(Text, index=True)
-    PASSWORD = Column(Text)
-    PRIS = Column(Text)
-
-
 class DOWNLOADHISTORY(Base):
     __tablename__ = 'DOWNLOAD_HISTORY'
 

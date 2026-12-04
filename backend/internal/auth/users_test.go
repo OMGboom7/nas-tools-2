@@ -69,3 +69,40 @@ func TestSQLiteUserStoreCreateListDelete(t *testing.T) {
 		t.Fatalf("second Delete() error = %v", err)
 	}
 }
+
+func TestLegacyAccountTableKeepsRetiredIDsAndProtectsAdmin(t *testing.T) {
+	app := testApplication(t.TempDir())
+	db, err := sql.Open("sqlite", app.UserDatabasePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE CONFIG_USERS (ID INTEGER PRIMARY KEY, NAME TEXT, PASSWORD TEXT, PRIS TEXT);
+		INSERT INTO CONFIG_USERS VALUES (8,'admin','shadow-password',''),(9,'old','fixture-pass','服务')`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	if _, err := s.Authenticate(ctx, "admin", "shadow-password"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatal("config administrator must use configured password")
+	}
+	users, err := s.ListUsers(ctx)
+	if err != nil || len(users) != 1 || users[0].ID != 9 {
+		t.Fatalf("unexpected visible accounts: %v", err)
+	}
+	if err := s.DeleteUser(ctx, "old"); err != nil {
+		t.Fatal(err)
+	}
+	created, err := s.CreateUser(ctx, "replacement", "fixture-password", nil)
+	if err != nil || created.ID <= 9 {
+		t.Fatal("legacy table reused a retired identity", err)
+	}
+	if _, err := s.FindUserByID(ctx, 9); !errors.Is(err, ErrUserNotFound) {
+		t.Fatal("retired legacy session resolved to a user")
+	}
+}
