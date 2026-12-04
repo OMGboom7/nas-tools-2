@@ -790,7 +790,7 @@ def history():
                            CurrentPage=Result.get("currentPage"),
                            TotalPage=Result.get("totalPage"),
                            PageRange=PageRange,
-                           PageNum=Result.get("currentPage"))
+                           PageNum=Result.get("pageNum"))
 
 
 # TMDB缓存页面
@@ -842,7 +842,7 @@ def unidentification():
                            CurrentPage=Result.get("currentPage"),
                            TotalPage=Result.get("totalPage"),
                            PageRange=PageRange,
-                           PageNum=Result.get("currentPage"))
+                           PageNum=Result.get("pageNum"))
 
 
 # 文件管理页面

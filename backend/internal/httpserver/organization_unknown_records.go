@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/organization"
@@ -59,16 +58,7 @@ func (api organizationAPI) serveCompatUnknownList(w http.ResponseWriter, r *http
 		if rows.Scan(&id, &path, &dest, &mode) != nil {
 			return
 		}
-		path, dest = strings.ReplaceAll(path, "\\", "/"), strings.ReplaceAll(dest, "\\", "/")
-		var rmtMode any = ""
-		if mode != "" {
-			if value, known := transferModes[mode]; known {
-				rmtMode = value
-			} else {
-				rmtMode = nil
-			}
-		}
-		item := map[string]any{"id": id, "path": path, "to": dest, "name": path, "sync_mode": mode, "rmt_mode": rmtMode}
+		item := unknownDisplayRow(id, path, dest, mode)
 		raw, err := json.Marshal(item)
 		if err != nil {
 			return
@@ -206,6 +196,10 @@ func (api organizationAPI) serveUnknownRestore(w http.ResponseWriter, r *http.Re
 }
 
 func legacyUnknownIDs(raw json.RawMessage) ([]organization.UnknownDeleteSelector, error) {
+	return parseUnknownIDs(raw, 100)
+}
+
+func parseUnknownIDs(raw json.RawMessage, max int) ([]organization.UnknownDeleteSelector, error) {
 	var values []json.RawMessage
 	if len(raw) > 0 && raw[0] == '[' {
 		if err := json.Unmarshal(raw, &values); err != nil {
@@ -214,7 +208,7 @@ func legacyUnknownIDs(raw json.RawMessage) ([]organization.UnknownDeleteSelector
 	} else {
 		values = []json.RawMessage{raw}
 	}
-	if len(values) < 1 || len(values) > 100 {
+	if len(values) < 1 || max > 0 && len(values) > max {
 		return nil, organization.ErrState
 	}
 	result := []organization.UnknownDeleteSelector{}

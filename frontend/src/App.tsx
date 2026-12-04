@@ -14,6 +14,7 @@ import { TitleSearchPage } from "./pages/TitleSearchPage";
 import { DiscoveryPage } from "./pages/DiscoveryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
+import { TransferRecordsPage } from "./pages/TransferRecordsPage";
 import { OrganizationPage } from "./pages/OrganizationPage";
 import { PluginsPage } from "./pages/PluginsPage";
 import { SearchPage } from "./pages/SearchPage";
@@ -37,7 +38,7 @@ function currentRoute() {
   const list = recommendationRoute(pathname, search);
   if (list) return list;
   if (pathname === "/services" && new URLSearchParams(search).has("chatTransfer")) return pathname + search;
-  return ["/tmdbcache", "/recommend", "/discovery_person", "/organization", "/rss_history"].includes(pathname) ? pathname + search : pathname;
+  return ["/tmdbcache", "/recommend", "/discovery_person", "/organization", "/history", "/unidentification", "/rss_history"].includes(pathname) ? pathname + search : pathname;
 }
 
 export function App() {
@@ -105,6 +106,12 @@ export function App() {
   }
   const mediaDetail = parseMediaDetailPath(path);
   if (mediaDetail) return <Suspense fallback={<p role="status">正在加载媒体详情界面…</p>}><MediaDetailPage key={`${session.user.userid}:${mediaDetail.kind}:${mediaDetail.id}`} session={session} kind={mediaDetail.kind} id={mediaDetail.id} onNavigate={handleNavigate} onLogout={handleLogout} onSessionExpired={handleSessionExpired} /></Suspense>;
+  const recordPath = path.split("?")[0];
+  if (["/history", "/unidentification"].includes(recordPath) && session.user.userpris.includes("媒体整理")) {
+    return <WorkspaceLayout user={session.user} currentPath="/organization" section="媒体整理" page={recordPath === "/history" ? "整理历史" : "未识别记录"} onNavigate={handleNavigate} onLogout={handleLogout}>
+      <TransferRecordsPage key={JSON.stringify([path, session.user.userid])} path={path} token={session.token} admin={String(session.user.userid) === "0"} onNavigate={handleNavigate} onSessionExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
+  }
   if ((path === "/organization" || path.startsWith("/organization?")) && session.user.userpris.includes("媒体整理")) {
     return <OrganizationPage key={path} chatRedo={new URLSearchParams(path.split("?")[1]).get("chatRedo") || ""} session={session} currentPath="/organization" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;

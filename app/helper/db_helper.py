@@ -57,12 +57,6 @@ def _transfer_history(operation, **fields):
     return json.loads(run_go_helper("transfer-history", operation, payload=body, timeout=30))
 
 
-def _transfer_page(operation, model, search, page, size):
-    size = int(size)
-    result = _transfer_history(operation, search=search or "", limit=size, offset=(int(page) - 1) * size)
-    return result["Total"], [model(**row) for row in result["Rows"]]
-
-
 def _download_history(operation, **query):
     body = json.dumps(query, ensure_ascii=False, allow_nan=False).encode()
     return json.loads(run_go_helper("download-history", operation, payload=body, timeout=30))
@@ -110,9 +104,6 @@ class DbHelper:
     def delete_all_search_torrents(self):
         self.replace_search_results([])
 
-    def get_transfer_history(self, search, page, rownum):
-        return _transfer_page("history-page", TRANSFERHISTORY, search, page, rownum)
-
     def get_transfer_info_by_id(self, logid):
         rows = _transfer_history("history-id", id=int(logid))
         return TRANSFERHISTORY(**rows[0]) if rows else None
@@ -133,26 +124,14 @@ class DbHelper:
     def get_transfer_unknown_paths(self):
         return [TRANSFERUNKNOWN(**row) for row in _transfer_history("pending")]
 
-    def get_transfer_unknown_paths_by_page(self, search, page, rownum):
-        return _transfer_page("unknown-page", TRANSFERUNKNOWN, search, page, rownum)
-
     def update_transfer_unknown_state(self, path):
         return _transfer_history("resolve", path=os.fspath(path)) if path else True
-
-    def delete_transfer_unknown(self, tid):
-        return _transfer_history("delete-unknown", id=int(tid)) if tid else []
 
     def get_unknown_info_by_id(self, tid):
         if not tid:
             return []
         rows = _transfer_history("unknown-id", id=int(tid))
         return TRANSFERUNKNOWN(**rows[0]) if rows else None
-
-    def get_transfer_unknown_count(self):
-        return _transfer_history("unknown-count")
-
-    def truncate_transfer_unknown_list(self):
-        return _transfer_history("clear-pending")
 
     def record_transfer_unknown(self, path, dest, rmt_mode):
         return _transfer_history("record-unknown", path=os.fspath(path), dest=os.fspath(dest) if dest else "",
@@ -341,12 +320,6 @@ class DbHelper:
         删除用户
         """
         self._db.query(CONFIGUSERS).filter(CONFIGUSERS.NAME == name).delete()
-
-    def get_transfer_statistics(self, days=30):
-        """
-        查询历史记录统计
-        """
-        return [(row["Kind"], row["Day"], row["Count"]) for row in _transfer_history("statistics", days=days)]
 
     @DbPersist(_db)
     def update_site_user_statistics_site_name(self, new_name, old_name):

@@ -9,7 +9,6 @@ import signal
 import sqlite3
 import subprocess
 import time
-from math import floor
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -76,6 +75,13 @@ def admin_download_client(action, data):
 
 def library_artwork_key():
     return hmac.digest(current_app.secret_key, b"nas-tools/library-artwork", "sha256").hex()
+
+
+def transfer_records(action, data=None):
+    fields = dict(data or {})
+    if action in ("del_unknown_path", "truncate_transfer_unknown"):
+        fields["actor"] = getattr(g, "api_username", None) or getattr(current_user, "username", "")
+    return json.loads(run_go_helper("transfer-records", action, payload=json.dumps(fields).encode(), timeout=35))
 
 
 def library_dashboard(action, data=None):
@@ -719,19 +725,7 @@ class WebAction:
 
     @staticmethod
     def __del_unknown_path(data):
-        """
-        删除路径
-        """
-        tids = data.get("id")
-        if isinstance(tids, list):
-            for tid in tids:
-                if not tid:
-                    continue
-                FileTransfer().delete_transfer_unknown(tid)
-            return {"retcode": 0}
-        else:
-            retcode = FileTransfer().delete_transfer_unknown(tids)
-            return {"retcode": retcode}
+        return transfer_records("del_unknown_path", data)
 
     def __rename(self, data):
         """
@@ -1805,37 +1799,7 @@ class WebAction:
 
     @staticmethod
     def get_transfer_statistics():
-        """
-        查询转移历史统计数据
-        """
-        Labels = []
-        MovieNums = []
-        TvNums = []
-        AnimeNums = []
-        for statistic in FileTransfer().get_transfer_statistics(90):
-            if not statistic[2]:
-                continue
-            if statistic[1] not in Labels:
-                Labels.append(statistic[1])
-            if statistic[0] == "电影":
-                MovieNums.append(statistic[2])
-                TvNums.append(0)
-                AnimeNums.append(0)
-            elif statistic[0] == "电视剧":
-                TvNums.append(statistic[2])
-                MovieNums.append(0)
-                AnimeNums.append(0)
-            else:
-                AnimeNums.append(statistic[2])
-                MovieNums.append(0)
-                TvNums.append(0)
-        return {
-            "code": 0,
-            "Labels": Labels,
-            "MovieNums": MovieNums,
-            "TvNums": TvNums,
-            "AnimeNums": AnimeNums
-        }
+        return transfer_records("get_transfer_statistics")
 
     @staticmethod
     def get_library_mediacount():
@@ -1887,40 +1851,7 @@ class WebAction:
 
     @staticmethod
     def get_transfer_history(data):
-        """
-        查询媒体整理历史记录
-        """
-        PageNum = data.get("pagenum")
-        if not PageNum:
-            PageNum = 30
-        SearchStr = data.get("keyword")
-        CurrentPage = data.get("page")
-        if not CurrentPage:
-            CurrentPage = 1
-        else:
-            CurrentPage = int(CurrentPage)
-        totalCount, historys = FileTransfer().get_transfer_history(SearchStr, CurrentPage, PageNum)
-        historys_list = []
-        for history in historys:
-            history = history.as_dict()
-            sync_mode = history.get("MODE")
-            rmt_mode = ModuleConf.get_dictenum_key(
-                ModuleConf.RMT_MODES, sync_mode) if sync_mode else ""
-            history.update({
-                "SYNC_MODE": sync_mode,
-                "RMT_MODE": rmt_mode
-            })
-            historys_list.append(history)
-        TotalPage = floor(totalCount / PageNum) + 1
-
-        return {
-            "code": 0,
-            "total": totalCount,
-            "result": historys_list,
-            "totalPage": TotalPage,
-            "pageNum": PageNum,
-            "currentPage": CurrentPage
-        }
+        return transfer_records("get_transfer_history", data)
 
     @staticmethod
     def truncate_transfer_history():
@@ -1932,83 +1863,15 @@ class WebAction:
 
     @staticmethod
     def get_unknown_list():
-        """
-        查询所有未识别记录
-        """
-        Items = []
-        Records = FileTransfer().get_transfer_unknown_paths()
-        for rec in Records:
-            if not rec.PATH:
-                continue
-            path = rec.PATH.replace("\\", "/") if rec.PATH else ""
-            path_to = rec.DEST.replace("\\", "/") if rec.DEST else ""
-            sync_mode = rec.MODE or ""
-            rmt_mode = ModuleConf.get_dictenum_key(ModuleConf.RMT_MODES,
-                                                   sync_mode) if sync_mode else ""
-            Items.append({
-                "id": rec.ID,
-                "path": path,
-                "to": path_to,
-                "name": path,
-                "sync_mode": sync_mode,
-                "rmt_mode": rmt_mode,
-            })
-
-        return {"code": 0, "items": Items}
+        return transfer_records("get_unknown_list")
 
     @staticmethod
     def get_unknown_list_by_page(data):
-        """
-        查询所有未识别记录
-        """
-        PageNum = data.get("pagenum")
-        if not PageNum:
-            PageNum = 30
-        SearchStr = data.get("keyword")
-        CurrentPage = data.get("page")
-        if not CurrentPage:
-            CurrentPage = 1
-        else:
-            CurrentPage = int(CurrentPage)
-        totalCount, Records = FileTransfer().get_transfer_unknown_paths_by_page(
-            SearchStr, CurrentPage, PageNum)
-        Items = []
-        for rec in Records:
-            if not rec.PATH:
-                continue
-            path = rec.PATH.replace("\\", "/") if rec.PATH else ""
-            path_to = rec.DEST.replace("\\", "/") if rec.DEST else ""
-            sync_mode = rec.MODE or ""
-            rmt_mode = ModuleConf.get_dictenum_key(ModuleConf.RMT_MODES,
-                                                   sync_mode) if sync_mode else ""
-            Items.append({
-                "id": rec.ID,
-                "path": path,
-                "to": path_to,
-                "name": path,
-                "sync_mode": sync_mode,
-                "rmt_mode": rmt_mode,
-            })
-        TotalPage = floor(totalCount / PageNum) + 1
-
-        return {
-            "code": 0,
-            "total": totalCount,
-            "items": Items,
-            "totalPage": TotalPage,
-            "pageNum": PageNum,
-            "currentPage": CurrentPage
-        }
+        return transfer_records("get_unknown_list_by_page", data)
 
     @staticmethod
     def truncate_transfer_unknown(): 
-        """
-        清空媒体手动整理历史记录
-        """
-        if FileTransfer().get_transfer_unknown_count() < 1:
-            return { "code": 0, "result": True }
-        FileTransfer().truncate_transfer_unknown_list()
-        return { "code": 0, "result": True }
+        return transfer_records("truncate_transfer_unknown")
 
     @staticmethod
     def unidentification():

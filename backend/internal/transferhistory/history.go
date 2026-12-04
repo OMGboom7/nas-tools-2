@@ -222,6 +222,14 @@ func HistoryPage(ctx context.Context, tx *sql.Tx, search string, limit, offset i
 	return page(ctx, tx, request{Search: search, Limit: limit, Offset: offset}, false)
 }
 
+func UnknownPage(ctx context.Context, tx *sql.Tx, search string, limit, offset int64) (PageResult, error) {
+	return page(ctx, tx, request{Search: search, Limit: limit, Offset: offset}, true)
+}
+
+func Pending(ctx context.Context, tx *sql.Tx) ([]map[string]any, error) {
+	return readRows(ctx, tx, unknownSelect+" WHERE STATE='N' ORDER BY ID")
+}
+
 func page(ctx context.Context, tx *sql.Tx, q request, unknown bool) (PageResult, error) {
 	from, fields, order := "TRANSFER_HISTORY WHERE 1=1", "ID,"+historyFields, "DATE DESC,ID DESC"
 	var args []any
@@ -318,7 +326,7 @@ func apply(ctx context.Context, tx *sql.Tx, op string, q request) (any, error) {
 		}
 		return readRows(ctx, tx, stmt+" ORDER BY ID", args...)
 	case "pending":
-		return readRows(ctx, tx, unknownSelect+" WHERE STATE='N' ORDER BY ID")
+		return Pending(ctx, tx)
 	case "unknown-id":
 		return readRows(ctx, tx, unknownSelect+" WHERE ID=?", q.ID)
 	case "statistics":

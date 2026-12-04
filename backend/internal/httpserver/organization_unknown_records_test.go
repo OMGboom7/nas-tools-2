@@ -311,3 +311,71 @@ func TestUnknownDeleteExplicitConfirmationAndHybridWritesAreRejected(t *testing.
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
+
+func TestClassicTransferRecordsClearRollbackAndRestore(t *testing.T) {
+	f, source, _, _ := unknownFixture(t, "copy")
+	command := func(op, data, token string, status int) map[string]any {
+		t.Helper()
+		w := nativeJSONRequest(f.handler, "POST", "/do", token, `{"cmd":"`+op+`","data":`+data+`}`)
+		var result map[string]any
+		if w.Code != status || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatalf("%s: %d %s", op, w.Code, w.Body.String())
+		}
+		return result
+	}
+	exec := func(q string) {
+		t.Helper()
+		if _, err := f.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(q string, want int) {
+		t.Helper()
+		var n int
+		if err := f.db.QueryRow(q).Scan(&n); err != nil || n != want {
+			t.Fatalf("%s = %d want %d: %v", q, n, want, err)
+		}
+	}
+	exec(`INSERT INTO TRANSFER_UNKNOWN VALUES(9,'C:\Films\a','D:\Lib','复制','N'),(10,'kept',NULL,NULL,'Y'),(9223372036854775807,'C:\Films\b',NULL,'other','N')`)
+	for _, cmd := range []string{"get_transfer_history", "get_transfer_statistics", "get_unknown_list", "get_unknown_list_by_page", "del_unknown_path", "truncate_transfer_unknown"} {
+		command(cmd, `{}`, "forged", 401)
+	}
+	command("get_transfer_statistics", `{}`, f.token, 200)
+	command("get_transfer_history", `{"page":1,"pagenum":"30"}`, f.token, 200)
+	page := command("get_unknown_list_by_page", `{"keyword":"Films","page":"1","pagenum":1}`, f.token, 200)
+	first := page["items"].([]any)[0].(map[string]any)
+	if first["idText"] != "9223372036854775807" || first["path"] != "C:/Films/b" || first["rmt_mode"] != nil || page["total"] != 2.0 || page["totalPage"] != 3.0 {
+		t.Fatal(page)
+	}
+	list := command("get_unknown_list", `{}`, f.token, 200)["items"].([]any)
+	if len(list) != 3 || list[1].(map[string]any)["to"] != "D:/Lib" {
+		t.Fatal(list)
+	}
+	command("get_unknown_list_by_page", `{"page":-1}`, f.token, 400)
+	command("del_unknown_path", `{"id":["9","9223372036854775807"]}`, f.token, 200)
+	command("del_unknown_path", `{"id":"9"}`, f.token, 200)
+	count("SELECT COUNT(*) FROM GO_ORGANIZATION_UNKNOWN_DELETE", 2)
+	var receipt string
+	if err := f.db.QueryRow("SELECT ID FROM GO_ORGANIZATION_UNKNOWN_DELETE WHERE RECORD_ID=9").Scan(&receipt); err != nil {
+		t.Fatal(err)
+	}
+	if status, _, body := restoreUnknownRequest(t, f, receipt); status != 200 {
+		t.Fatal(status, body)
+	}
+	exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<105) INSERT INTO TRANSFER_UNKNOWN SELECT 100+i,'path-'||i,NULL,NULL,'N' FROM n`)
+	exec(`INSERT INTO GO_ORGANIZATION_UNKNOWN_LINKS(JOB_ID,RECORD_ID,STATE) VALUES('fixture-active',205,'pending')`)
+	command("truncate_transfer_unknown", `{}`, f.token, 409)
+	count("SELECT COUNT(*) FROM TRANSFER_UNKNOWN WHERE STATE='N'", 107)
+	count("SELECT COUNT(*) FROM GO_ORGANIZATION_UNKNOWN_DELETE", 2)
+	exec("UPDATE GO_ORGANIZATION_UNKNOWN_LINKS SET STATE='resolved' WHERE RECORD_ID=205")
+	exec(`CREATE TRIGGER skip_receipt BEFORE INSERT ON GO_ORGANIZATION_UNKNOWN_DELETE BEGIN SELECT RAISE(IGNORE); END`)
+	command("truncate_transfer_unknown", `{}`, f.token, 409)
+	count("SELECT COUNT(*) FROM TRANSFER_UNKNOWN WHERE STATE='N'", 107)
+	exec("DROP TRIGGER skip_receipt")
+	command("truncate_transfer_unknown", `{}`, f.token, 200)
+	command("truncate_transfer_unknown", `{}`, f.token, 200)
+	count("SELECT COUNT(*) FROM GO_ORGANIZATION_UNKNOWN_DELETE", 109)
+	count("SELECT COUNT(*) FROM TRANSFER_UNKNOWN WHERE STATE='Y'", 1)
+	count("SELECT COUNT(*) FROM TRANSFER_UNKNOWN WHERE STATE='N'", 0)
+	assertOrganizationMoveBytes(t, filepath.Join(source, "Movie.2026.1080p.mkv"), "original-media")
+}

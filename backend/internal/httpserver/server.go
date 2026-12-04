@@ -1221,6 +1221,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		commandHandlers["mediasync_state"] = mediaSync.compatSyncStatus
 	}
 	if nativeAuth != nil {
+		for op := range transferRecordCommands {
+			commandHandlers[op] = transferHistory.classicHandler(nativeAuth, organizationRecords, op)
+		}
 		commandHandlers["test_connection"] = probe.handler(nativeAuth)
 		clearTransferRecords := func(history bool) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) {

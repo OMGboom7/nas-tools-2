@@ -87,7 +87,21 @@ func (s *Store) ReviewUnknownDelete(ctx context.Context, id int64) (UnknownDelet
 // and every full original row is journaled in the same transaction. An active
 // association cannot be removed, cleared, detached or marked successful here.
 func (s *Store) DeleteUnknown(ctx context.Context, selectors []UnknownDeleteSelector, actor string, requireReview bool) ([]UnknownDeleteReceipt, error) {
-	if len(selectors) < 1 || len(selectors) > 100 || actor == "" {
+	if len(selectors) > 100 {
+		return nil, ErrState
+	}
+	return s.deleteUnknown(ctx, selectors, actor, requireReview, false)
+}
+
+// DeleteSelectedUnknown accepts selection lists from the classic page. Retrying
+// a completed selection skips missing IDs without creating duplicate receipts.
+func (s *Store) DeleteSelectedUnknown(ctx context.Context, selectors []UnknownDeleteSelector, actor string) error {
+	_, err := s.deleteUnknown(ctx, selectors, actor, false, true)
+	return err
+}
+
+func (s *Store) deleteUnknown(ctx context.Context, selectors []UnknownDeleteSelector, actor string, requireReview, skipMissing bool) ([]UnknownDeleteReceipt, error) {
+	if len(selectors) < 1 || actor == "" {
 		return nil, ErrState
 	}
 	seen := map[int64]bool{}
@@ -102,9 +116,66 @@ func (s *Store) DeleteUnknown(ctx context.Context, selectors []UnknownDeleteSele
 		return nil, err
 	}
 	defer tx.Rollback()
+	receipts, err := deleteUnknownRows(ctx, tx, selectors, actor, skipMissing)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return receipts, nil
+}
+
+// ClearPendingUnknown journals every pending row in one transaction. A linked
+// job or a failed write rolls back earlier batches as well.
+func (s *Store) ClearPendingUnknown(ctx context.Context, actor string) error {
+	if actor == "" {
+		return ErrState
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var exists bool
+	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='TRANSFER_UNKNOWN')").Scan(&exists); err != nil || !exists {
+		return err
+	}
+	for {
+		rows, err := tx.QueryContext(ctx, "SELECT ID FROM TRANSFER_UNKNOWN WHERE STATE='N' ORDER BY ID LIMIT 100")
+		if err != nil {
+			return err
+		}
+		var batch []UnknownDeleteSelector
+		for rows.Next() {
+			var selection UnknownDeleteSelector
+			if err := rows.Scan(&selection.ID); err != nil {
+				rows.Close()
+				return err
+			}
+			batch = append(batch, selection)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		if len(batch) == 0 {
+			return tx.Commit()
+		}
+		if _, err := deleteUnknownRows(ctx, tx, batch, actor, false); err != nil {
+			return err
+		}
+	}
+}
+
+func deleteUnknownRows(ctx context.Context, tx *sql.Tx, selectors []UnknownDeleteSelector, actor string, skipMissing bool) ([]UnknownDeleteReceipt, error) {
 	receipts := []UnknownDeleteReceipt{}
 	for _, selection := range selectors {
 		review, err := reviewUnknownDelete(ctx, tx, selection.ID)
+		if skipMissing && errors.Is(err, ErrNotFound) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -122,23 +193,25 @@ func (s *Store) DeleteUnknown(ctx context.Context, selectors []UnknownDeleteSele
 		if err != nil {
 			return nil, err
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO GO_ORGANIZATION_UNKNOWN_DELETE (ID,RECORD_ID,RECEIPT) VALUES (?,?,?)`, receipt.ID, receipt.Review.Record.ID, string(raw)); err != nil {
+		saved, err := tx.ExecContext(ctx, `INSERT INTO GO_ORGANIZATION_UNKNOWN_DELETE (ID,RECORD_ID,RECEIPT) VALUES (?,?,?)`, receipt.ID, receipt.Review.Record.ID, string(raw))
+		if err != nil {
 			return nil, err
+		}
+		count, err := saved.RowsAffected()
+		if err != nil || count != 1 {
+			return nil, ErrState
 		}
 		result, err := tx.ExecContext(ctx, `DELETE FROM TRANSFER_UNKNOWN WHERE ID=?`, receipt.Review.Record.ID)
 		if err != nil {
 			return nil, err
 		}
-		count, err := result.RowsAffected()
+		count, err = result.RowsAffected()
 		if err != nil {
 			return nil, err
 		}
 		if count != 1 {
 			return nil, ErrState
 		}
-	}
-	if err = tx.Commit(); err != nil {
-		return nil, err
 	}
 	return receipts, nil
 }
