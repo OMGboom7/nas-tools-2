@@ -29,149 +29,133 @@ func (api rssTaskAPI) serveHTTP(response http.ResponseWriter, request *http.Requ
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), 10*time.Second)
 	defer cancel()
-	if request.URL.Path == "/api/v1/rss/list" {
-		api.list(response, ctx)
-		return
-	}
 	request.Body = http.MaxBytesReader(response, request.Body, 256<<10)
 	if err := request.ParseForm(); err != nil {
 		writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS task request")
 		return
 	}
+	status, reply := api.formResult(ctx, request.URL.Path, request.Form)
+	writeJSON(response, status, reply)
+}
+
+func rssFailure(status int, message string) (int, map[string]any) {
+	return status, map[string]any{"code": status, "message": message, "success": false}
+}
+
+func (api rssTaskAPI) formResult(ctx context.Context, path string, form url.Values) (int, map[string]any) {
+	if strings.HasPrefix(path, "/api/v1/rss/parser/") {
+		return api.parserResult(ctx, path, form)
+	}
+	if path == "/api/v1/rss/list" {
+		return api.list(ctx)
+	}
 	id := int64(0)
-	rawID := strings.TrimSpace(request.Form.Get("id"))
-	if request.URL.Path == "/api/v1/rss/item/set" {
-		rawID = strings.TrimSpace(request.Form.Get("taskid"))
+	rawID := strings.TrimSpace(form.Get("id"))
+	if path == "/api/v1/rss/item/set" {
+		rawID = strings.TrimSpace(form.Get("taskid"))
 	}
 	if raw := rawID; raw != "" {
 		var err error
 		id, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil || id <= 0 {
-			writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS task id")
-			return
+			return rssFailure(http.StatusBadRequest, "invalid RSS task id")
 		}
 	}
-	if request.URL.Path != "/api/v1/rss/update" && id == 0 {
-		writeAPIError(response, http.StatusBadRequest, 400, "RSS task id is required")
-		return
+	if path != "/api/v1/rss/update" && id == 0 {
+		return rssFailure(http.StatusBadRequest, "RSS task id is required")
 	}
-	switch request.URL.Path {
+	switch path {
 	case "/api/v1/rss/info":
 		task, err := api.tasks.Get(ctx, id)
 		if errors.Is(err, rsstaskconfig.ErrNotFound) {
-			writeJSON(response, http.StatusOK, map[string]any{"code": 0, "detail": map[string]any{}})
-			return
+			return http.StatusOK, map[string]any{"code": 0, "detail": map[string]any{}}
 		}
 		if err != nil {
-			writeAPIError(response, http.StatusBadGateway, 502, "RSS task is unavailable")
-			return
+			return rssFailure(http.StatusBadGateway, "RSS task is unavailable")
 		}
 		names, err := api.filterNames(ctx)
 		if err != nil {
-			writeAPIError(response, http.StatusBadGateway, 502, "RSS task filters are unavailable")
-			return
+			return rssFailure(http.StatusBadGateway, "RSS task filters are unavailable")
 		}
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0, "detail": rssTaskView(task, names)})
+		return http.StatusOK, map[string]any{"code": 0, "detail": rssTaskView(task, names)}
 	case "/api/v1/rss/delete":
 		if err := api.tasks.Delete(ctx, id); err != nil {
 			if errors.Is(err, rsstaskconfig.ErrNotFound) {
-				writeJSON(response, http.StatusOK, map[string]any{"code": 1})
-				return
+				return http.StatusOK, map[string]any{"code": 1}
 			}
-			writeAPIError(response, http.StatusBadGateway, 502, "RSS task could not be deleted")
-			return
+			return rssFailure(http.StatusBadGateway, "RSS task could not be deleted")
 		}
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0})
+		return http.StatusOK, map[string]any{"code": 0}
 	case "/api/v1/rss/item/history":
 		items, err := api.tasks.History(ctx, id)
 		if err != nil {
-			writeAPIError(response, http.StatusBadGateway, 502, "RSS task history is unavailable")
-			return
+			return rssFailure(http.StatusBadGateway, "RSS task history is unavailable")
 		}
 		if len(items) == 0 {
-			writeJSON(response, http.StatusOK, map[string]any{"code": 1, "msg": "无下载记录"})
-			return
+			return http.StatusOK, map[string]any{"code": 1, "msg": "无下载记录"}
 		}
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0, "data": items, "count": len(items)})
+		return http.StatusOK, map[string]any{"code": 0, "data": items, "count": len(items)}
 	case "/api/v1/rss/item/set":
 		var articles []rsstaskconfig.Article
-		raw := request.Form.Get("articles")
+		raw := form.Get("articles")
 		if raw == "" || raw == "null" || raw == "[]" {
-			writeJSON(response, http.StatusOK, map[string]any{"code": 2})
-			return
+			return http.StatusOK, map[string]any{"code": 2}
 		}
 		if json.Unmarshal([]byte(raw), &articles) != nil || len(articles) == 0 || len(articles) > 100 {
-			writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS articles")
-			return
+			return rssFailure(http.StatusBadRequest, "invalid RSS articles")
 		}
 		for _, article := range articles {
 			if strings.TrimSpace(article.Title) == "" || len(article.Title) > 512 || len(article.Enclosure) > 4096 || len(article.Year) > 20 {
-				writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS article")
-				return
+				return rssFailure(http.StatusBadRequest, "invalid RSS article")
 			}
 		}
-		flag := request.Form.Get("flag")
-		if flag != "set_finished" && flag != "set_unfinish" {
-			writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS article action")
-			return
-		}
-		if err := api.tasks.SetArticles(ctx, id, flag, articles); err != nil {
-			if errors.Is(err, rsstaskconfig.ErrNotFound) {
-				writeJSON(response, http.StatusOK, map[string]any{"code": 1})
-				return
-			}
-			writeAPIError(response, http.StatusBadGateway, 502, "RSS article state could not be saved")
-			return
-		}
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0})
+		return api.articleStatus(ctx, id, form.Get("flag"), articles)
 	case "/api/v1/rss/update":
-		task, err := rssTaskFromForm(request.Form, id)
+		task, err := rssTaskFromForm(form, id)
 		if err != nil {
-			writeAPIError(response, http.StatusBadRequest, 400, "invalid RSS task configuration")
-			return
-		}
-		if id > 0 {
-			old, err := api.tasks.Get(ctx, id)
-			if err != nil && !errors.Is(err, rsstaskconfig.ErrNotFound) {
-				writeAPIError(response, http.StatusBadGateway, 502, "RSS task is unavailable")
-				return
-			}
-			if err == nil {
-				task.Note = mergedRSSNote(old.Note, task.Note)
-			}
+			return rssFailure(http.StatusBadRequest, "invalid RSS task configuration")
 		}
 		if _, err := api.tasks.Upsert(ctx, task); err != nil {
-			writeAPIError(response, http.StatusBadGateway, 502, "RSS task could not be saved")
-			return
+			return rssFailure(http.StatusBadGateway, "RSS task could not be saved")
 		}
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0})
+		return http.StatusOK, map[string]any{"code": 0}
 	default:
-		writeAPIError(response, http.StatusNotFound, 404, "RSS task endpoint not found")
+		return rssFailure(http.StatusNotFound, "RSS task endpoint not found")
 	}
 }
 
-func (api rssTaskAPI) list(response http.ResponseWriter, ctx context.Context) {
+func (api rssTaskAPI) articleStatus(ctx context.Context, id int64, flag string, articles []rsstaskconfig.Article) (int, map[string]any) {
+	if flag != "set_finished" && flag != "set_unfinish" {
+		return rssFailure(http.StatusBadRequest, "invalid RSS article action")
+	}
+	if err := api.tasks.SetArticles(ctx, id, flag, articles); err != nil {
+		if errors.Is(err, rsstaskconfig.ErrNotFound) {
+			return http.StatusOK, map[string]any{"code": 1}
+		}
+		return rssFailure(http.StatusBadGateway, "RSS article state could not be saved")
+	}
+	return http.StatusOK, map[string]any{"code": 0}
+}
+
+func (api rssTaskAPI) list(ctx context.Context) (int, map[string]any) {
 	tasks, err := api.tasks.List(ctx)
 	if err != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "RSS task list is unavailable")
-		return
+		return rssFailure(http.StatusBadGateway, "RSS task list is unavailable")
 	}
 	parsers, err := api.parsers.List(ctx)
 	if err != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "RSS parser list is unavailable")
-		return
+		return rssFailure(http.StatusBadGateway, "RSS parser list is unavailable")
 	}
 	names, err := api.filterNames(ctx)
 	if err != nil {
-		writeAPIError(response, http.StatusBadGateway, 502, "RSS task filters are unavailable")
-		return
+		return rssFailure(http.StatusBadGateway, "RSS task filters are unavailable")
 	}
 	result := make([]map[string]any, 0, len(tasks))
 	for _, task := range tasks {
 		result = append(result, rssTaskView(task, names))
 	}
 	// Preserve the legacy list envelope, including its historical success=false.
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": false, "data": map[string]any{"tasks": result, "parsers": parsers}})
+	return http.StatusOK, map[string]any{"code": 0, "success": false, "data": map[string]any{"tasks": result, "parsers": parsers}}
 }
 
 func (api rssTaskAPI) filterNames(ctx context.Context) (map[string]string, error) {
@@ -253,15 +237,6 @@ func rssObject(raw string, fallback map[string]any) map[string]any {
 	return fallback
 }
 
-func mergedRSSNote(original, replacement string) string {
-	note := rssObject(original, map[string]any{})
-	for key, value := range rssObject(replacement, map[string]any{}) {
-		note[key] = value
-	}
-	encoded, _ := json.Marshal(note)
-	return string(encoded)
-}
-
 func rssTaskFromForm(form url.Values, id int64) (rsstaskconfig.Task, error) {
 	var task rsstaskconfig.Task
 	task.ID = id
@@ -293,7 +268,7 @@ func rssTaskFromForm(form url.Values, id int64) (rsstaskconfig.Task, error) {
 	}
 	if raw := strings.TrimSpace(form.Get("download_setting")); raw != "" {
 		task.DownloadSetting, err = strconv.ParseInt(raw, 10, 64)
-		if err != nil || task.DownloadSetting < 0 {
+		if err != nil || task.DownloadSetting < -1 {
 			return task, errors.New("invalid download setting")
 		}
 	}
@@ -308,7 +283,8 @@ func rssTaskFromForm(form url.Values, id int64) (rsstaskconfig.Task, error) {
 		if task.Sites == "" {
 			task.Sites = `{"rss_sites":[],"search_sites":[]}`
 		}
-		if !json.Valid([]byte(task.Sites)) || len(task.Sites) > 64<<10 {
+		var selected map[string][]string
+		if len(task.Sites) > 64<<10 || json.Unmarshal([]byte(task.Sites), &selected) != nil || selected == nil {
 			return task, errors.New("invalid sites")
 		}
 		filterArgs := map[string]string{"restype": form.Get("restype"), "pix": form.Get("pix"), "team": form.Get("team")}
@@ -333,6 +309,9 @@ func rssAddressesAndParsers(form url.Values) ([]string, []string, error) {
 			return nil, nil, errors.New("invalid address parser")
 		}
 		for key, value := range object {
+			if !strings.HasPrefix(key, "address_") && !strings.HasPrefix(key, "parser_") || key == "address_parser" {
+				return nil, nil, errors.New("invalid address parser key")
+			}
 			form.Set(key, value)
 		}
 	}
@@ -345,7 +324,7 @@ func rssAddressesAndParsers(form url.Values) ([]string, []string, error) {
 			continue
 		}
 		index, err := strconv.Atoi(parts[1])
-		if err != nil || index < 0 || index > 100 || len(valuesForKey) != 1 {
+		if err != nil || index < 0 || len(valuesForKey) != 1 {
 			return nil, nil, errors.New("invalid address parser index")
 		}
 		pair := values[index]
@@ -359,7 +338,7 @@ func rssAddressesAndParsers(form url.Values) ([]string, []string, error) {
 	if len(values) == 0 && form.Get("address") != "" && form.Get("parser") != "" {
 		values[0] = struct{ address, parser string }{strings.TrimSpace(form.Get("address")), strings.TrimSpace(form.Get("parser"))}
 	}
-	if len(values) == 0 || len(values) > 20 {
+	if len(values) == 0 || len(values) > 100 {
 		return nil, nil, errors.New("missing addresses")
 	}
 	indices := make([]int, 0, len(values))

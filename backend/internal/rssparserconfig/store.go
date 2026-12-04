@@ -75,13 +75,16 @@ func (store *Store) Get(ctx context.Context, id int64) (Parser, error) {
 // updating an existing parser leaves NOTE and SYSDEF unchanged.
 func (store *Store) Upsert(ctx context.Context, parser Parser) (int64, error) {
 	if parser.ID > 0 {
-		_, err := store.Get(ctx, parser.ID)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		result, err := store.database.ExecContext(ctx, `UPDATE CONFIG_RSS_PARSER SET NAME=?, TYPE=?, FORMAT=?, PARAMS=? WHERE ID=?`, parser.Name, parser.Type, parser.Format, parser.Params, parser.ID)
+		if err != nil {
 			return 0, err
 		}
-		if err == nil {
-			_, err = store.database.ExecContext(ctx, `UPDATE CONFIG_RSS_PARSER SET NAME=?, TYPE=?, FORMAT=?, PARAMS=? WHERE ID=?`, parser.Name, parser.Type, parser.Format, parser.Params, parser.ID)
-			return parser.ID, err
+		n, err := result.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		if n != 0 {
+			return parser.ID, nil
 		}
 	}
 	result, err := store.database.ExecContext(ctx, `INSERT INTO CONFIG_RSS_PARSER (NAME, TYPE, FORMAT, PARAMS) VALUES (?,?,?,?)`, parser.Name, parser.Type, parser.Format, parser.Params)

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/backuprestore"
 	"github.com/0xforee/nas-tools/backend/internal/config"
@@ -15,10 +16,11 @@ import (
 // Command gives the classic UI and scheduler access to the same history as React.
 func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) error {
 	var q struct {
-		ID         int64
-		Flag, Uses string
-		Articles   []Article
-		Marker     *torrentMarker
+		ID, Count                int64
+		Kind, Name, Year, Season *string
+		Flag, Uses               string
+		Articles                 []Article
+		Marker                   *torrentMarker
 	}
 	input := &io.LimitedReader{R: in, N: 8 << 20}
 	dec := json.NewDecoder(input)
@@ -78,6 +80,26 @@ func Command(ctx context.Context, path, op string, in io.Reader, out io.Writer) 
 		result = true
 	case "history":
 		result, err = store.History(ctx, q.ID)
+	case "contains":
+		var found bool
+		err = store.database.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM RSS_HISTORY WHERE TYPE IS ? AND NAME IS ? AND YEAR IS ? AND SEASON IS ?)`, q.Kind, q.Name, q.Year, q.Season).Scan(&found)
+		result = found
+	case "increment":
+		if q.ID < 1 || q.Count < 1 {
+			return errors.New("invalid RSS task progress")
+		}
+		updated, e := store.database.ExecContext(ctx, `UPDATE CONFIG_USER_RSS SET PROCESS_COUNT=COALESCE(PROCESS_COUNT,0)+?,UPDATE_TIME=? WHERE ID=?`, q.Count, time.Now().Format("2006-01-02 15:04:05"), q.ID)
+		if e != nil {
+			return e
+		}
+		count, e := updated.RowsAffected()
+		if e != nil {
+			return e
+		}
+		if count != 1 {
+			return ErrNotFound
+		}
+		result = true
 	case "progress":
 		task, e := store.Get(ctx, q.ID)
 		if e != nil {

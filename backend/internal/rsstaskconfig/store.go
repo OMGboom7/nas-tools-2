@@ -3,6 +3,7 @@ package rsstaskconfig
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -28,7 +29,7 @@ type Task struct {
 type Store struct{ database *sql.DB }
 
 func Open(path string) (*Store, error) {
-	dsn := (&url.URL{Scheme: "file", Path: path}).String()
+	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: "_txlock=immediate&_pragma=busy_timeout(5000)"}).String()
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -65,8 +66,8 @@ func (store *Store) Close() error { return store.database.Close() }
 const selectTasks = `SELECT ID, COALESCE(NAME,''), COALESCE(ADDRESS,''), COALESCE(PARSER,''),
 	COALESCE(INTERVAL,''), COALESCE(USES,''), COALESCE(INCLUDE,''), COALESCE(EXCLUDE,''),
 	COALESCE(FILTER,''), COALESCE(UPDATE_TIME,''), COALESCE(PROCESS_COUNT,''),
-	COALESCE(STATE,''), COALESCE(SAVE_PATH,''), COALESCE(DOWNLOAD_SETTING,0),
-	COALESCE(RECOGNIZATION,''), COALESCE(OVER_EDITION,0), COALESCE(SITES,''),
+	COALESCE(STATE,''), COALESCE(SAVE_PATH,''), COALESCE(NULLIF(DOWNLOAD_SETTING,''),0),
+	COALESCE(RECOGNIZATION,''), COALESCE(NULLIF(OVER_EDITION,''),0), COALESCE(SITES,''),
 	COALESCE(FILTER_ARGS,''), COALESCE(MEDIAINFOS,''), COALESCE(NOTE,'') FROM CONFIG_USER_RSS`
 
 func scanTask(rows interface{ Scan(...any) error }) (Task, error) {
@@ -105,22 +106,45 @@ func (store *Store) Get(ctx context.Context, id int64) (Task, error) {
 }
 
 func (store *Store) Upsert(ctx context.Context, task Task) (int64, error) {
+	tx, err := store.database.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
 	if task.ID > 0 {
-		_, err := store.Get(ctx, task.ID)
-		if err != nil && !errors.Is(err, ErrNotFound) {
+		var note string
+		err := tx.QueryRowContext(ctx, "SELECT COALESCE(NOTE,'') FROM CONFIG_USER_RSS WHERE ID=?", task.ID).Scan(&note)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return 0, err
 		}
 		if err == nil {
-			_, err = store.database.ExecContext(ctx, `UPDATE CONFIG_USER_RSS SET
+			var original, updates map[string]any
+			if json.Unmarshal([]byte(note), &original) != nil || original == nil {
+				original = map[string]any{}
+			}
+			if err := json.Unmarshal([]byte(task.Note), &updates); err != nil && task.Note != "" {
+				return 0, err
+			}
+			for k, v := range updates {
+				original[k] = v
+			}
+			encoded, err := json.Marshal(original)
+			if err != nil {
+				return 0, err
+			}
+			task.Note = string(encoded)
+			if _, err := tx.ExecContext(ctx, `UPDATE CONFIG_USER_RSS SET
 				NAME=?,ADDRESS=?,PARSER=?,INTERVAL=?,USES=?,INCLUDE=?,EXCLUDE=?,FILTER=?,UPDATE_TIME=?,
 				STATE=?,SAVE_PATH=?,DOWNLOAD_SETTING=?,RECOGNIZATION=?,OVER_EDITION=?,SITES=?,FILTER_ARGS=?,NOTE=? WHERE ID=?`,
 				task.Name, task.Address, task.Parser, task.Interval, task.Uses, task.Include, task.Exclude,
 				task.Filter, task.UpdateTime, task.State, task.SavePath, task.DownloadSetting,
-				task.Recognization, task.OverEdition, task.Sites, task.FilterArgs, task.Note, task.ID)
-			return task.ID, err
+				task.Recognization, task.OverEdition, task.Sites, task.FilterArgs, task.Note, task.ID); err != nil {
+				return 0, err
+			}
+			return task.ID, tx.Commit()
 		}
 	}
-	result, err := store.database.ExecContext(ctx, `INSERT INTO CONFIG_USER_RSS
+	result, err := tx.ExecContext(ctx, `INSERT INTO CONFIG_USER_RSS
 		(NAME,ADDRESS,PARSER,INTERVAL,USES,INCLUDE,EXCLUDE,FILTER,UPDATE_TIME,PROCESS_COUNT,
 		 STATE,SAVE_PATH,DOWNLOAD_SETTING,RECOGNIZATION,OVER_EDITION,SITES,FILTER_ARGS,NOTE)
 		 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -130,7 +154,11 @@ func (store *Store) Upsert(ctx context.Context, task Task) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return result.LastInsertId()
+	id, err := result.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
 }
 
 func (store *Store) Delete(ctx context.Context, id int64) error {
@@ -302,4 +330,58 @@ func (store *Store) SetArticles(ctx context.Context, taskID int64, flag string, 
 		}
 	}
 	return transaction.Commit()
+}
+
+func (store *Store) SetEnabled(ctx context.Context, ids []int64, enabled bool) error {
+	state := "N"
+	if enabled {
+		state = "Y"
+	}
+	tx, err := store.database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if len(ids) == 0 {
+		if _, err := tx.ExecContext(ctx, "UPDATE CONFIG_USER_RSS SET STATE=?", state); err != nil {
+			return err
+		}
+	}
+	for _, id := range ids {
+		result, err := tx.ExecContext(ctx, "UPDATE CONFIG_USER_RSS SET STATE=? WHERE ID=?", state, id)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrNotFound
+		}
+	}
+	return tx.Commit()
+}
+
+type Schedule struct {
+	ID       int64  `json:"id"`
+	Interval string `json:"interval"`
+}
+
+// The classic process only needs IDs and intervals to reconcile its timer jobs.
+func (store *Store) ActiveSchedules(ctx context.Context) ([]Schedule, error) {
+	rows, err := store.database.QueryContext(ctx, `SELECT ID,INTERVAL FROM CONFIG_USER_RSS WHERE STATE IN ('Y','1') AND TRIM(COALESCE(INTERVAL,''))<>'' ORDER BY ID`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	schedules := []Schedule{}
+	for rows.Next() {
+		var schedule Schedule
+		if err := rows.Scan(&schedule.ID, &schedule.Interval); err != nil {
+			return nil, err
+		}
+		schedules = append(schedules, schedule)
+	}
+	return schedules, rows.Err()
 }

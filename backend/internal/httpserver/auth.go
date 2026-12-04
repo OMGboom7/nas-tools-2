@@ -255,6 +255,10 @@ func requiresSubscriptionPermission(request *http.Request) bool {
 	if path == "/api/v1/subscriptions" || strings.HasPrefix(path, "/api/v1/subscriptions/") {
 		return true
 	}
+	switch path {
+	case "/api/v1/rss/update", "/api/v1/rss/delete", "/api/v1/rss/parser/update", "/api/v1/rss/parser/delete", "/api/v1/rss/item/set":
+		return true
+	}
 	if request.Method == "POST" {
 		for _, action := range []string{"add", "delete", "redo", "history/delete", "cache/delete", "search"} {
 			if path == "/api/v1/subscribe/"+action {

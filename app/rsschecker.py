@@ -1,5 +1,4 @@
 import json
-import time
 import traceback
 
 import jsonpath
@@ -20,7 +19,7 @@ from app.subscribe import Subscribe
 from app.utils import RequestUtils, StringUtils, ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType, SearchType, RssType
-from config import Config, run_go_helper
+from config import Config, rss_management, run_go_helper
 
 
 def _rss_history(operation, **request):
@@ -62,13 +61,6 @@ class RssChecker(object):
     rsshelper = None
 
     _scheduler = None
-    _rss_tasks = []
-    _rss_parsers = []
-    _site_users = {
-        "D": "下载",
-        "R": "订阅",
-        "S": "搜索"
-    }
 
     def __init__(self):
         self.init_config()
@@ -84,126 +76,51 @@ class RssChecker(object):
         self.subscribe = Subscribe()
         # 移除现有任务
         self.stop_service()
-        # 读取解析器列表
-        rss_parsers = self.dbhelper.get_userrss_parser()
-        self._rss_parsers = []
-        for rss_parser in rss_parsers:
-            self._rss_parsers.append(
-                {
-                    "id": rss_parser.ID,
-                    "name": rss_parser.NAME,
-                    "type": rss_parser.TYPE,
-                    "format": rss_parser.FORMAT,
-                    "params": rss_parser.PARAMS,
-                    "note": rss_parser.NOTE
-                }
-            )
-        # 读取任务任务列表
-        rsstasks = self.dbhelper.get_userrss_tasks()
-        self._rss_tasks = []
-        for task in rsstasks:
-            if task.FILTER:
-                filterrule = self.filter.get_rule_groups(groupid=task.FILTER)
-            else:
-                filterrule = {}
-            # 解析属性
-            note = {}
-            if task.NOTE:
-                try:
-                    note = json.loads(task.NOTE)
-                except Exception as e:
-                    print(str(e))
-                    note = {}
-            save_path = note.get("save_path") or ""
-            recognization = note.get("recognization") or "Y"
-            proxy = True if note.get("proxy") in ["Y", "1", True] else False
-            try:
-                addresses = json.loads(task.ADDRESS)
-                if not isinstance(addresses, list):
-                    addresses = [addresses]
-            except Exception as e:
-                print(str(e))
-                addresses = [task.ADDRESS]
-            try:
-                parsers = json.loads(task.PARSER)
-                if not isinstance(parsers, list):
-                    parsers = [task.PARSER]
-            except Exception as e:
-                print(str(e))
-                parsers = [task.PARSER]
-            state = True if task.STATE in ["Y", "1", True] else False
-            self._rss_tasks.append({
-                "id": task.ID,
-                "name": task.NAME,
-                "address": addresses,
-                "proxy": proxy,
-                "parser": parsers,
-                "interval": task.INTERVAL,
-                "uses": task.USES if task.USES != "S" else "R",
-                "uses_text": self._site_users.get(task.USES),
-                "include": task.INCLUDE,
-                "exclude": task.EXCLUDE,
-                "filter": task.FILTER,
-                "filter_name": filterrule.get("name") if filterrule else "",
-                "update_time": task.UPDATE_TIME,
-                "counter": task.PROCESS_COUNT,
-                "state": state,
-                "save_path": task.SAVE_PATH or save_path,
-                "download_setting": task.DOWNLOAD_SETTING or "",
-                "recognization": task.RECOGNIZATION or recognization,
-                "over_edition": task.OVER_EDITION or 0,
-                "sites": json.loads(task.SITES) if task.SITES else {"rss_sites": [], "search_sites": []},
-                "filter_args": json.loads(task.FILTER_ARGS)
-                if task.FILTER_ARGS else {"restype": "", "pix": "", "team": ""},
-            })
-        if not self._rss_tasks:
-            return
-        # 启动RSS任务
-        self._scheduler = BackgroundScheduler(timezone=Config().get_timezone(),
-                                              executors={
-                                                  'default': ThreadPoolExecutor(30)
-                                              })
-        rss_flag = False
-        for task in self._rss_tasks:
-            if task.get("state") and task.get("interval"):
-                cron = str(task.get("interval")).strip()
-                if cron.isdigit():
-                    # 分钟
-                    rss_flag = True
-                    self._scheduler.add_job(func=self.check_task_rss,
-                                            args=[task.get("id")],
-                                            trigger='interval',
-                                            seconds=int(cron) * 60)
-                elif cron.count(" ") == 4:
-                    # cron表达式
-                    try:
-                        self._scheduler.add_job(func=self.check_task_rss,
-                                                args=[task.get("id")],
-                                                trigger=CronTrigger.from_crontab(cron))
-                        rss_flag = True
-                    except Exception as e:
-                        log.info("%s 自定义订阅cron表达式 配置格式错误：%s %s" % (task.get("name"), cron, str(e)))
-        if rss_flag:
-            self._scheduler.print_jobs()
-            self._scheduler.start()
-            log.info("自定义订阅服务启动")
+        self.start_service()
 
-    def get_rsstask_info(self, taskid=None):
-        """
-        获取单个RSS任务详细信息
-        """
-        if taskid:
-            if str(taskid).isdigit():
-                taskid = int(taskid)
-                for task in self._rss_tasks:
-                    if task.get("id") == taskid:
-                        return task
-            else:
-                return {}
-        return self._rss_tasks
+    def start_service(self):
+        if self._scheduler and self._scheduler.running:
+            return
+        scheduler = BackgroundScheduler(timezone=Config().get_timezone(), executors={'default': ThreadPoolExecutor(30)})
+        self._scheduler = scheduler
+        self._refresh_schedules(scheduler)
+        scheduler.add_job(self._refresh_schedules, 'interval', seconds=30, args=[scheduler], id='reload')
+        scheduler.start()
+
+    def _refresh_schedules(self, scheduler):
+        tasks = rss_management("schedules")
+        active = set()
+        for task in tasks:
+            interval = str(task.get("interval") or "").strip()
+            job_id = f'rss:{task["id"]}'
+            active.add(job_id)
+            args = [task["id"], interval]
+            current = scheduler.get_job(job_id)
+            if current and list(current.args) == args:
+                continue
+            try:
+                if interval.isdigit() and int(interval) > 0:
+                    scheduler.add_job(self.check_task_rss, 'interval', minutes=int(interval), args=args,
+                                      id=job_id, replace_existing=True)
+                else:
+                    trigger = CronTrigger.from_crontab(interval, timezone=scheduler.timezone)
+                    scheduler.add_job(self.check_task_rss, trigger, args=args, id=job_id, replace_existing=True)
+            except (ValueError, OverflowError):
+                active.discard(job_id)
+                log.warn(f'【RssChecker】订阅任务 {task["id"]} 的执行周期无效')
+        for job in scheduler.get_jobs():
+            if job.id.startswith('rss:') and job.id not in active:
+                scheduler.remove_job(job.id)
+
+    @staticmethod
+    def get_rsstask_info(taskid=None):
+        reply = rss_management("get_userrss_task", {"id": taskid})
+        if reply["code"]:
+            raise RuntimeError("无法读取自定义订阅")
+        return reply["detail"]
 
     @resource_filter_batch()
-    def check_task_rss(self, taskid):
+    def check_task_rss(self, taskid, scheduled_interval=None):
         """
         处理自定义RSS任务，由定时服务调用
         :param taskid: 自定义RSS的ID
@@ -217,6 +134,8 @@ class RssChecker(object):
         # 任务信息
         taskinfo = self.get_rsstask_info(taskid)
         if not taskinfo:
+            return
+        if scheduled_interval is not None and (not taskinfo["state"] or str(taskinfo["interval"]).strip() != scheduled_interval):
             return
         rss_result = self.__parse_userrss_result(taskinfo)
         if len(rss_result) == 0:
@@ -417,10 +336,7 @@ class RssChecker(object):
         # 更新状态
         counter = len(rss_subscribe_torrents)
         if counter:
-            self.dbhelper.update_userrss_task_info(taskid, counter)
-            taskinfo["counter"] = int(taskinfo.get("counter")) + counter \
-                if str(taskinfo.get("counter")).isdigit() else counter
-            taskinfo["update_time"] = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time()))
+            _rss_history("increment", id=int(taskid), count=counter)
 
     def __parse_userrss_result(self, taskinfo):
         """
@@ -525,14 +441,12 @@ class RssChecker(object):
                     rss_result.append(rss_item)
         return rss_result
 
-    def get_userrss_parser(self, pid=None):
-        if pid:
-            for rss_parser in self._rss_parsers:
-                if rss_parser.get("id") == int(pid):
-                    return rss_parser
-            return {}
-        else:
-            return self._rss_parsers
+    @staticmethod
+    def get_userrss_parser(pid=None):
+        reply = rss_management("get_rssparser", {"id": pid})
+        if reply["code"]:
+            raise RuntimeError("无法读取 RSS 解析器")
+        return reply["detail"]
 
     def get_rss_articles(self, taskid):
         """
@@ -655,20 +569,6 @@ class RssChecker(object):
                              % (media_info.get_title_string(), no_exists.get(media_info.tmdb_id)))
         return media_info, match_flag, exist_flag
 
-    def check_rss_articles(self, taskid, flag, articles):
-        """
-        RSS报文处理设置
-        :param taskid: 自定义RSS的ID
-        :param flag: set_finished/set_unfinish
-        :param articles: 报文(title/enclosure)
-        """
-        try:
-            return _rss_history("mark", id=int(taskid), flag=flag, articles=_rss_articles(articles))
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            log.error("【RssChecker】设置RSS报文状态时发生错误：%s - %s" % (str(e), traceback.format_exc()))
-            return False
-
     def download_rss_articles(self, taskid, articles):
         """
         RSS报文下载
@@ -732,56 +632,3 @@ class RssChecker(object):
         """
         article = {"title": title, "year": year, "enclosure": enclosure}
         return _rss_processed(task_type, [article])[0]
-
-    def delete_userrss_task(self, tid):
-        """
-        删除自定义RSS任务
-        :param tid: 任务ID
-        """
-        ret = self.dbhelper.delete_userrss_task(tid)
-        self.init_config()
-        return ret
-
-    def update_userrss_task(self, item):
-        """
-        更新自定义RSS任务
-        :param item: 任务信息
-        """
-        ret = self.dbhelper.update_userrss_task(item)
-        self.init_config()
-        return ret
-
-    def check_userrss_task(self, tid=None, state=None):
-        """
-        设置自定义RSS任务
-        :param tid: 任务ID
-        :param state: 任务状态
-        """
-        ret = self.dbhelper.check_userrss_task(tid, state)
-        self.init_config()
-        return ret
-
-    def delete_userrss_parser(self, pid):
-        """
-        删除自定义RSS解析器
-        :param pid: 解析器ID
-        """
-        ret = self.dbhelper.delete_userrss_parser(pid)
-        self.init_config()
-        return ret
-
-    def update_userrss_parser(self, item):
-        """
-        更新自定义RSS解析器
-        :param item: 解析器信息
-        """
-        ret = self.dbhelper.update_userrss_parser(item)
-        self.init_config()
-        return ret
-
-    def get_userrss_task_history(self, task_id):
-        """
-        获取自定义RSS任务下载记录
-        :param task_id: 任务ID
-        """
-        return self.dbhelper.get_userrss_task_history(task_id)

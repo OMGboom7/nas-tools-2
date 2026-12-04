@@ -334,10 +334,6 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		if err != nil {
 			return nil, fmt.Errorf("open native RSS parser configuration: %w", err)
 		}
-		parserAPI := rssParserAPI{store: nativeRSSParsers}
-		for _, path := range []string{"list", "info", "update", "delete"} {
-			mux.HandleFunc("POST /api/v1/rss/parser/"+path, parserAPI.serveHTTP)
-		}
 		nativeRSSTasks, err = rsstaskconfig.Open(application.UserDatabasePath())
 		if err != nil {
 			return nil, fmt.Errorf("open native RSS task configuration: %w", err)
@@ -348,6 +344,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 			}
 		}
 		taskAPI := rssTaskAPI{tasks: nativeRSSTasks, parsers: nativeRSSParsers, filters: nativeFilters}
+		for _, path := range []string{"list", "info", "update", "delete"} {
+			mux.HandleFunc("POST /api/v1/rss/parser/"+path, taskAPI.serveHTTP)
+		}
 		for _, path := range []string{"list", "info", "update", "delete"} {
 			mux.HandleFunc("POST /api/v1/rss/"+path, taskAPI.serveHTTP)
 		}
@@ -1106,6 +1105,12 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
+	if nativeAuth != nil && nativeRSSTasks != nil && nativeRSSParsers != nil {
+		api := rssTaskAPI{tasks: nativeRSSTasks, parsers: nativeRSSParsers, filters: nativeFilters}
+		for cmd := range rssManagementPaths {
+			commandHandlers[cmd] = api.managementHandler(nativeAuth, cmd)
+		}
+	}
 	if nativeAuth != nil && subscriptions.systemConfig != nil && subscriptions.databasePath != "" {
 		for cmd := range subscriptionPageCommands {
 			commandHandlers[cmd] = subscriptions.subscriptionPageHandler(nativeAuth, cmd)

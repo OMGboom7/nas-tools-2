@@ -52,7 +52,7 @@ from app.utils import StringUtils, RequestUtils, PathUtils, \
 from app.utils.types import RmtMode, OsType, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
     EventType, SystemConfigKey, RssType
 from app.message.message import notification_page
-from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page
+from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message, start_media_message
 from web.backend.pro_user import ProUser
 from web.backend.web_utils import WebUtils
@@ -365,7 +365,7 @@ class WebAction:
         # 启动刷流服务
         BrushTask()
         # 启动自定义订阅服务
-        RssChecker()
+        RssChecker().start_service()
         # 启动自动删种服务
         TorrentRemover().init_config()
         # 加载插件
@@ -1997,130 +1997,31 @@ class WebAction:
 
     @staticmethod
     def __get_userrss_task(data):
-        """
-        获取自定义订阅详情
-        """
-        taskid = data.get("id")
-        return {"code": 0, "detail": RssChecker().get_rsstask_info(taskid=taskid)}
+        return rss_management("get_userrss_task", data)
 
     @staticmethod
     def __delete_userrss_task(data):
-        """
-        删除自定义订阅
-        """
-        if RssChecker().delete_userrss_task(data.get("id")):
-            return {"code": 0}
-        else:
-            return {"code": 1}
+        return rss_management("delete_userrss_task", data)
 
     @staticmethod
     def __update_userrss_task(data):
-        """
-        新增或修改自定义订阅
-        """
-        uses = data.get("uses")
-        address_parser = data.get("address_parser")
-        if not address_parser:
-            return {"code": 1}
-        address = list(dict(sorted(
-            {k.replace("address_", ""): y for k, y in address_parser.items() if k.startswith("address_")}.items(),
-            key=lambda x: int(x[0])
-        )).values())
-        parser = list(dict(sorted(
-            {k.replace("parser_", ""): y for k, y in address_parser.items() if k.startswith("parser_")}.items(),
-            key=lambda x: int(x[0])
-        )).values())
-        params = {
-            "id": data.get("id"),
-            "name": data.get("name"),
-            "address": address,
-            "parser": parser,
-            "interval": data.get("interval"),
-            "uses": uses,
-            "include": data.get("include"),
-            "exclude": data.get("exclude"),
-            "filter_rule": data.get("rule"),
-            "state": data.get("state"),
-            "save_path": data.get("save_path"),
-            "download_setting": data.get("download_setting"),
-            "note": {"proxy": data.get("proxy")},
-        }
-        if uses == "D":
-            params.update({
-                "recognization": data.get("recognization")
-            })
-        elif uses == "R":
-            params.update({
-                "over_edition": data.get("over_edition"),
-                "sites": data.get("sites"),
-                "filter_args": {
-                    "restype": data.get("restype"),
-                    "pix": data.get("pix"),
-                    "team": data.get("team")
-                }
-            })
-        else:
-            return {"code": 1}
-        if RssChecker().update_userrss_task(params):
-            return {"code": 0}
-        else:
-            return {"code": 1}
+        return rss_management("update_userrss_task", data)
 
     @staticmethod
     def __check_userrss_task(data):
-        """
-        检测自定义订阅
-        """
-        try:
-            flag_dict = {"enable": True, "disable": False}
-            taskids = data.get("ids")
-            state = flag_dict.get(data.get("flag"))
-            _rsschecker = RssChecker()
-            if state is not None:
-                if taskids:
-                    for taskid in taskids:
-                        _rsschecker.check_userrss_task(tid=taskid, state=state)
-                else:
-                    _rsschecker.check_userrss_task(state=state)
-            return {"code": 0, "msg": ""}
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            return {"code": 1, "msg": "自定义订阅状态设置失败"}
+        return rss_management("check_userrss_task", data)
 
     @staticmethod
     def __get_rssparser(data):
-        """
-        获取订阅解析器详情
-        """
-        pid = data.get("id")
-        return {"code": 0, "detail": RssChecker().get_userrss_parser(pid=pid)}
+        return rss_management("get_rssparser", data)
 
     @staticmethod
     def __delete_rssparser(data):
-        """
-        删除订阅解析器
-        """
-        if RssChecker().delete_userrss_parser(data.get("id")):
-            return {"code": 0}
-        else:
-            return {"code": 1}
+        return rss_management("delete_rssparser", data)
 
     @staticmethod
     def __update_rssparser(data):
-        """
-        新增或更新订阅解析器
-        """
-        params = {
-            "id": data.get("id"),
-            "name": data.get("name"),
-            "type": data.get("type"),
-            "format": data.get("format"),
-            "params": data.get("params")
-        }
-        if RssChecker().update_userrss_parser(params):
-            return {"code": 0}
-        else:
-            return {"code": 1}
+        return rss_management("update_rssparser", data)
 
     @staticmethod
     def __run_userrss(data):
@@ -2173,34 +2074,11 @@ class WebAction:
 
     @staticmethod
     def __list_rss_history(data):
-        downloads = []
-        historys = RssChecker().get_userrss_task_history(data.get("id"))
-        count = len(historys)
-        for history in historys:
-            params = {
-                "title": history.TITLE,
-                "downloader": history.DOWNLOADER,
-                "date": history.DATE
-            }
-            downloads.append(params)
-        if downloads:
-            return {"code": 0, "data": downloads, "count": count}
-        else:
-            return {"code": 1, "msg": "无下载记录"}
+        return rss_management("list_rss_history", data)
 
     @staticmethod
     def __rss_articles_check(data):
-        if not data.get("articles"):
-            return {"code": 2}
-        res = RssChecker().check_rss_articles(
-            taskid=data.get("taskid"),
-            flag=data.get("flag"),
-            articles=data.get("articles")
-        )
-        if res:
-            return {"code": 0}
-        else:
-            return {"code": 1}
+        return rss_management("rss_articles_check", data)
 
     @staticmethod
     def __rss_articles_download(data):

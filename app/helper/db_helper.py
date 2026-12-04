@@ -758,126 +758,6 @@ class DbHelper:
         rows = _history_rows("task", downloader=str(downloader), task=str(download_id))
         return rows[0] if rows else None
 
-    def get_userrss_tasks(self, tid=None):
-        if tid:
-            return self._db.query(CONFIGUSERRSS).filter(CONFIGUSERRSS.ID == int(tid)).all()
-        else:
-            return self._db.query(CONFIGUSERRSS).order_by(CONFIGUSERRSS.STATE.desc()).all()
-
-    @DbPersist(_db)
-    def delete_userrss_task(self, tid):
-        if not tid:
-            return
-        self._db.query(CONFIGUSERRSS).filter(CONFIGUSERRSS.ID == int(tid)).delete()
-
-    @DbPersist(_db)
-    def update_userrss_task_info(self, tid, count):
-        if not tid:
-            return
-        self._db.query(CONFIGUSERRSS).filter(CONFIGUSERRSS.ID == int(tid)).update(
-            {
-                "PROCESS_COUNT": CONFIGUSERRSS.PROCESS_COUNT + count,
-                "UPDATE_TIME": time.strftime('%Y-%m-%d %H:%M:%S',
-                                             time.localtime(time.time()))
-            }
-        )
-
-    @DbPersist(_db)
-    def update_userrss_task(self, item):
-        if item.get("id") and self.get_userrss_tasks(item.get("id")):
-            self._db.query(CONFIGUSERRSS).filter(CONFIGUSERRSS.ID == int(item.get("id"))).update(
-                {
-                    "NAME": item.get("name"),
-                    "ADDRESS": json.dumps(item.get("address")),
-                    "PARSER": json.dumps(item.get("parser")),
-                    "INTERVAL": item.get("interval"),
-                    "USES": item.get("uses"),
-                    "INCLUDE": item.get("include"),
-                    "EXCLUDE": item.get("exclude"),
-                    "FILTER": item.get("filter_rule"),
-                    "UPDATE_TIME": time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time())),
-                    "STATE": item.get("state"),
-                    "SAVE_PATH": item.get("save_path"),
-                    "DOWNLOAD_SETTING": item.get("download_setting"),
-                    "RECOGNIZATION": item.get("recognization"),
-                    "OVER_EDITION": int(item.get("over_edition")) if str(item.get("over_edition")).isdigit() else 0,
-                    "SITES": json.dumps(item.get("sites")),
-                    "FILTER_ARGS": json.dumps(item.get("filter_args")),
-                    "NOTE": json.dumps(item.get("note"))
-                }
-            )
-        else:
-            self._db.insert(CONFIGUSERRSS(
-                NAME=item.get("name"),
-                ADDRESS=json.dumps(item.get("address")),
-                PARSER=json.dumps(item.get("parser")),
-                INTERVAL=item.get("interval"),
-                USES=item.get("uses"),
-                INCLUDE=item.get("include"),
-                EXCLUDE=item.get("exclude"),
-                FILTER=item.get("filter_rule"),
-                UPDATE_TIME=time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time())),
-                STATE=item.get("state"),
-                SAVE_PATH=item.get("save_path"),
-                DOWNLOAD_SETTING=item.get("download_setting"),
-                RECOGNIZATION=item.get("recognization"),
-                OVER_EDITION=item.get("over_edition"),
-                SITES=json.dumps(item.get("sites")),
-                FILTER_ARGS=json.dumps(item.get("filter_args")),
-                NOTE=json.dumps(item.get("note")),
-                PROCESS_COUNT='0'
-            ))
-
-    @DbPersist(_db)
-    def check_userrss_task(self, tid=None, state=None):
-        if state is None:
-            return
-        if tid:
-            self._db.query(CONFIGUSERRSS).filter(CONFIGUSERRSS.ID == int(tid)).update(
-                {
-                    "STATE": state
-                }
-            )
-        else:
-            self._db.query(CONFIGUSERRSS).update(
-                {
-                    "STATE": state
-                }
-            )
-
-    def get_userrss_parser(self, pid=None):
-        if pid:
-            return self._db.query(CONFIGRSSPARSER).filter(CONFIGRSSPARSER.ID == int(pid)).first()
-        else:
-            return self._db.query(CONFIGRSSPARSER).all()
-
-    @DbPersist(_db)
-    def delete_userrss_parser(self, pid):
-        if not pid:
-            return
-        self._db.query(CONFIGRSSPARSER).filter(CONFIGRSSPARSER.ID == int(pid)).delete()
-
-    @DbPersist(_db)
-    def update_userrss_parser(self, item):
-        if not item:
-            return
-        if item.get("id") and self.get_userrss_parser(item.get("id")):
-            self._db.query(CONFIGRSSPARSER).filter(CONFIGRSSPARSER.ID == int(item.get("id"))).update(
-                {
-                    "NAME": item.get("name"),
-                    "TYPE": item.get("type"),
-                    "FORMAT": item.get("format"),
-                    "PARAMS": item.get("params")
-                }
-            )
-        else:
-            self._db.insert(CONFIGRSSPARSER(
-                NAME=item.get("name"),
-                TYPE=item.get("type"),
-                FORMAT=item.get("format"),
-                PARAMS=item.get("params")
-            ))
-
     @DbPersist(_db)
     def excute(self, sql):
         return self._db.excute(sql)
@@ -886,27 +766,13 @@ class DbHelper:
     def drop_table(self, table_name):
         return self._db.excute(f"""DROP TABLE IF EXISTS {table_name}""")
 
-    def get_userrss_task_history(self, task_id):
-        if not task_id:
-            return []
-        rows = json.loads(run_go_helper("rss-history", "history", payload=json.dumps({"id": int(task_id)}).encode()))
-        return [USERRSSTASKHISTORY(TASK_ID=task_id, TITLE=row["title"], DOWNLOADER=row["downloader"], DATE=row["date"])
-                for row in rows]
-
     def check_rss_history(self, type_str, name, year, season):
         """
         检查RSS历史是否存在
         """
-        count = self._db.query(RSSHISTORY).filter(
-            RSSHISTORY.TYPE == type_str,
-            RSSHISTORY.NAME == name,
-            RSSHISTORY.YEAR == year,
-            RSSHISTORY.SEASON == season
-        ).count()
-        if count > 0:
-            return True
-        else:
-            return False
+        match = {"kind": type_str, "name": name, "year": str(year) if year is not None else None,
+                 "season": str(season) if season is not None else None}
+        return json.loads(run_go_helper("rss-history", "contains", payload=json.dumps(match).encode()))
 
     @DbPersist(_db)
     def insert_config_sync_path(self, source, dest, unknown, mode, compatibility, rename, enabled, locating, note=None):

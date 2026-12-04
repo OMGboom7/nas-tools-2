@@ -166,7 +166,11 @@ func TestRSSRuntimeWorkersOnlyStartInPureGoMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wait() // transition mode has no worker, even before cancellation
+	// Mixed mode runs the notification dispatcher but skips the RSS clock above.
+	cancel()
+	wait()
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
 	t.Setenv("TZ", "Asia/Shanghai")
 	_, wait, err = newRuntimeHandler(ctx, config.Config{ApplicationConfigPath: path, DisableLegacy: true}, transport)
 	if err != nil {

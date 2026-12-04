@@ -27,18 +27,6 @@ class CONFIGFILTERRULES(Base):
     NOTE = Column(Text)
 
 
-class CONFIGRSSPARSER(Base):
-    __tablename__ = 'CONFIG_RSS_PARSER'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    NAME = Column(Text, index=True)
-    TYPE = Column(Text)
-    FORMAT = Column(Text)
-    PARAMS = Column(Text)
-    NOTE = Column(Text)
-    SYSDEF = Column(Text)
-
-
 class CONFIGSITE(Base):
     __tablename__ = 'CONFIG_SITE'
 
@@ -77,31 +65,6 @@ class CONFIGUSERS(Base):
     NAME = Column(Text, index=True)
     PASSWORD = Column(Text)
     PRIS = Column(Text)
-
-
-class CONFIGUSERRSS(Base):
-    __tablename__ = 'CONFIG_USER_RSS'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    NAME = Column(Text, index=True)
-    ADDRESS = Column(Text)
-    PARSER = Column(Text)
-    INTERVAL = Column(Text)
-    USES = Column(Text)
-    INCLUDE = Column(Text)
-    EXCLUDE = Column(Text)
-    FILTER = Column(Text)
-    UPDATE_TIME = Column(Text)
-    PROCESS_COUNT = Column(Text)
-    STATE = Column(Text)
-    SAVE_PATH = Column(Text)
-    DOWNLOAD_SETTING = Column(Integer)
-    RECOGNIZATION = Column(Text)
-    OVER_EDITION = Column(Integer)
-    SITES = Column(Text)
-    FILTER_ARGS = Column(Text)
-    MEDIAINFOS = Column(Text)
-    NOTE = Column(Text)
 
 
 class DOWNLOADER(Base):
@@ -158,27 +121,6 @@ class DOWNLOADSETTING(Base):
     SEEDING_TIME_LIMIT = Column(Integer)
     DOWNLOADER = Column(Text)
     NOTE = Column(Text)
-
-
-class RSSHISTORY(Base):
-    __tablename__ = 'RSS_HISTORY'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    TYPE = Column(Text)
-    RSSID = Column(Text, index=True)
-    NAME = Column(Text)
-    YEAR = Column(Text)
-    TMDBID = Column(Text)
-    SEASON = Column(Text)
-    IMAGE = Column(Text)
-    DESC = Column(Text)
-    TOTAL = Column(Integer)
-    START = Column(Integer)
-    FINISH_TIME = Column(Text)
-    NOTE = Column(Text)
-
-    def as_dict(self):
-        return {c.name: getattr(self, c.name) for c in self.__table__.columns}
 
 
 class RSSMOVIES(Base):
@@ -446,16 +388,6 @@ class TRANSFERUNKNOWN(Base):
     DEST = Column(Text)
     MODE = Column(Text)
     STATE = Column(Text, index=True)
-
-
-class USERRSSTASKHISTORY(Base):
-    __tablename__ = 'USERRSS_TASK_HISTORY'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    TASK_ID = Column(Text, index=True)
-    TITLE = Column(Text)
-    DOWNLOADER = Column(Text)
-    DATE = Column(Text)
 
 
 class PLUGINHISTORY(Base):

@@ -22,6 +22,10 @@ def run_go_helper(*args, payload=None, timeout=15):
                           stderr=subprocess.DEVNULL, check=True, timeout=timeout).stdout
 
 
+def rss_management(action, data=None):
+    return json.loads(run_go_helper("rss-management", action, payload=json.dumps(data or {}).encode(), timeout=30))
+
+
 def word_page(action, data=None):
     payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()
     return json.loads(run_go_helper("word-page", action, payload=payload, timeout=30))

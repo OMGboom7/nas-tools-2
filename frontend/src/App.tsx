@@ -1,3 +1,4 @@
+import { CustomRssPage } from "./pages/CustomRssPage";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { login, logout, type AuthSession } from "./api/client";
 import { clearSession, loadSession, saveSession } from "./auth/storage";
@@ -118,6 +119,11 @@ export function App() {
   if (path === "/discover" && session.user.userpris.includes("探索")) {
     return <DiscoveryPage session={session} currentPath="/discover" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
+  }
+  if ((path === "/user_rss" || path === "/rss_parser") && session.user.userpris.includes("订阅管理")) {
+    return <WorkspaceLayout user={session.user} currentPath="/subscriptions" section="订阅管理" page={path === "/rss_parser" ? "RSS 解析器" : "自定义订阅"} onNavigate={handleNavigate} onLogout={handleLogout}>
+      <CustomRssPage key={path + session.token} token={session.token} parsersPage={path === "/rss_parser"} onNavigate={handleNavigate} onSessionExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
   }
   if (path === "/rss_calendar" && session.user.userpris.includes("订阅管理")) {
     return <WorkspaceLayout user={session.user} currentPath="/subscriptions" section="订阅管理" page="订阅日历"

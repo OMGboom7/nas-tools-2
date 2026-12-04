@@ -140,7 +140,7 @@ export function SubscriptionsPage({ initialType = "MOV", initialView = "active",
       <div className="subscriptions-page">
         <header className="subscriptions-heading">
           <div><p className="eyebrow">SUBSCRIPTIONS</p><h1>订阅管理</h1><p className="summary">跟踪电影和剧集订阅，手动触发搜索，并管理已完成的记录。</p></div>
-          <div className="heading-actions"><button className="secondary-button" type="button" onClick={() => onNavigate("/rss_calendar")}>订阅日历</button><button className="primary-button" type="button" onClick={() => void openEditor(null)}>新增订阅</button><button className="secondary-button" type="button" onClick={() => void load()} disabled={state.kind === "loading"}>刷新</button></div>
+          <div className="heading-actions"><button className="secondary-button" type="button" onClick={() => onNavigate("/user_rss")}>自定义订阅</button><button className="secondary-button" type="button" onClick={() => onNavigate("/rss_calendar")}>订阅日历</button><button className="primary-button" type="button" onClick={() => void openEditor(null)}>新增订阅</button><button className="secondary-button" type="button" onClick={() => void load()} disabled={state.kind === "loading"}>刷新</button></div>
         </header>
 
         <div className="subscription-toolbar">
