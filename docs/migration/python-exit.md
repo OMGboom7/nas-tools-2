@@ -35,6 +35,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-04 媒体二级分类已迁入 Go。React「媒体分类」可以选择、创建、停用策略和编辑 YAML；三个旧网页操作 `get_categories`、`get_category_config`、`update_category_config` 已接入。仍在混合部署中运行的媒体识别、文件整理和电影收藏插件也从 Go 读取分类。已删除旧 Python 分类实现及其文件监听缓存。策略内容按原样保存，旧编辑页与 React 均会检查保存时的策略名称和版本。[分类策略实现](../../backend/internal/httpserver/media_category_policy.go) · [React 分类页](../../frontend/src/pages/MediaCategoryPage.tsx)
+
+使用临时配置、空 PATH 和两个 Go 发行程序，两次启动独立服务。Chrome 保存带注释和别名的中文策略，切换到新模板后再切回；重启后分类顺序和国家匹配结果一致。另以 Python 兼容调用方验证嵌套媒体资料匹配和策略修改。权限、错误格式、过时编辑、停用和大配置文件回归通过。前端 368 项测试、生产构建、Go 竞态回归、静态检查及 Linux amd64 构建通过。逐项复查剩余旧网页操作，183 项中 102 项仍返回未迁移，80 项匹配处理分支，1 项引导离线恢复。仓库保留 213 个 Python 文件、5 处插件 Flask 回退，候选容器和真实 NAS 升级回滚待验收。
+
 2026-12-04 筛选规则的 10 个旧网页操作已迁入 Go，覆盖规则组与规则管理、默认组、分享导入和模板恢复。管理员可从 React 导航或旧书签 `/filterrule` 进入。旧页面、本机 Go 工具和新版 REST 共用同一套规则读写逻辑。模板按所选编号从发行程序读取，遇到规则编号冲突会回滚整批恢复。已移除 Python 中重复的规则组缓存、数据库读写和模板解析。[Go 入口](../../backend/internal/httpserver/filter_page.go) · [React 筛选规则页](../../frontend/src/pages/FilterRulesPage.tsx)
 
 使用空 PATH、两个 Go 发行程序和临时数据库，两次启动独立服务。Chrome 从旧书签登录，编辑已有的多行规则，导出再导入同名规则组，重启后读到两条规则。整组回归覆盖管理员权限、较大分享码、存量格式和模板恢复冲突。前端 368 项测试、生产构建、Go 静态检查和 Linux amd64 构建通过。逐个调用其余旧网页操作后，183 项中 105 项返回未迁移，77 项匹配处理分支，1 项引导离线恢复。仍有 214 个 Python 文件和 5 处插件 Flask 回退，候选容器及真实 NAS 升级与回滚待验收。

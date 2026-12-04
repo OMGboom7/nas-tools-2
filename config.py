@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -19,6 +20,24 @@ def go_helper_path():
 def run_go_helper(*args, payload=None, timeout=15):
     return subprocess.run([go_helper_path(), *args], input=payload, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, check=True, timeout=timeout).stdout
+
+
+def media_category(action, data=None):
+    template = Path(__file__).resolve().parent / "config" / "default-category.yaml"
+    def encode_field(value):
+        # TMDB objects expose mapping methods, including nested countries and genres.
+        if hasattr(value, "items"):
+            return dict(value.items())
+        return str(value)
+    payload = json.dumps(data or {}, default=encode_field, ensure_ascii=False, allow_nan=False).encode()
+    return json.loads(run_go_helper("media-category", action, str(template), payload=payload))
+
+
+def category_names(media_type):
+    result = media_category("get_categories", {"type": media_type})
+    if result["code"]:
+        raise ValueError(result["msg"])
+    return result["category"]
 
 
 # 种子名/文件名要素分隔字符
@@ -216,13 +235,6 @@ class Config(object):
         if tmdb_image_url:
             return tmdb_image_url + f"/t/p/{prefix}{path}"
         return f"https://{TMDB_IMAGE_DOMAIN}/t/p/{prefix}{path}"
-
-    @property
-    def category_path(self):
-        category = self.get_config('media').get("category")
-        if category:
-            return os.path.join(Config().get_config_path(), f"{category}.yaml")
-        return None
 
     def get_telegram_domain(self):
         telegram_domain = (self.get_config('laboratory') or {}).get("telegram_domain") or "https://api.telegram.org"

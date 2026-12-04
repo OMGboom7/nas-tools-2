@@ -3,10 +3,7 @@ package httpserver
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/0xforee/nas-tools/backend/internal/config"
@@ -38,14 +35,7 @@ func (api mediaCategoryAPI) list(response http.ResponseWriter, request *http.Req
 		writeAPIError(response, status, status, "media category configuration is invalid or unavailable")
 		return
 	}
-	kind := "anime"
-	switch request.Form.Get("type") {
-	case "电影":
-		kind = "movie"
-	case "电视剧":
-		kind = "tv"
-	}
-	items := categoryNames(root, kind)
+	items := categoryNames(root, categoryKind(request.Form.Get("type")))
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "category": items, "id": nil, "value": nil})
 }
 
@@ -56,26 +46,13 @@ func (api mediaCategoryAPI) load() (yaml.Node, error) {
 	if api.config == nil || api.configPath == "" {
 		return root, errors.New("media configuration is unavailable")
 	}
-	snapshot, err := api.config.Snapshot()
-	if err != nil {
+	name, err := api.activeCategory()
+	if err != nil || name == "" {
 		return root, err
 	}
-	name := strings.TrimSpace(text(objectValue(snapshot["media"])["category"]))
-	if name == "" {
-		return root, nil
-	}
-	if name == "config" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, "/\\\x00") {
-		return root, errCategoryName
-	}
-	contents, err := readCategoryTemplate(filepath.Join(filepath.Dir(api.configPath), name+".yaml"))
-	if errors.Is(err, os.ErrNotExist) && api.defaultPath != "" {
-		contents, err = readCategoryTemplate(api.defaultPath)
-	}
+	contents, _, err := api.policyFile(name, true)
 	if err != nil {
 		return root, err
-	}
-	if len(contents) > 1<<20 {
-		return root, errors.New("category template too large")
 	}
 	if err := yaml.Unmarshal(contents, &root); err != nil {
 		return root, err
@@ -270,16 +247,6 @@ func categoryArray(value any) []any {
 	return nil
 }
 
-func readCategoryTemplate(path string) ([]byte, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	contents, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
-	return contents, err
-}
-
 func categoryNames(root yaml.Node, kind string) []string {
 	items := []string{}
 	if len(root.Content) == 0 || root.Content[0].Kind != yaml.MappingNode {
@@ -289,8 +256,8 @@ func categoryNames(root yaml.Node, kind string) []string {
 		if root.Content[0].Content[offset].Value != kind {
 			continue
 		}
-		section := root.Content[0].Content[offset+1]
-		if section.Kind != yaml.MappingNode {
+		section, err := categoryNode(root.Content[0].Content[offset+1])
+		if err != nil || section.Kind != yaml.MappingNode {
 			return items
 		}
 		for entry := 0; entry+1 < len(section.Content); entry += 2 {

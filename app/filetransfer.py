@@ -13,12 +13,12 @@ import log
 from app.conf import ModuleConf
 from app.helper import DbHelper, ProgressHelper
 from app.helper import ThreadHelper
-from app.media import Media, Category, Scraper
+from app.media import Media, Scraper
 from app.plugins import EventManager
 from app.utils import PathUtils, ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType, SyncType, RmtMode, ProgressKey
-from config import RMT_MEDIAEXT, Config, run_go_helper
+from config import RMT_MEDIAEXT, Config, run_go_helper, category_names
 
 @singleton
 class FileTransfer:
@@ -32,9 +32,6 @@ class FileTransfer:
     eventmanager = None
 
     _default_rmt_mode = None
-    _movie_category_flag = False
-    _tv_category_flag = False
-    _anime_category_flag = False
 
     _simplify_library_notification = False
 
@@ -43,7 +40,6 @@ class FileTransfer:
 
     def init_config(self):
         self.media = Media()
-        self.category = Category()
         self.scraper = Scraper()
         self.threadhelper = ThreadHelper()
         self.dbhelper = DbHelper()
@@ -54,12 +50,15 @@ class FileTransfer:
         if laboratory:
             self._simplify_library_notification = laboratory.get("simplify_library_notification", False) or False
 
-        media = Config().get_config("media") or {}
-        self._movie_category_flag = self.category.movie_category_flag
-        self._tv_category_flag = self.category.tv_category_flag
-        self._anime_category_flag = self.category.anime_category_flag if media.get("anime_path") else self._tv_category_flag
         self._default_rmt_mode = ModuleConf.RMT_MODES.get(Config().get_config('pt').get('rmt_mode', 'copy'),
                                                           RmtMode.COPY)
+
+    @staticmethod
+    def _uses_category(kind):
+        if kind == "anime" and not (Config().get_config("media") or {}).get("anime_path"):
+            kind = "tv"
+        title = {"movie": "电影", "anime": "动漫"}.get(kind, "电视剧")
+        return bool(category_names(title))
 
     @staticmethod
     def _transfer_tree(kind, source, target, mode):
@@ -127,7 +126,7 @@ class FileTransfer:
             "quality": media.get_resource_type_string(), "team": media.get_resource_team_string(),
             "custom": media.get_customization_string() if self._simplify_library_notification else "",
             "source": str(source.value),
-            "simple": bool(self._simplify_library_notification), "categorized": bool(self._movie_category_flag),
+            "simple": bool(self._simplify_library_notification), "categorized": self._uses_category("movie"),
             "size": media.size, "total": media.total_episodes, "existing": existing,
             "first": media.begin_episode, "last": media.end_episode,
             "art": {"kind": kind, "artID": art_id, "thumb": media.fanart_backdrop or "",
@@ -494,11 +493,8 @@ class FileTransfer:
 
     def _media_target(self, action, media, dest=None, kind=None, **options):
         kind = kind or media.type.name.lower()
-        categorized = self._movie_category_flag if kind == "movie" else (
-            self._anime_category_flag if kind == "anime" else self._tv_category_flag)
-        # The historical directory fallback used the TV category switch for anime.
-        if action == "directory" and kind == "anime":
-            categorized = self._tv_category_flag
+        category_kind = "tv" if action == "directory" and kind == "anime" else kind
+        categorized = self._uses_category(category_kind)
         fields = {
             "title": media.title,
             "original_name": media.org_string, "rev_name": media.rev_string,
@@ -520,9 +516,7 @@ class FileTransfer:
             return self._media_target("directory", meta_info, dest)["directory"] or None
 
     def library_inventory_query(self, media, totals=None, local_season=None, local_only=False):
-        movie = media.type == MediaType.MOVIE
-        enabled = self._movie_category_flag if movie else (
-            self._anime_category_flag if media.type == MediaType.ANIME else self._tv_category_flag)
+        enabled = self._uses_category(media.type.name.lower())
         bounds = {"season": media.begin_season, "endSeason": media.end_season,
                   "episode": media.begin_episode, "endEpisode": media.end_episode}
         if local_only:
@@ -537,7 +531,7 @@ class FileTransfer:
                               "audioCodec": media.audio_encode, "episodes": bounds},
                  "totals": {str(k): int(v) for k, v in (totals or {}).items() if v}}
         media_config = Config().get_config("media") or {}
-        template = media_config.get("movie_name_format" if movie else "tv_name_format") or ""
+        template = media_config.get("movie_name_format" if media.type == MediaType.MOVIE else "tv_name_format") or ""
         directory = template.rpartition("/")[0]
         extras = ("original_name", "rev_name", "edition", "part", "episode", "season_episode",
                   "episode_title", "rating", "rating_short", "rating_long")

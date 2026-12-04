@@ -109,7 +109,7 @@ func InitializeCredentials(path string) error {
 	if err != nil || !bytes.Equal(current, original) {
 		return errors.New("configuration changed during initialization")
 	}
-	if err := atomicWrite(path, updated, mode); err != nil {
+	if err := WriteAtomic(path, updated, mode); err != nil {
 		return err
 	}
 	return syncConfigDirectory(filepath.Dir(path))

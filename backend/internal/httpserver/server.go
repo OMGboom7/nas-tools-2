@@ -1106,6 +1106,14 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
+	if nativeAuth != nil && nativeConfig != nil {
+		categories := mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}
+		for _, op := range []string{"get_categories", "get_category_config", "update_category_config"} {
+			commandHandlers[op] = categories.policyHandler(nativeAuth, op)
+		}
+		mux.HandleFunc("GET /api/v1/media/category/current", categories.policyHandler(nativeAuth, "current"))
+		mux.HandleFunc("POST /api/v1/media/category/select", categories.policyHandler(nativeAuth, "select"))
+	}
 	if nativeAuth != nil && nativeFilters != nil {
 		api := filterConfigurationAPI{store: nativeFilters, authentication: nativeAuth}
 		for command := range filterPageActions {

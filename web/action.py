@@ -34,7 +34,7 @@ from app.helper.db_helper import SearchResultsUnavailable
 from app.helper.meta_helper import manage_recognition_cache
 from app.helper import RssHelper
 from app.indexer import Indexer
-from app.media import Category, Media, Scraper
+from app.media import Media, Scraper
 from app.media.meta import MetaInfo
 from app.mediaserver import MediaServer
 from app.message import Message, MessageCenter
@@ -53,7 +53,7 @@ from app.utils import StringUtils, RequestUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
 from app.utils.types import RmtMode, OsType, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
     EventType, SystemConfigKey, RssType
-from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper
+from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message, start_media_message
 from web.backend.pro_user import ProUser
 from web.backend.web_utils import WebUtils
@@ -261,8 +261,8 @@ class WebAction:
             "get_plugin_page": self.get_plugin_page,
             "get_plugin_state": self.get_plugin_state,
             "get_plugins_conf": self.get_plugins_conf,
-            "update_category_config": self.update_category_config,
-            "get_category_config": self.get_category_config,
+            "update_category_config": partial(media_category, "update_category_config"),
+            "get_category_config": partial(media_category, "get_category_config"),
             "get_system_processes": self.get_system_processes,
             "run_plugin_method": self.run_plugin_method,
             "get_library_resume": self.__get_resume,
@@ -2594,13 +2594,7 @@ class WebAction:
 
     @staticmethod
     def get_categories(data):
-        if data.get("type") == "电影":
-            categories = Category().movie_categorys
-        elif data.get("type") == "电视剧":
-            categories = Category().tv_categorys
-        else:
-            categories = Category().anime_categorys
-        return {"code": 0, "category": list(categories), "id": data.get("id"), "value": data.get("value")}
+        return media_category("get_categories", data)
 
     @staticmethod
     def __delete_rss_history(data):
@@ -3919,37 +3913,6 @@ class WebAction:
                 return {"code": 409, "msg": "插件配置已变化，请刷新后重试"}
             raise
         return {"code": 0, "result": Plugins}
-
-    @staticmethod
-    def update_category_config(data):
-        """
-        保存二级分类配置
-        """
-        text = data.get("config") or ''
-        # 保存配置
-        category_path = Config().category_path
-        if category_path:
-            with open(category_path, "w", encoding="utf-8") as f:
-                f.write(text)
-        return {"code": 0, "msg": "保存成功"}
-
-    @staticmethod
-    def get_category_config(data):
-        """
-        获取二级分类配置
-        """
-        category_name = data.get("category_name")
-        if not category_name:
-            return {"code": 1, "msg": "请输入二级分类策略名称"}
-        if category_name == "config":
-            return {"code": 1, "msg": "非法二级分类策略名称"}
-        category_path = os.path.join(Config().get_config_path(), f"{category_name}.yaml")
-        if not os.path.exists(category_path):
-            return {"code": 1, "msg": "请保存生成配置文件"}
-        # 读取category配置文件数据
-        with open(category_path, "r", encoding="utf-8") as f:
-            category_text = f.read()
-        return {"code": 0, "text": category_text}
 
     @staticmethod
     def backup(full_backup=False, bk_path=None):

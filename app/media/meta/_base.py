@@ -4,8 +4,7 @@ from functools import lru_cache
 
 import cn2an
 import regex as re
-from config import ANIME_GENREIDS, DEFAULT_TMDB_IMAGE, Config, run_go_helper
-from app.media.category import Category
+from config import ANIME_GENREIDS, DEFAULT_TMDB_IMAGE, Config, run_go_helper, media_category
 from app.utils import StringUtils, ExceptionUtils
 from app.utils.types import MediaType
 
@@ -21,7 +20,6 @@ class MetaBase(object):
     媒体信息基类
     """
     proxies = None
-    category_handler = None
     # 是否处理的文件
     fileflag = False
     # 需要处理的文件路径，如果有
@@ -171,7 +169,6 @@ class MetaBase(object):
                  en_name=None,
                  tmdb_id=None,
                  imdb_id=None):
-        self.category_handler = Category()
         if not title:
             return
         self.org_string = title
@@ -589,7 +586,6 @@ class MetaBase(object):
             self.release_date = info.get('release_date')
             if self.release_date:
                 self.year = self.release_date[0:4]
-            self.category = self.category_handler.get_movie_category(info)
         else:
             self.title = info.get('name')
             self.original_title = info.get('original_name')
@@ -597,10 +593,10 @@ class MetaBase(object):
             self.release_date = info.get('first_air_date')
             if self.release_date:
                 self.year = self.release_date[0:4]
-            if self.type == MediaType.TV:
-                self.category = self.category_handler.get_tv_category(info)
-            else:
-                self.category = self.category_handler.get_anime_category(info)
+        category = media_category("match", {"type": self.type.value, "info": info})
+        if category["code"]:
+            raise ValueError(category["msg"])
+        self.category = category["category"]
         self.poster_path = Config().get_tmdbimage_url(info.get('poster_path')) \
             if info.get('poster_path') else ""
         self.backdrop_path = Config().get_tmdbimage_url(info.get('backdrop_path')) \

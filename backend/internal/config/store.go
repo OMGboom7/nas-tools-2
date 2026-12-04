@@ -153,16 +153,17 @@ func (store *Store) write(root *yaml.Node, original []byte, mode os.FileMode) er
 	if err != nil {
 		return fmt.Errorf("encode application config: %w", err)
 	}
-	if err := atomicWrite(store.path+".bak", original, mode); err != nil {
+	if err := WriteAtomic(store.path+".bak", original, mode); err != nil {
 		return fmt.Errorf("backup application config: %w", err)
 	}
-	if err := atomicWrite(store.path, updated, mode); err != nil {
+	if err := WriteAtomic(store.path, updated, mode); err != nil {
 		return fmt.Errorf("write application config: %w", err)
 	}
 	return nil
 }
 
-func atomicWrite(path string, contents []byte, mode os.FileMode) error {
+// WriteAtomic publishes complete configuration bytes using a same-directory rename.
+func WriteAtomic(path string, contents []byte, mode os.FileMode) error {
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".nastool-config-*")
 	if err != nil {
 		return err

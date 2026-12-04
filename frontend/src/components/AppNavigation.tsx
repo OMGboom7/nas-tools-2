@@ -63,11 +63,14 @@ export function AppNavigation({ user, currentPath, onNavigate }: AppNavigationPr
             </button>
           );
         })}
-        {String(user.userid) === "0" && <a href="/filterrule" onClick={event => navigate(event, "/filterrule")}
-          className={`nav-item ${currentPath === "/filterrule" ? "is-active" : ""}`}
-          aria-current={currentPath === "/filterrule" ? "page" : undefined}>
-          <span className="nav-item__mark" aria-hidden="true">≡</span><span>筛选规则</span>
-        </a>}
+        {String(user.userid) === "0" && [
+          { path: "/filterrule", label: "筛选规则", mark: "≡" },
+          { path: "/media-category", label: "媒体分类", mark: "▤" },
+        ].map(item => <a key={item.path} href={item.path} onClick={event => navigate(event, item.path)}
+          className={`nav-item ${currentPath === item.path ? "is-active" : ""}`}
+          aria-current={currentPath === item.path ? "page" : undefined}>
+          <span className="nav-item__mark" aria-hidden="true">{item.mark}</span><span>{item.label}</span>
+        </a>)}
       </nav>
 
       <div className="sidebar__account">

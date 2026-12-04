@@ -407,6 +407,17 @@ func main() {
 		}
 		return
 	}
+	if (len(os.Args) == 3 || len(os.Args) == 4) && os.Args[1] == "media-category" {
+		template := os.Getenv("NASTOOL_DEFAULT_CATEGORY")
+		if template == "" && len(os.Args) == 4 {
+			template = os.Args[3]
+		}
+		if err := httpserver.MediaCategoryCommand(context.Background(), config.ApplicationPath(), template, os.Args[2], os.Stdin, os.Stdout); err != nil {
+			slog.Error("media category unavailable")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "filter-page" {
 		if err := httpserver.FilterPageCommand(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin, os.Stdout); err != nil {
 			slog.Error("filter page operation unavailable")

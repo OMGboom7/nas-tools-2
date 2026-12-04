@@ -1421,6 +1421,8 @@
     ajax_post("get_category_config", {"category_name": category_name}, function (ret) {
       if (ret.code === 0) {
         category_editor.setValue(ret.text);
+        category_editor.policyName = ret.category_name;
+        category_editor.policyRevision = ret.revision;
         $("#modal-library-category").modal('show');
       } else {
         show_warning_modal(ret.msg);
@@ -1431,8 +1433,9 @@
   // 保存二级分类配置
   function save_category_config() {
     const value = category_editor.getValue();
-    const params = {"config": value};
+    const params = {"config": value, "category_name": category_editor.policyName, "revision": category_editor.policyRevision};
     ajax_post("update_category_config", params, function (ret) {
+      if (ret.code !== 0) return show_warning_modal(ret.msg);
       $("#modal-library-category").modal('hide');
     });
   }

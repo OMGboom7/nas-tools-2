@@ -2097,3 +2097,33 @@ export async function filterRuleRequest<T>(token: string, action: string, fields
   if (!result.success || result.code !== 0 || !result.data) throw new ApiError(result.message || "筛选规则请求失败", result.code);
   return result.data;
 }
+
+export type CategoryPolicy = { category_name: string; text: string; revision?: string };
+
+async function categoryPolicyRequest(token: string, url: string, payload?: object) {
+  const response = await fetch(url, {
+    method: payload ? "POST" : "GET", headers: { Authorization: token, "Content-Type": "application/json" },
+    body: payload ? JSON.stringify(payload) : undefined,
+  });
+  const result = await response.json();
+  if (!response.ok || result.code !== 0) throw new ApiError(result.msg || result.message || "分类配置请求失败", response.ok ? result.code : response.status);
+  return result;
+}
+
+export async function readCategoryPolicy(token: string): Promise<CategoryPolicy> {
+  const result = await categoryPolicyRequest(token, "/api/v1/media/category/current");
+  if (typeof result.category_name !== "string" || typeof result.text !== "string") throw new ApiError("无法读取分类配置");
+  return result;
+}
+
+export async function selectCategoryPolicy(token: string, name: string) {
+  await categoryPolicyRequest(token, "/api/v1/media/category/select", { category_name: name });
+}
+
+export async function saveCategoryPolicy(token: string, current: CategoryPolicy, text: string): Promise<string> {
+  const result = await categoryPolicyRequest(token, "/do", { cmd: "update_category_config", data: {
+    category_name: current.category_name, revision: current.revision, config: text,
+  } });
+  if (typeof result.revision !== "string" || !result.revision) throw new ApiError("保存结果无法确认，请重新读取");
+  return result.revision;
+}

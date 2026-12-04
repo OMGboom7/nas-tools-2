@@ -1,13 +1,12 @@
 import os
 
 from app.filetransfer import FileTransfer
-from app.media import Category
 from app.mediaserver import MediaServer
 from app.plugins import EventHandler
 from app.plugins.modules._base import _IPluginModule
 from app.utils import SystemUtils
 from app.utils.types import EventType, MediaServerType, MediaType
-from config import RMT_FAVTYPE, Config
+from config import RMT_FAVTYPE, Config, category_names
 
 
 class MovieLike(_IPluginModule):
@@ -44,12 +43,10 @@ class MovieLike(_IPluginModule):
 
     mediaserver = None
     filetransfer = None
-    category = None
 
     def init_config(self, config: dict = None):
         self.mediaserver = MediaServer()
         self.filetransfer = FileTransfer()
-        self.category = Category()
         if config:
             self._enable = config.get("enable")
             self._dir_name = config.get("dir_name")
@@ -202,7 +199,7 @@ class MovieLike(_IPluginModule):
         movie_type = os.path.basename(os.path.dirname(movie_dir))
         if movie_type == self._dir_name:
             return
-        if movie_type not in self.category.movie_categorys:
+        if movie_type not in category_names("电影"):
             return
         # 电影名
         movie_name = os.path.basename(movie_dir)
