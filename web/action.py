@@ -52,7 +52,7 @@ from app.utils import StringUtils, RequestUtils, PathUtils, \
 from app.utils.types import RmtMode, OsType, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
     EventType, SystemConfigKey
 from app.message.message import notification_page
-from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management
+from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management, download_settings
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message, start_media_message
 from web.backend.pro_user import ProUser
 from web.backend.web_utils import WebUtils
@@ -2397,43 +2397,15 @@ class WebAction:
 
     @staticmethod
     def __get_download_setting(data):
-        sid = data.get("sid")
-        if sid:
-            download_setting = Downloader().get_download_setting(sid=sid)
-        else:
-            download_setting = list(
-                Downloader().get_download_setting().values())
-        return {"code": 0, "data": download_setting}
+        return download_settings("get_download_setting", data)
 
     @staticmethod
     def __update_download_setting(data):
-        sid = data.get("sid")
-        name = data.get("name")
-        category = data.get("category")
-        tags = data.get("tags")
-        is_paused = data.get("is_paused")
-        upload_limit = data.get("upload_limit")
-        download_limit = data.get("download_limit")
-        ratio_limit = data.get("ratio_limit")
-        seeding_time_limit = data.get("seeding_time_limit")
-        downloader = data.get("downloader")
-        Downloader().update_download_setting(sid=sid,
-                                             name=name,
-                                             category=category,
-                                             tags=tags,
-                                             is_paused=is_paused,
-                                             upload_limit=upload_limit or 0,
-                                             download_limit=download_limit or 0,
-                                             ratio_limit=ratio_limit or 0,
-                                             seeding_time_limit=seeding_time_limit or 0,
-                                             downloader=downloader)
-        return {"code": 0}
+        return download_settings("update_download_setting", data)
 
     @staticmethod
     def __delete_download_setting(data):
-        sid = data.get("sid")
-        Downloader().delete_download_setting(sid=sid)
-        return {"code": 0}
+        return download_settings("delete_download_setting", data)
 
     @staticmethod
     def __get_indexers():
@@ -2444,15 +2416,7 @@ class WebAction:
 
     @staticmethod
     def __get_download_dirs(data):
-        """
-        获取下载目录
-        """
-        sid = data.get("sid")
-        site = data.get("site")
-        if not sid and site:
-            sid = Sites().get_site_download_setting(site_name=site)
-        dirs = Downloader().get_download_dirs(setting=sid)
-        return {"code": 0, "paths": dirs}
+        return download_settings("get_download_dirs", data)
 
     @staticmethod
     def __update_sites_cookie_ua(data):
@@ -2515,6 +2479,8 @@ class WebAction:
         value = data.get("value")
         if not key or not value:
             return {"code": 1}
+        if key == "DefaultDownloadSetting":
+            return download_settings("default_download_setting", {"sid": value})
         try:
             SystemConfig().set(key=key, value=value)
             return {"code": 0}

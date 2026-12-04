@@ -76,6 +76,16 @@ func (store *Store) List(ctx context.Context) ([]Site, error) {
 	return ListIn(ctx, store.database)
 }
 
+// NoteByName reads the preferred matching site's settings without its credentials.
+func (store *Store) NoteByName(ctx context.Context, name string) (string, error) {
+	var note string
+	err := store.database.QueryRowContext(ctx, "SELECT COALESCE(NOTE,'') FROM CONFIG_SITE WHERE NAME=? ORDER BY CAST(PRI AS INTEGER), ID LIMIT 1", name).Scan(&note)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return note, err
+}
+
 // ListIn reads the same ordered site projection within a caller's transaction.
 func ListIn(ctx context.Context, db interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)

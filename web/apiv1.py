@@ -662,7 +662,7 @@ class DownloadConfigUpdate(ClientResource):
     parser.add_argument('is_paused', type=int, help='动作（0-添加后开始/1-添加后暂停）', location='form')
     parser.add_argument('upload_limit', type=int, help='上传速度限制', location='form')
     parser.add_argument('download_limit', type=int, help='下载速度限制', location='form')
-    parser.add_argument('ratio_limit', type=int, help='分享率限制', location='form')
+    parser.add_argument('ratio_limit', type=float, help='分享率限制', location='form')
     parser.add_argument('seeding_time_limit', type=int, help='做种时间限制', location='form')
     parser.add_argument('downloader', type=str, help='下载器（Qbittorrent/Transmission）', location='form')
 
@@ -704,6 +704,8 @@ class DownloadConfigList(ClientResource):
 class DownloadConfigDirectory(ClientResource):
     parser = reqparse.RequestParser()
     parser.add_argument('sid', type=str, help='下载设置ID', location='form')
+
+    parser.add_argument('site', type=str, help='站点名称', location='form')
 
     @download.doc(parser=parser)
     def post(self):

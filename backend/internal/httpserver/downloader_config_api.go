@@ -6,15 +6,18 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/0xforee/nas-tools/backend/internal/downloaderconfig"
+	"github.com/0xforee/nas-tools/backend/internal/siteconfig"
 	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 )
 
 type downloaderConfigurationAPI struct {
+	sites          *siteconfig.Store
 	store          *downloaderconfig.Store
 	system         *systemconfig.Store
 	authentication *nativeAuthentication
@@ -168,151 +171,57 @@ func (api downloaderConfigurationAPI) setFlag(response http.ResponseWriter, requ
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": map[string]any{}})
 }
 
-func (api downloaderConfigurationAPI) settings(response http.ResponseWriter, request *http.Request) {
-	if !api.requireAdministrator(response, request) {
-		return
-	}
-	request.Body = http.MaxBytesReader(response, request.Body, 8<<10)
-	if err := request.ParseForm(); err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "下载设置查询格式错误")
-		return
-	}
-	rawID := strings.TrimSpace(request.Form.Get("sid"))
-	if rawID != "" {
-		item, err := api.downloadSetting(request.Context(), rawID)
-		if errors.Is(err, downloaderconfig.ErrSettingNotFound) {
-			item = map[string]any{}
-		} else if err != nil {
-			writeAPIError(response, http.StatusBadRequest, 400, "下载设置读取失败")
-			return
-		}
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": map[string]any{"data": item}})
-		return
-	}
-	items, err := api.store.ListSettings(request.Context())
-	if err != nil {
-		writeAPIError(response, http.StatusInternalServerError, 1, "下载设置列表读取失败")
-		return
-	}
-	result := make([]map[string]any, 0, len(items)+1)
-	preset, err := api.downloadSetting(request.Context(), "-1")
-	if err != nil {
-		writeAPIError(response, http.StatusInternalServerError, 1, "预设下载设置读取失败")
-		return
-	}
-	result = append(result, preset)
-	for _, item := range items {
-		result = append(result, api.downloadSettingRecord(request.Context(), item))
-	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": map[string]any{"data": result}})
-}
-
-func (api downloaderConfigurationAPI) upsertSetting(response http.ResponseWriter, request *http.Request) {
-	if !api.requireAdministrator(response, request) {
-		return
-	}
-	request.Body = http.MaxBytesReader(response, request.Body, 32<<10)
-	if err := request.ParseForm(); err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "下载设置格式错误")
-		return
-	}
+func (api downloaderConfigurationAPI) saveSetting(ctx context.Context, form url.Values) (map[string]any, *filterFailure) {
 	item := downloaderconfig.DownloadSetting{
-		Name: strings.TrimSpace(request.Form.Get("name")), Category: strings.TrimSpace(request.Form.Get("category")),
-		Tags: strings.TrimSpace(request.Form.Get("tags")), DownloaderID: strings.TrimSpace(request.Form.Get("downloader")),
+		Name: strings.TrimSpace(form.Get("name")), Category: strings.TrimSpace(form.Get("category")),
+		Tags: strings.TrimSpace(form.Get("tags")), DownloaderID: strings.TrimSpace(form.Get("downloader")),
 	}
 	if item.Name == "" || len(item.Name) > 128 {
-		writeAPIError(response, http.StatusBadRequest, 400, "下载设置名称不能为空")
-		return
+		return nil, &filterFailure{400, "下载设置名称不能为空"}
 	}
-	if rawID := strings.TrimSpace(request.Form.Get("sid")); rawID != "" {
-		item.ID, _ = strconv.ParseInt(rawID, 10, 64)
-		if item.ID <= 0 {
-			writeAPIError(response, http.StatusBadRequest, 400, "下载设置 ID 格式错误")
-			return
+	if rawID := strings.TrimSpace(form.Get("sid")); rawID != "" {
+		id, err := strconv.ParseInt(rawID, 10, 64)
+		item.ID = id
+		if err != nil || id <= 0 {
+			return nil, &filterFailure{400, "下载设置 ID 格式错误"}
 		}
 	}
 	var ok bool
-	if item.Paused, ok = optionalNonNegativeInt(request.Form.Get("is_paused")); !ok || item.Paused > 1 {
-		writeAPIError(response, http.StatusBadRequest, 400, "暂停状态格式错误")
-		return
+	if item.Paused, ok = optionalNonNegativeInt(form.Get("is_paused")); !ok || item.Paused > 1 {
+		return nil, &filterFailure{400, "暂停状态格式错误"}
 	}
-	if item.UploadLimit, ok = optionalNonNegativeInt(request.Form.Get("upload_limit")); !ok {
-		writeAPIError(response, http.StatusBadRequest, 400, "上传限速格式错误")
-		return
+	if item.UploadLimit, ok = optionalNonNegativeInt(form.Get("upload_limit")); !ok {
+		return nil, &filterFailure{400, "上传限速格式错误"}
 	}
-	if item.DownloadLimit, ok = optionalNonNegativeInt(request.Form.Get("download_limit")); !ok {
-		writeAPIError(response, http.StatusBadRequest, 400, "下载限速格式错误")
-		return
+	if item.DownloadLimit, ok = optionalNonNegativeInt(form.Get("download_limit")); !ok {
+		return nil, &filterFailure{400, "下载限速格式错误"}
 	}
-	if item.SeedingTimeLimit, ok = optionalNonNegativeInt(request.Form.Get("seeding_time_limit")); !ok {
-		writeAPIError(response, http.StatusBadRequest, 400, "做种时间格式错误")
-		return
+	if item.SeedingTimeLimit, ok = optionalNonNegativeInt(form.Get("seeding_time_limit")); !ok {
+		return nil, &filterFailure{400, "做种时间格式错误"}
 	}
-	ratio, err := optionalNonNegativeFloat(request.Form.Get("ratio_limit"))
-	if err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "分享率格式错误")
-		return
+	ratio, err := optionalNonNegativeFloat(form.Get("ratio_limit"))
+	if err != nil || math.Round(ratio*100) >= float64(math.MaxInt) {
+		return nil, &filterFailure{400, "分享率格式错误"}
 	}
 	item.RatioLimit = int(math.Round(ratio * 100))
 	if item.DownloaderID != "" {
 		downloaderID, err := strconv.ParseInt(item.DownloaderID, 10, 64)
 		if err != nil || downloaderID <= 0 {
-			writeAPIError(response, http.StatusBadRequest, 400, "下载器 ID 格式错误")
-			return
+			return nil, &filterFailure{400, "下载器 ID 格式错误"}
 		}
-		if _, err := api.store.Get(request.Context(), downloaderID); err != nil {
-			writeAPIError(response, http.StatusBadRequest, 400, "下载器不存在")
-			return
+		if _, err := api.store.Get(ctx, downloaderID); err != nil {
+			return nil, &filterFailure{400, "下载器不存在"}
 		}
 	}
-	if _, err := api.store.UpsertSetting(request.Context(), item); err != nil {
+	saved, err := api.store.UpsertSetting(ctx, item)
+	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, downloaderconfig.ErrSettingNotFound) {
 			status = http.StatusNotFound
 		}
-		writeAPIError(response, status, 1, "下载设置保存失败")
-		return
+		return nil, &filterFailure{status, "下载设置保存失败"}
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": map[string]any{}})
-}
-
-func (api downloaderConfigurationAPI) deleteSetting(response http.ResponseWriter, request *http.Request) {
-	if !api.requireAdministrator(response, request) {
-		return
-	}
-	request.Body = http.MaxBytesReader(response, request.Body, 8<<10)
-	if err := request.ParseForm(); err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "下载设置删除格式错误")
-		return
-	}
-	id, err := strconv.ParseInt(strings.TrimSpace(request.Form.Get("sid")), 10, 64)
-	if err != nil || id <= 0 {
-		writeAPIError(response, http.StatusBadRequest, 400, "下载设置 ID 格式错误")
-		return
-	}
-	if err := api.store.DeleteSetting(request.Context(), id); err != nil {
-		writeAPIError(response, http.StatusNotFound, 404, "下载设置不存在")
-		return
-	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": map[string]any{}})
-}
-
-func (api downloaderConfigurationAPI) directories(response http.ResponseWriter, request *http.Request) {
-	if !api.requireAdministrator(response, request) {
-		return
-	}
-	request.Body = http.MaxBytesReader(response, request.Body, 8<<10)
-	if err := request.ParseForm(); err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "保存目录查询格式错误")
-		return
-	}
-	settingID := strings.TrimSpace(request.Form.Get("sid"))
-	paths, err := nativeDownloadSavePaths(request.Context(), api.store, api.system, settingID)
-	if err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "下载设置不存在")
-		return
-	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": map[string]any{"paths": paths}})
+	return map[string]any{"id": saved.ID}, nil
 }
 
 func (api downloaderConfigurationAPI) downloadSetting(ctx context.Context, rawID string) (map[string]any, error) {
@@ -324,11 +233,13 @@ func (api downloaderConfigurationAPI) downloadSetting(ctx context.Context, rawID
 		preset := map[string]any{
 			"id": -1, "name": "预设", "category": "", "tags": "NASTOOL", "is_paused": 0,
 			"upload_limit": 0, "download_limit": 0, "ratio_limit": 0, "seeding_time_limit": 0,
-			"downloader": defaultDownloader, "downloader_name": "", "downloader_type": "",
+			"downloader": "", "downloader_name": "", "downloader_type": "",
 		}
 		if id, err := strconv.ParseInt(defaultDownloader, 10, 64); err == nil {
 			if downloader, err := api.store.Get(ctx, id); err == nil {
-				preset["downloader_name"], preset["downloader_type"] = downloader.Name, downloader.Type
+				preset["downloader"], preset["downloader_name"], preset["downloader_type"] = defaultDownloader, downloader.Name, downloader.Type
+			} else if !errors.Is(err, downloaderconfig.ErrNotFound) {
+				return nil, err
 			}
 		}
 		return preset, nil
@@ -341,22 +252,28 @@ func (api downloaderConfigurationAPI) downloadSetting(ctx context.Context, rawID
 	if err != nil {
 		return nil, err
 	}
-	return api.downloadSettingRecord(ctx, item), nil
+	return api.downloadSettingRecord(ctx, item)
 }
 
-func (api downloaderConfigurationAPI) downloadSettingRecord(ctx context.Context, item downloaderconfig.DownloadSetting) map[string]any {
+func (api downloaderConfigurationAPI) downloadSettingRecord(ctx context.Context, item downloaderconfig.DownloadSetting) (map[string]any, error) {
 	downloaderName, downloaderType := "", ""
 	if id, err := strconv.ParseInt(item.DownloaderID, 10, 64); err == nil {
 		if downloader, err := api.store.Get(ctx, id); err == nil {
 			downloaderName, downloaderType = downloader.Name, downloader.Type
+		} else if errors.Is(err, downloaderconfig.ErrNotFound) {
+			item.DownloaderID = ""
+		} else {
+			return nil, err
 		}
+	} else {
+		item.DownloaderID = ""
 	}
 	return map[string]any{
 		"id": item.ID, "name": item.Name, "category": item.Category, "tags": item.Tags,
 		"is_paused": item.Paused, "upload_limit": item.UploadLimit, "download_limit": item.DownloadLimit,
 		"ratio_limit": float64(item.RatioLimit) / 100, "seeding_time_limit": item.SeedingTimeLimit,
 		"downloader": item.DownloaderID, "downloader_name": downloaderName, "downloader_type": downloaderType,
-	}
+	}, nil
 }
 
 func nativeDownloadSettingOptions(ctx context.Context, store *downloaderconfig.Store) ([]subscriptionOption, error) {
@@ -376,9 +293,10 @@ func nativeDownloadSettingOptions(ctx context.Context, store *downloaderconfig.S
 func nativeDownloadSavePaths(ctx context.Context, store *downloaderconfig.Store, system *systemconfig.Store, settingID string) ([]string, error) {
 	api := downloaderConfigurationAPI{store: store, system: system}
 	if settingID == "" {
-		settingID, _ = system.Get(ctx, "DefaultDownloadSetting")
-		if settingID == "" {
-			settingID = "-1"
+		var err error
+		settingID, err = api.defaultSettingID(ctx)
+		if err != nil {
+			return nil, err
 		}
 	}
 	setting, err := api.downloadSetting(ctx, settingID)

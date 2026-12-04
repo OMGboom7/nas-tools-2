@@ -170,6 +170,12 @@ func (s pluginService) legacyCommandRoutes(commands map[string]http.HandlerFunc,
 		if s.pluginCommand(w, r, envelope.Cmd, envelope.Data) {
 			return
 		}
+		if envelope.Cmd == "set_system_config" {
+			var target struct{ Key string }
+			if json.Unmarshal(envelope.Data, &target) == nil && target.Key == "DefaultDownloadSetting" {
+				envelope.Cmd = "default_download_setting"
+			}
+		}
 		if handler := commands[envelope.Cmd]; handler != nil {
 			if envelope.Cmd == "get_plugins_conf" && len(envelope.Data) > 0 {
 				var input struct {
@@ -184,7 +190,7 @@ func (s pluginService) legacyCommandRoutes(commands map[string]http.HandlerFunc,
 					r.Form = r.PostForm
 				}
 			}
-			if envelope.Cmd == "name_test" || envelope.Cmd == "rule_test" || envelope.Cmd == "run_userrss" || envelope.Cmd == "rss_articles_download" || envelope.Cmd == "refresh_rss" || rssArticleCommands[envelope.Cmd] || rssManagementPaths[envelope.Cmd] != "" || subscriptionPageCommands[envelope.Cmd] || wordPageActions[envelope.Cmd] != "" || notificationPageOperations[envelope.Cmd] != nil || classicCategoryCommand(envelope.Cmd) || filterPageActions[envelope.Cmd] != "" || envelope.Cmd == "download" || envelope.Cmd == "download_link" || envelope.Cmd == "search" || envelope.Cmd == "sch" || envelope.Cmd == "test_connection" || envelope.Cmd == "get_recommend" || envelope.Cmd == "media_info" || envelope.Cmd == "search_media_infos" || envelope.Cmd == "start_mediasync" || envelope.Cmd == "person_medias" || envelope.Cmd == "media_person" || envelope.Cmd == "pt_info" || envelope.Cmd == "pt_start" || envelope.Cmd == "pt_stop" || envelope.Cmd == "pt_remove" || envelope.Cmd == "get_downloading" {
+			if isDownloadProfileCommand(envelope.Cmd) || envelope.Cmd == "name_test" || envelope.Cmd == "rule_test" || envelope.Cmd == "run_userrss" || envelope.Cmd == "rss_articles_download" || envelope.Cmd == "refresh_rss" || rssArticleCommands[envelope.Cmd] || rssManagementPaths[envelope.Cmd] != "" || subscriptionPageCommands[envelope.Cmd] || wordPageActions[envelope.Cmd] != "" || notificationPageOperations[envelope.Cmd] != nil || classicCategoryCommand(envelope.Cmd) || filterPageActions[envelope.Cmd] != "" || envelope.Cmd == "download" || envelope.Cmd == "download_link" || envelope.Cmd == "search" || envelope.Cmd == "sch" || envelope.Cmd == "test_connection" || envelope.Cmd == "get_recommend" || envelope.Cmd == "media_info" || envelope.Cmd == "search_media_infos" || envelope.Cmd == "start_mediasync" || envelope.Cmd == "person_medias" || envelope.Cmd == "media_person" || envelope.Cmd == "pt_info" || envelope.Cmd == "pt_start" || envelope.Cmd == "pt_stop" || envelope.Cmd == "pt_remove" || envelope.Cmd == "get_downloading" {
 				r.Body = io.NopCloser(bytes.NewReader(envelope.Data))
 				r.ContentLength = int64(len(envelope.Data))
 			} else {

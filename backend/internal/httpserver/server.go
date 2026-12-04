@@ -357,7 +357,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 			path: cfg.ApplicationConfigPath, system: nativeSystemConfig,
 		}
 		downloaderConfiguration := downloaderConfigurationAPI{
-			store: nativeDownloaders, system: nativeSystemConfig, authentication: nativeAuth,
+			store: nativeDownloaders, system: nativeSystemConfig, sites: nativeSites, authentication: nativeAuth,
 			client: &http.Client{Transport: transport}, legacyURL: cfg.LegacyBackendURL,
 		}
 		filterConfiguration := filterConfigurationAPI{store: nativeFilters, authentication: nativeAuth}
@@ -397,11 +397,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/download/client/delete", downloaderConfiguration.delete)
 		mux.HandleFunc("POST /api/v1/download/client/check", downloaderConfiguration.setFlag)
 		mux.HandleFunc("POST /api/v1/download/client/test", downloaderConfiguration.testConnection)
-		mux.HandleFunc("POST /api/v1/download/config/info", downloaderConfiguration.settings)
-		mux.HandleFunc("POST /api/v1/download/config/list", downloaderConfiguration.settings)
-		mux.HandleFunc("POST /api/v1/download/config/update", downloaderConfiguration.upsertSetting)
-		mux.HandleFunc("POST /api/v1/download/config/delete", downloaderConfiguration.deleteSetting)
-		mux.HandleFunc("POST /api/v1/download/config/directory", downloaderConfiguration.directories)
+		for path, command := range map[string]string{"info": "get_download_setting", "list": "get_download_setting", "update": "update_download_setting", "delete": "delete_download_setting", "directory": "get_download_dirs", "default": "default_download_setting"} {
+			mux.HandleFunc("POST /api/v1/download/config/"+path, downloaderConfiguration.profileForm(command))
+		}
 	}
 	dashboard := dashboardService{
 		client: &http.Client{Transport: transport},
@@ -1109,6 +1107,12 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/sync/directory/hardlink", plugins.hardlinkForm(dirHardlink, "dirpath"))
 	}
 	commandHandlers := map[string]http.HandlerFunc{"pt_info": downloads.serveProgress, "person_medias": mediaDetails.servePersonCredits, "media_person": mediaDetails.servePeople}
+	if nativeAuth != nil && nativeDownloaders != nil {
+		profiles := downloaderConfigurationAPI{store: nativeDownloaders, system: nativeSystemConfig, sites: nativeSites, authentication: nativeAuth}
+		for _, cmd := range []string{"get_download_setting", "update_download_setting", "delete_download_setting", "get_download_dirs", "default_download_setting"} {
+			commandHandlers[cmd] = profiles.profileHandler(cmd)
+		}
+	}
 	if nativeAuth != nil && nativeWords != nil {
 		commandHandlers["name_test"] = serviceDiagnostic(nameTest.testName).classic(nativeAuth)
 		commandHandlers["rule_test"] = serviceDiagnostic(ruleTest.testRule).classic(nativeAuth)

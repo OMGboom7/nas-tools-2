@@ -18,6 +18,7 @@ import { OrganizationPage } from "./pages/OrganizationPage";
 import { PluginsPage } from "./pages/PluginsPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SitesPage } from "./pages/SitesPage";
+import { DownloadSettingsPage } from "./pages/DownloadSettingsPage";
 import { ServicesPage } from "./pages/ServicesPage";
 import { SubscriptionsPage } from "./pages/SubscriptionsPage";
 import { SubscriptionCalendar } from "./components/SubscriptionCalendar";
@@ -178,6 +179,11 @@ export function App() {
   if ((path === "/services" || path === "/service") && session.user.userpris.includes("服务")) {
     return <ServicesPage session={session} currentPath="/services" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
+  }
+  if (path === "/download_setting" && String(session.user.userid) === "0") {
+    return <WorkspaceLayout user={session.user} currentPath={path} section="系统设置" page="下载设置" onNavigate={handleNavigate} onLogout={handleLogout}>
+      <DownloadSettingsPage key={session.token} token={session.token} onSessionExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
   }
   if (path === "/media-category" && String(session.user.userid) === "0") {
     return <WorkspaceLayout user={session.user} currentPath={path} section="系统设置" page="媒体分类" onNavigate={handleNavigate} onLogout={handleLogout}>

@@ -22,7 +22,7 @@ from app.sites import Sites
 from app.utils import Torrent, StringUtils, ExceptionUtils
 from app.utils.commons import singleton
 from app.utils.types import MediaType, DownloaderType, SearchType, RmtMode, EventType, SystemConfigKey
-from config import Config, go_helper_path, run_go_helper, PT_TAG, PT_TRANSFER_INTERVAL
+from config import Config, download_settings, go_helper_path, run_go_helper, PT_TAG, PT_TRANSFER_INTERVAL
 
 lock = Lock()
 client_lock = Lock()
@@ -35,7 +35,6 @@ class Downloader:
 
     _downloader_schema = []
     _download_order = None
-    _download_settings = {}
     _downloader_confs = {}
     _monitor_downloader_ids = []
     # 下载器ID-名称枚举类
@@ -119,48 +118,6 @@ class Downloader:
         pt = Config().get_config('pt')
         if pt:
             self._download_order = pt.get("download_order")
-        # 下载设置
-        self._download_settings = {
-            "-1": {
-                "id": -1,
-                "name": "预设",
-                "category": '',
-                "tags": PT_TAG,
-                "is_paused": 0,
-                "upload_limit": 0,
-                "download_limit": 0,
-                "ratio_limit": 0,
-                "seeding_time_limit": 0,
-                "downloader": "",
-                "downloader_name": "",
-                "downloader_type": ""
-            }
-        }
-        download_settings = self.dbhelper.get_download_setting()
-        for download_setting in download_settings:
-            downloader_id = download_setting.DOWNLOADER
-            download_conf = self._downloader_confs.get(str(downloader_id))
-            if download_conf:
-                downloader_name = download_conf.get("name")
-                downloader_type = download_conf.get("type")
-            else:
-                downloader_name = ""
-                downloader_type = ""
-                downloader_id = ""
-            self._download_settings[str(download_setting.ID)] = {
-                "id": download_setting.ID,
-                "name": download_setting.NAME,
-                "category": download_setting.CATEGORY,
-                "tags": download_setting.TAGS,
-                "is_paused": download_setting.IS_PAUSED,
-                "upload_limit": download_setting.UPLOAD_LIMIT,
-                "download_limit": download_setting.DOWNLOAD_LIMIT,
-                "ratio_limit": download_setting.RATIO_LIMIT / 100,
-                "seeding_time_limit": download_setting.SEEDING_TIME_LIMIT,
-                "downloader": downloader_id,
-                "downloader_name": downloader_name,
-                "downloader_type": downloader_type
-            }
         # 启动下载器监控服务
         self.start_service()
 
@@ -189,10 +146,10 @@ class Downloader:
         获取默认下载设置
         :return: 默认下载设置id
         """
-        default_download_setting_id = SystemConfig().get(SystemConfigKey.DefaultDownloadSetting) or "-1"
-        if not self._download_settings.get(default_download_setting_id):
-            default_download_setting_id = "-1"
-        return default_download_setting_id
+        result = download_settings("get_default_download_setting")
+        if result["code"] != 0:
+            raise RuntimeError(result["msg"])
+        return result["id"]
 
     def get_downloader_type(self, downloader_id=None):
         """
@@ -887,23 +844,6 @@ class Downloader:
 
         return ret_files
 
-    def get_download_dirs(self, setting=None):
-        """
-        返回下载器中设置的保存目录
-        """
-        if not setting:
-            setting = self.default_download_setting_id
-        # 查询下载设置
-        download_setting = self.get_download_setting(sid=setting)
-        downloader_conf = self.get_downloader_conf(download_setting.get("downloader"))
-        if not downloader_conf:
-            return []
-        downloaddir = downloader_conf.get("download_dir")
-        # 查询目录
-        save_path_list = [attr.get("save_path") for attr in downloaddir if attr.get("save_path")]
-        save_path_list.sort()
-        return list(set(save_path_list))
-
     def get_download_visit_dirs(self):
         """
         返回所有下载器中设置的访问目录
@@ -952,15 +892,12 @@ class Downloader:
         获取下载设置
         :return: 下载设置
         """
-        # 更新预设
-        preset_downloader_conf = self.get_downloader_conf(self.default_downloader_id)
-        if preset_downloader_conf:
-            self._download_settings["-1"]["downloader"] = self.default_downloader_id
-            self._download_settings["-1"]["downloader_name"] = preset_downloader_conf.get("name")
-            self._download_settings["-1"]["downloader_type"] = preset_downloader_conf.get("type")
-        if not sid:
-            return self._download_settings
-        return self._download_settings.get(str(sid)) or {}
+        result = download_settings("get_download_setting", {"sid": sid} if sid else {})
+        if result["code"] != 0:
+            raise RuntimeError(result["msg"])
+        if sid:
+            return result["data"]
+        return {str(item["id"]): item for item in result["data"]}
 
     def set_speed_limit(self, downloader_id=None, download_limit=None, upload_limit=None):
         """
@@ -1131,43 +1068,6 @@ class Downloader:
                                              only_nastool=only_nastool,
                                              enabled=enabled,
                                              match_path=match_path)
-        self.init_config()
-        return ret
-
-    def delete_download_setting(self, sid):
-        """
-        删除下载设置
-        """
-        ret = self.dbhelper.delete_download_setting(sid=sid)
-        self.init_config()
-        return ret
-
-    def update_download_setting(self,
-                                sid,
-                                name,
-                                category,
-                                tags,
-                                is_paused,
-                                upload_limit,
-                                download_limit,
-                                ratio_limit,
-                                seeding_time_limit,
-                                downloader):
-        """
-        更新下载设置
-        """
-        ret = self.dbhelper.update_download_setting(
-            sid=sid,
-            name=name,
-            category=category,
-            tags=tags,
-            is_paused=is_paused,
-            upload_limit=upload_limit,
-            download_limit=download_limit,
-            ratio_limit=ratio_limit,
-            seeding_time_limit=seeding_time_limit,
-            downloader=downloader
-        )
         self.init_config()
         return ret
 

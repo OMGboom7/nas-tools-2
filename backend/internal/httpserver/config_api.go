@@ -9,6 +9,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/autobackup"
 	"github.com/0xforee/nas-tools/backend/internal/config"
 	"github.com/0xforee/nas-tools/backend/internal/cookiecloud"
+	"github.com/0xforee/nas-tools/backend/internal/downloaderconfig"
 	"github.com/0xforee/nas-tools/backend/internal/organization"
 	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 )
@@ -39,7 +40,17 @@ func (api configurationAPI) setSystem(response http.ResponseWriter, request *htt
 		writeAPIError(response, http.StatusBadRequest, 400, "系统配置过长")
 		return
 	}
-	if err := api.system.Set(request.Context(), key, value); err != nil {
+	var err error
+	if key == "DefaultDownloadSetting" {
+		err = setDefaultDownloadSetting(request.Context(), api.system, value)
+		if errors.Is(err, downloaderconfig.ErrSettingNotFound) {
+			writeAPIError(response, 400, 400, "默认下载设置不存在")
+			return
+		}
+	} else {
+		err = api.system.Set(request.Context(), key, value)
+	}
+	if err != nil {
 		if errors.Is(err, systemconfig.ErrInvalidSetting) {
 			writeAPIError(response, http.StatusBadRequest, 400, "系统配置键和值不能为空")
 		} else {

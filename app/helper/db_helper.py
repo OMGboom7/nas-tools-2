@@ -492,65 +492,6 @@ class DbHelper:
             )
             
     @DbPersist(_db)
-    def delete_download_setting(self, sid):
-        """
-        删除下载设置
-        """
-        if not sid:
-            return
-        self._db.query(DOWNLOADSETTING).filter(DOWNLOADSETTING.ID == int(sid)).delete()
-
-    def get_download_setting(self, sid=None):
-        """
-        查询下载设置
-        """
-        if sid:
-            return self._db.query(DOWNLOADSETTING).filter(DOWNLOADSETTING.ID == int(sid)).all()
-        return self._db.query(DOWNLOADSETTING).all()
-
-    @DbPersist(_db)
-    def update_download_setting(self,
-                                sid,
-                                name,
-                                category,
-                                tags,
-                                is_paused,
-                                upload_limit,
-                                download_limit,
-                                ratio_limit,
-                                seeding_time_limit,
-                                downloader):
-        """
-        设置下载设置
-        """
-        if sid:
-            self._db.query(DOWNLOADSETTING).filter(DOWNLOADSETTING.ID == int(sid)).update(
-                {
-                    "NAME": name,
-                    "CATEGORY": category,
-                    "TAGS": tags,
-                    "IS_PAUSED": int(is_paused),
-                    "UPLOAD_LIMIT": int(float(upload_limit)),
-                    "DOWNLOAD_LIMIT": int(float(download_limit)),
-                    "RATIO_LIMIT": int(round(float(ratio_limit), 2) * 100),
-                    "SEEDING_TIME_LIMIT": int(float(seeding_time_limit)),
-                    "DOWNLOADER": downloader
-                }
-            )
-        else:
-            self._db.insert(DOWNLOADSETTING(
-                NAME=name,
-                CATEGORY=category,
-                TAGS=tags,
-                IS_PAUSED=int(is_paused),
-                UPLOAD_LIMIT=int(float(upload_limit)),
-                DOWNLOAD_LIMIT=int(float(download_limit)),
-                RATIO_LIMIT=int(round(float(ratio_limit), 2) * 100),
-                SEEDING_TIME_LIMIT=int(float(seeding_time_limit)),
-                DOWNLOADER=downloader
-            ))
-
-    @DbPersist(_db)
     def update_downloader(self,
                           did,
                           name,

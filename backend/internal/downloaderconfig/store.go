@@ -200,7 +200,13 @@ func (store *Store) UpsertSetting(ctx context.Context, item DownloadSetting) (Do
 }
 
 func (store *Store) DeleteSetting(ctx context.Context, id int64) error {
-	result, err := store.database.ExecContext(ctx, "DELETE FROM DOWNLOAD_SETTING WHERE ID = ?", id)
+	return DeleteSettingIn(ctx, store.database, id)
+}
+
+func DeleteSettingIn(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, id int64) error {
+	result, err := db.ExecContext(ctx, "DELETE FROM DOWNLOAD_SETTING WHERE ID = ?", id)
 	if err != nil {
 		return fmt.Errorf("delete download setting: %w", err)
 	}

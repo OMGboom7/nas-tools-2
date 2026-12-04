@@ -22,6 +22,14 @@ def run_go_helper(*args, payload=None, timeout=15):
                           stderr=subprocess.DEVNULL, check=True, timeout=timeout).stdout
 
 
+def download_settings(action, data=None):
+    try:
+        payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()
+        return json.loads(run_go_helper("download-settings", action, payload=payload, timeout=30))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"code": -1, "msg": "下载设置暂不可用"}
+
+
 def rss_management(action, data=None):
     timeout = {"worker-articles": 1270, "worker-downloads": 70, "rss_article_test": 70, "list_rss_articles": 35}.get(action, 30)
     return json.loads(run_go_helper("rss-management", action, payload=json.dumps(data or {}).encode(), timeout=timeout))

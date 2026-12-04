@@ -107,22 +107,6 @@ class DOWNLOADHISTORY(Base):
         return {c.name: getattr(self, c.name) for c in self.__table__.columns}
 
 
-class DOWNLOADSETTING(Base):
-    __tablename__ = 'DOWNLOAD_SETTING'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    NAME = Column(Text)
-    CATEGORY = Column(Text)
-    TAGS = Column(Text)
-    IS_PAUSED = Column(Integer)
-    UPLOAD_LIMIT = Column(Integer)
-    DOWNLOAD_LIMIT = Column(Integer)
-    RATIO_LIMIT = Column(Integer)
-    SEEDING_TIME_LIMIT = Column(Integer)
-    DOWNLOADER = Column(Text)
-    NOTE = Column(Text)
-
-
 class RSSTORRENTS(Base):
     __tablename__ = 'RSS_TORRENTS'
     __table_args__ = (
