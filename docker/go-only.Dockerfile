@@ -35,7 +35,9 @@ RUN git init ct2 \
     && git -C ct2 submodule update --init --depth=1 third_party/ruy third_party/spdlog third_party/cpu_features \
     && git -C ct2/third_party/ruy submodule update --init --depth=1 third_party/cpuinfo
 COPY backend/native/ct2-whisper/ helper/
+# The pinned spdlog uses fstat64, which musl exposes through this feature macro.
 RUN cmake -S helper -B out -G Ninja -DCT2_SOURCE=/build/ct2 \
+       -DCMAKE_CXX_FLAGS=-D_LARGEFILE64_SOURCE \
        -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
        -DBUILD_CLI=OFF -DBUILD_TESTS=OFF -DBUILD_SHARED_LIBS=OFF \
        -DWITH_MKL=OFF -DWITH_RUY=ON -DRUY_MINIMAL_BUILD=ON -DOPENMP_RUNTIME=COMP \

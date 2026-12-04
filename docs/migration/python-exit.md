@@ -29,9 +29,11 @@ make python-exit-status
 
 ## 无 Python 候选运行时
 
-`docker/go-only.Dockerfile` 仅复制 Go 二进制、React 构建产物和内置站点目录，不安装或启动 Python。`NASTOOL_DISABLE_LEGACY=true` 使 Go 对未迁移的 `/api/` 路由返回 `501`，显式旧接口调用也不会访问 Flask；它暴露功能缺口，不是完成迁移的证据。可用 `make go-only-build` 构建候选镜像，并以 `docker/compose.go-only.yml` 启动。现有 `config.yaml` 与数据库需挂载到 `/config`，且须可由容器内 UID 911 读取及写入；首次迁移会创建数据库备份。不要直接用候选镜像替换生产服务，直到完整退出门禁、镜像健康检查和关键流程回归通过。
+`docker/go-only.Dockerfile` 将 Go 服务、React 静态文件、原生媒体工具、站点目录、默认分类与数据库初始化脚本打入镜像。`NASTOOL_DISABLE_LEGACY=true` 关闭 Flask 回退。可用 `make go-only-build` 构建候选镜像，并以 `docker/compose.go-only.yml` 启动。现有 `config.yaml` 与数据库挂载到 `/config`，容器用户 UID 911 需要读写权限。首次迁移会创建数据库备份。
 
-目前只完成 Compose 配置校验、本地 Go/前端构建及“无旧服务请求”测试；候选镜像实际构建、启动和健康检查尚未验证。用户选择稍后自行启动 Docker，不由代理启动 Docker Desktop。
+2026-12-04 已在本机构建 Linux ARM64 候选镜像 `nas-tools:go-only-0a5c18f-ct2`（镜像 ID `6ac3e247b2dc`）。容器以 UID 911 在断网环境启动，首次启动和重启均通过 Docker 健康检查。验证了 React 旧书签、Go 登录、读取已有 RSS 解析器、新建解析器并在重启后读回。安装包、镜像文件和运行进程检查均未发现 Python 运行时或应用源码。
+
+使用临时配置卷中的旧格式测试数据完成升级。取出 `user.db` 和 `media.db` 的迁移前备份后，两份均通过 SQLite 完整性快检，并保留了原有测试记录。Linux AMD64 已验证 Go 程序构建，候选容器尚待实测。生产切换前仍需补齐旧网页操作、验收内置插件，并在真实 NAS 上验证升级与回滚。
 
 ## 当前基线
 
