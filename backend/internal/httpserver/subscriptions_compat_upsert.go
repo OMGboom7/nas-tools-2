@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -25,44 +26,9 @@ func (service subscriptionService) serveCompatSubscriptionUpsert(response http.R
 	if form == nil {
 		form = request.Form
 	}
-	kind := strings.ToUpper(strings.TrimSpace(form.Get("type")))
-	if kind == "电影" {
-		kind = "MOV"
-	} else if kind != "MOV" && kind != "" {
-		kind = "TV"
-	}
-	if kind == "" {
-		writeAPIError(response, http.StatusBadRequest, 400, "subscription type is required")
-		return
-	}
-	fuzzy, err := parseCompatSubscriptionFlag(form.Get("fuzzy_match"))
+	input, err := compatSubscriptionInput(form)
 	if err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid fuzzy matching flag")
-		return
-	}
-	overEdition, err := parseCompatSubscriptionFlag(form.Get("over_edition"))
-	if err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid edition flag")
-		return
-	}
-	input := subscriptionUpsertRequest{
-		ID: form.Get("rssid"), Name: form.Get("name"), Year: form.Get("year"), Type: kind,
-		Season: form.Get("season"), MediaID: form.Get("mediaid"), Keyword: form.Get("keyword"),
-		FuzzyMatch: fuzzy, OverEdition: overEdition,
-		RSSSites: splitCompatSubscriptionSites(form.Get("rss_sites")), SearchSites: splitCompatSubscriptionSites(form.Get("search_sites")),
-		Quality: form.Get("filter_restype"), Resolution: form.Get("filter_pix"), ReleaseGroup: form.Get("filter_team"),
-		FilterRule: form.Get("filter_rule"), Include: form.Get("filter_include"), Exclude: form.Get("filter_exclude"),
-		SavePath: form.Get("save_path"), DownloadSetting: form.Get("download_setting"),
-	}
-	if strings.HasPrefix(strings.TrimSpace(input.MediaID), "BG:") {
-		input.Type = "TV"
-	}
-	if input.TotalEpisodes, err = parseCompatSubscriptionNumber(form.Get("total_ep")); err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid episode total")
-		return
-	}
-	if input.CurrentEpisode, err = parseCompatSubscriptionNumber(form.Get("current_ep")); err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid current episode")
+		writeAPIError(response, 400, 400, err.Error())
 		return
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), 20*time.Second)
@@ -77,28 +43,10 @@ func (service subscriptionService) serveCompatSubscriptionUpsert(response http.R
 		writeAPIError(response, http.StatusBadRequest, 400, message)
 		return
 	}
-	var metadata *nativeSubscriptionMetadata
-	if !input.FuzzyMatch {
-		if input.MediaID == "" || strings.HasPrefix(input.MediaID, "BG:") || strings.HasPrefix(input.MediaID, "DB:") {
-			input, err = service.resolveNativeSubscriptionInput(ctx, input)
-			if err != nil {
-				if errors.Is(err, errInvalidSubscriptionSelector) {
-					writeAPIError(response, http.StatusBadRequest, 400, "invalid media ID")
-					return
-				}
-				writeAPIError(response, http.StatusBadGateway, 502, "TMDB subscription search is unavailable")
-				return
-			}
-			if input.MediaID == "" {
-				writeAPIError(response, http.StatusNotFound, 404, "matching media was not found")
-				return
-			}
-		}
-		metadata, err = service.fetchNativeSubscriptionMetadata(ctx, input)
-		if err != nil {
-			writeAPIError(response, http.StatusBadGateway, 502, "TMDB subscription metadata is unavailable")
-			return
-		}
+	input, metadata, failure := service.prepareSubscription(ctx, input)
+	if failure != nil {
+		writeAPIError(response, failure.status, failure.status, failure.message)
+		return
 	}
 	id, err := service.upsertNativeSubscription(ctx, input, metadata)
 	if err != nil {
@@ -115,6 +63,45 @@ func (service subscriptionService) serveCompatSubscriptionUpsert(response http.R
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "msg": "添加订阅成功", "page": form.Get("page"), "name": input.Name, "rssid": id})
+}
+
+func compatSubscriptionInput(form url.Values) (subscriptionUpsertRequest, error) {
+	kind := strings.ToUpper(strings.TrimSpace(form.Get("type")))
+	if kind == "电影" {
+		kind = "MOV"
+	} else if kind != "MOV" && kind != "" {
+		kind = "TV"
+	}
+	if kind == "" {
+		return subscriptionUpsertRequest{}, errors.New("subscription type is required")
+	}
+	fuzzy, err := parseCompatSubscriptionFlag(form.Get("fuzzy_match"))
+	if err != nil {
+		return subscriptionUpsertRequest{}, errors.New("invalid fuzzy matching flag")
+	}
+	overEdition, err := parseCompatSubscriptionFlag(form.Get("over_edition"))
+	if err != nil {
+		return subscriptionUpsertRequest{}, errors.New("invalid edition flag")
+	}
+	input := subscriptionUpsertRequest{
+		ID: form.Get("rssid"), Name: form.Get("name"), Year: form.Get("year"), Type: kind,
+		Season: form.Get("season"), MediaID: form.Get("mediaid"), Keyword: form.Get("keyword"),
+		FuzzyMatch: fuzzy, OverEdition: overEdition,
+		RSSSites: splitCompatSubscriptionSites(form.Get("rss_sites")), SearchSites: splitCompatSubscriptionSites(form.Get("search_sites")),
+		Quality: form.Get("filter_restype"), Resolution: form.Get("filter_pix"), ReleaseGroup: form.Get("filter_team"),
+		FilterRule: form.Get("filter_rule"), Include: form.Get("filter_include"), Exclude: form.Get("filter_exclude"),
+		SavePath: form.Get("save_path"), DownloadSetting: form.Get("download_setting"),
+	}
+	if strings.HasPrefix(strings.TrimSpace(input.MediaID), "BG:") {
+		input.Type = "TV"
+	}
+	if input.TotalEpisodes, err = parseCompatSubscriptionNumber(form.Get("total_ep")); err != nil {
+		return subscriptionUpsertRequest{}, errors.New("invalid episode total")
+	}
+	if input.CurrentEpisode, err = parseCompatSubscriptionNumber(form.Get("current_ep")); err != nil {
+		return subscriptionUpsertRequest{}, errors.New("invalid current episode")
+	}
+	return input, nil
 }
 
 func parseCompatSubscriptionFlag(value string) (bool, error) {

@@ -130,12 +130,17 @@ func classicSubscriptionDetail(kind string, row map[string]any, lookup subscript
 }
 
 var subscriptionPageCommands = map[string]bool{
+	"add_rss_media": true, "remove_rss_media": true,
 	"get_movie_rss_list": true, "get_tv_rss_list": true, "get_rss_history": true, "get_default_rss_setting": true,
 	"delete_rss_history": true, "re_rss_history": true, "truncate_rsshistory": true,
 }
 
 func (s subscriptionService) subscriptionPage(ctx context.Context, cmd string, data map[string]any) (map[string]any, error) {
 	switch cmd {
+	case "add_rss_media":
+		return s.addSubscriptionPage(ctx, data, nil)
+	case "remove_rss_media":
+		return s.removeSubscriptionPage(ctx, data)
 	case "get_movie_rss_list", "get_tv_rss_list", "get_rss_history":
 		db, err := s.openNativeSubscriptionDatabase(ctx)
 		if err != nil {
@@ -253,6 +258,22 @@ func SubscriptionPageCommand(ctx context.Context, path, catalog, cmd string, in 
 	}
 	return withMediaCatalog(path, func(api mediaTitleCatalog) error {
 		s := api.service
+		if cmd == "add_rss_media" {
+			ctx, cancel := context.WithTimeout(ctx, 50*time.Second)
+			defer cancel()
+			reply, err := s.addSubscriptionPage(ctx, data, &api)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(out).Encode(reply)
+		}
+		if cmd == "refresh-metadata" {
+			result, failure := s.refreshMetadata(ctx)
+			if failure != nil {
+				return errors.New(failure.message)
+			}
+			return json.NewEncoder(out).Encode(result)
+		}
 		if cmd == "get_movie_rss_list" || cmd == "get_tv_rss_list" {
 			s.catalogPath = catalog
 			s.sites, err = siteconfig.Open(s.databasePath)

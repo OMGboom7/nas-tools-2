@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/config"
+	"github.com/0xforee/nas-tools/backend/internal/recognitioncache"
 )
 
 func refreshFixture(t *testing.T, transport http.RoundTripper) (http.Handler, string, *sql.DB, string) {
@@ -52,7 +53,11 @@ func TestNativeSubscriptionRefreshPreservesProgressAndSettings(t *testing.T) {
 		}
 		return jsonResponse(r, `{"id":80,"name":"新剧名","first_air_date":"2025-01-01","seasons":[{"season_number":1,"episode_count":8}]}`), nil
 	})
-	handler, token, db, _ := refreshFixture(t, transport)
+	handler, token, db, cfg := refreshFixture(t, transport)
+	cachePath := filepath.Join(filepath.Dir(cfg), "user.db")
+	if _, err := recognitioncache.Run(t.Context(), cachePath, "put", recognitioncache.Request{Entries: map[string]recognitioncache.Entry{"changed": {"id": "70"}, "kept": {"id": "123"}}}, false); err != nil {
+		t.Fatal(err)
+	}
 	for _, statement := range []string{
 		`INSERT INTO RSS_MOVIES(ID,NAME,YEAR,TMDBID,STATE,FUZZY_MATCH,FILTER_INCLUDE,SAVE_PATH,NOTE) VALUES (1,'旧电影','2020','70','R',0,'keep-filter','/keep','{"private":"keep","poster":"/old"}')`,
 		`INSERT INTO RSS_TVS(ID,NAME,YEAR,TMDBID,SEASON,STATE,FUZZY_MATCH,TOTAL,LACK,TOTAL_EP,NOTE,DOWNLOAD_SETTING) VALUES (2,'旧剧','2020','80','S01','R',0,5,2,0,'{}',9)`,
@@ -68,6 +73,10 @@ func TestNativeSubscriptionRefreshPreservesProgressAndSettings(t *testing.T) {
 	response := performFormRequest(handler, "/api/v1/subscriptions/refresh", token, url.Values{})
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `"updated":3`) || !strings.Contains(response.Body.String(), `"skipped":2`) || strings.Contains(response.Body.String(), "private") {
 		t.Fatal(response.Code, response.Body.String())
+	}
+	var cached string
+	if err := db.QueryRow("SELECT GROUP_CONCAT(CACHE_KEY) FROM GO_RECOGNITION_CACHE").Scan(&cached); err != nil || cached != "kept" {
+		t.Fatal(cached, err)
 	}
 	var name, note, filter, path string
 	if err := db.QueryRow(`SELECT NAME,NOTE,FILTER_INCLUDE,SAVE_PATH FROM RSS_MOVIES WHERE ID=1`).Scan(&name, &note, &filter, &path); err != nil || name != "新电影名" || !strings.Contains(note, `"private":"keep"`) || filter != "keep-filter" || path != "/keep" {

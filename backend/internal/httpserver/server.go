@@ -1116,6 +1116,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 			commandHandlers[cmd] = api.managementHandler(nativeAuth, cmd)
 		}
 	}
+	if cfg.DisableLegacy && nativeAuth != nil && subscriptionRunner.planner.search != nil {
+		commandHandlers["refresh_rss"] = subscriptionRunner.classicPageSearch
+	}
 	if nativeAuth != nil && subscriptions.systemConfig != nil && subscriptions.databasePath != "" {
 		for cmd := range subscriptionPageCommands {
 			commandHandlers[cmd] = subscriptions.subscriptionPageHandler(nativeAuth, cmd)

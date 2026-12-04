@@ -123,36 +123,6 @@ class DOWNLOADSETTING(Base):
     NOTE = Column(Text)
 
 
-class RSSMOVIES(Base):
-    __tablename__ = 'RSS_MOVIES'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    NAME = Column(Text, index=True)
-    YEAR = Column(Text)
-    KEYWORD = Column(Text)
-    TMDBID = Column(Text)
-    IMAGE = Column(Text)
-    RSS_SITES = Column(Text)
-    SEARCH_SITES = Column(Text)
-    OVER_EDITION = Column(Integer)
-    FILTER_ORDER = Column(Integer)
-    FILTER_RESTYPE = Column(Text)
-    FILTER_PIX = Column(Text)
-    FILTER_RULE = Column(Integer)
-    FILTER_TEAM = Column(Text)
-    FILTER_INCLUDE = Column(Text)
-    FILTER_EXCLUDE = Column(Text)
-    SAVE_PATH = Column(Text)
-    DOWNLOAD_SETTING = Column(Integer)
-    FUZZY_MATCH = Column(Integer)
-    STATE = Column(Text)
-    DESC = Column(Text)
-    NOTE = Column(Text)
-
-    def as_dict(self):
-        return {c.name: getattr(self, c.name) for c in self.__table__.columns}
-
-
 class RSSTORRENTS(Base):
     __tablename__ = 'RSS_TORRENTS'
     __table_args__ = (
@@ -167,49 +137,6 @@ class RSSTORRENTS(Base):
     YEAR = Column(Text)
     SEASON = Column(Text)
     EPISODE = Column(Text)
-
-
-class RSSTVS(Base):
-    __tablename__ = 'RSS_TVS'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    NAME = Column(Text, index=True)
-    YEAR = Column(Text)
-    KEYWORD = Column(Text)
-    SEASON = Column(Text)
-    TMDBID = Column(Text)
-    IMAGE = Column(Text)
-    RSS_SITES = Column(Text)
-    SEARCH_SITES = Column(Text)
-    OVER_EDITION = Column(Integer)
-    FILTER_ORDER = Column(Integer)
-    FILTER_RESTYPE = Column(Text)
-    FILTER_PIX = Column(Text)
-    FILTER_RULE = Column(Integer)
-    FILTER_TEAM = Column(Text)
-    FILTER_INCLUDE = Column(Text)
-    FILTER_EXCLUDE = Column(Text)
-    SAVE_PATH = Column(Text)
-    DOWNLOAD_SETTING = Column(Integer)
-    FUZZY_MATCH = Column(Integer)
-    TOTAL_EP = Column(Integer)
-    CURRENT_EP = Column(Integer)
-    TOTAL = Column(Integer)
-    LACK = Column(Integer)
-    STATE = Column(Text)
-    DESC = Column(Text)
-    NOTE = Column(Text)
-
-    def as_dict(self):
-        return {c.name: getattr(self, c.name) for c in self.__table__.columns}
-
-
-class RSSTVEPISODES(Base):
-    __tablename__ = 'RSS_TV_EPISODES'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    RSSID = Column(Text, index=True)
-    EPISODES = Column(Text)
 
 
 class TORRENTREMOVETASK(Base):

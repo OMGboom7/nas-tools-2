@@ -12,14 +12,26 @@ export function SubscriptionEditor({ item, options, onClose, onSave }: { item?: 
   const [saving, setSaving] = useState(false); const [error, setError] = useState("");
   function field(key: keyof SubscriptionInput, value: unknown) { setForm((current) => ({ ...current, [key]: value })); }
   function toggle(key: "rssSites" | "searchSites", value: string) { const list=form[key]; field(key, list.includes(value) ? list.filter((v)=>v!==value) : [...list,value]); }
-  async function submit(event: FormEvent) { event.preventDefault(); setSaving(true); setError(""); try { await onSave(form); } catch (e) { setError(e instanceof Error ? e.message : "保存失败"); setSaving(false); } }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    try {
+      const seasons = (form.season || "").split(/[,，]/).map(value => value.trim());
+      const multiple = form.type === "TV" && !item && seasons.length > 1;
+      await onSave(multiple ? { ...form, season: undefined, seasons } : form);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "保存失败");
+      setSaving(false);
+    }
+  }
   return <div className="editor-backdrop" role="presentation"><section className="subscription-editor" role="dialog" aria-modal="true" aria-labelledby="editor-title">
     <header><div><p className="eyebrow">SUBSCRIPTION EDITOR</p><h2 id="editor-title">{item ? "编辑订阅" : "新增订阅"}</h2></div><button type="button" onClick={onClose} aria-label="关闭编辑器">×</button></header>
     <form onSubmit={submit}><div className="editor-grid">
       <label><span>{form.fuzzyMatch?"关键词／正则（模糊 RSS）":"名称"}</span><input required value={form.name} onChange={(e)=>field("name",e.target.value)} /></label>
       <label><span>类型</span><select value={form.type} onChange={(e)=>field("type",e.target.value as "MOV"|"TV")}><option value="MOV">电影</option><option value="TV">电视剧</option></select></label>
       <label><span>年份</span><input inputMode="numeric" value={form.year} onChange={(e)=>field("year",e.target.value)} /></label>
-      {form.type === "TV" && <label><span>季</span><input placeholder="如 S02" value={form.season || ""} onChange={(e)=>field("season",e.target.value)} /></label>}
+      {form.type === "TV" && <label><span>季</span><input placeholder={item ? "如 S02" : "如 S01，S02"} value={form.season || ""} onChange={(e)=>field("season",e.target.value)} /></label>}
       <label><span>媒体 ID</span><input value={form.mediaId || ""} onChange={(e)=>field("mediaId",e.target.value)} disabled={form.fuzzyMatch} /></label>
       <label><span>自定义搜索词</span><input value={form.keyword || ""} onChange={(e)=>field("keyword",e.target.value)} /></label>
       <label><span>质量</span><input placeholder="如 WEB" value={form.quality || ""} onChange={(e)=>field("quality",e.target.value)} /></label>

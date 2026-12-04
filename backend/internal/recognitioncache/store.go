@@ -197,6 +197,13 @@ func initialize(ctx context.Context, db *sql.DB, path string, clear bool) error 
 		return err
 	}
 	defer tx.Rollback()
+	if err := initializeTx(ctx, tx, path, clear); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func initializeTx(ctx context.Context, tx *sql.Tx, path string, clear bool) error {
 	if ok, err := initialized(ctx, tx); err != nil || ok {
 		return err
 	}
@@ -213,7 +220,16 @@ func initialize(ctx context.Context, db *sql.DB, path string, clear bool) error 
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
+}
+
+// InvalidateMedia removes renamed titles in the same transaction as the subscription update.
+func InvalidateMedia(ctx context.Context, tx *sql.Tx, path, id string) error {
+	if err := initializeTx(ctx, tx, path, false); err != nil {
+		return err
+	}
+	_, err := apply(ctx, tx, "delete-id", Request{ID: id}, false, time.Now().Unix())
+	return err
 }
 
 func readEntry(ctx context.Context, tx cacheReader, key string) (Entry, int64, error) {

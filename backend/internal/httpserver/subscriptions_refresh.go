@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/0xforee/nas-tools/backend/internal/recognitioncache"
 )
 
 type subscriptionRefreshAPI struct {
@@ -67,9 +69,14 @@ func (api *subscriptionRefreshAPI) execute(parent context.Context) (subscription
 	api.running = true
 	api.mu.Unlock()
 	defer func() { api.mu.Lock(); api.running = false; api.mu.Unlock() }()
+	return api.service.refreshMetadata(parent)
+}
+
+func (service subscriptionService) refreshMetadata(parent context.Context) (subscriptionRefreshResult, *recognitionFailure) {
+	var result subscriptionRefreshResult
 	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 	defer cancel()
-	db, err := api.service.openNativeSubscriptionDatabase(ctx)
+	db, err := service.openNativeSubscriptionDatabase(ctx)
 	if err != nil {
 		return result, &recognitionFailure{503, "subscription storage is unavailable"}
 	}
@@ -111,18 +118,18 @@ func (api *subscriptionRefreshAPI) execute(parent context.Context) (subscription
 				continue
 			}
 			if !numericTMDBID(input.MediaID) {
-				input, err = api.service.resolveNativeSubscriptionInput(ctx, input)
+				input, err = service.resolveNativeSubscriptionInput(ctx, input)
 				if err != nil || input.MediaID == "" {
 					result.Failed++
 					continue
 				}
 			}
-			metadata, err := api.service.fetchNativeSubscriptionMetadata(ctx, input)
+			metadata, err := service.fetchNativeSubscriptionMetadata(ctx, input)
 			if err != nil {
 				result.Failed++
 				continue
 			}
-			updated, err := api.service.applySubscriptionRefresh(ctx, kind, raw, metadata)
+			updated, err := service.applySubscriptionRefresh(ctx, kind, raw, metadata)
 			if err != nil {
 				result.Failed++
 			} else if updated {
@@ -242,6 +249,11 @@ func (service subscriptionService) applySubscriptionRefresh(ctx context.Context,
 			parts[i] = strconv.Itoa(n)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO RSS_TV_EPISODES (RSSID,EPISODES) VALUES (?,?)`, raw["ID"], strings.Join(parts, ",")); err != nil {
+			return false, err
+		}
+	}
+	if name != text(raw["NAME"]) || metadata.ID != text(raw["TMDBID"]) || changedTotal {
+		if err := recognitioncache.InvalidateMedia(ctx, tx, service.databasePath, metadata.ID); err != nil {
 			return false, err
 		}
 	}

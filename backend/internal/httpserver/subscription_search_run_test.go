@@ -429,3 +429,22 @@ func TestSubscriptionExecutionNoResourcesKeepsSubscriptionActive(t *testing.T) {
 		t.Fatal(episodes, err)
 	}
 }
+
+func TestClassicRefreshSearchRunsOnlyRequestedSubscriptions(t *testing.T) {
+	f := newSubscriptionRunFixture(t)
+	call := func(data string) string {
+		t.Helper()
+		w := nativeJSONRequest(f.handler, "POST", "/do", f.token, `{"cmd":"refresh_rss","data":`+data+`}`)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"code":0`) {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	if got := call(`{"type":"MOV","rssid":1,"page":"movie"}`); !strings.Contains(got, `"completed":true`) || !strings.Contains(got, `"page":"movie"`) || f.adds != 1 {
+		t.Fatal(got, f.adds)
+	}
+	call(`{"type":"MOV","rssid":1}`)
+	if got := call(`{"type":"MOV"}`); !strings.Contains(got, `"completed":0`) || f.adds != 1 {
+		t.Fatal(got, f.adds)
+	}
+}

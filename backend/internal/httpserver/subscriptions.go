@@ -84,6 +84,7 @@ type subscriptionHistory struct {
 }
 
 type subscriptionUpsertRequest struct {
+	Seasons         []string `json:"seasons,omitempty"`
 	ID              string   `json:"id"`
 	Name            string   `json:"name"`
 	Year            string   `json:"year"`
@@ -150,6 +151,31 @@ func (service subscriptionService) upsert(response http.ResponseWriter, request 
 	}
 	if service.databasePath == "" {
 		writeAPIError(response, 503, 503, "native subscription storage is unavailable")
+		return
+	}
+	if input.Seasons != nil {
+		if len(input.Seasons) == 0 || input.Type != "TV" || input.ID != "" || input.Season != "" {
+			writeAPIError(response, 400, 400, "多季订阅只能用于新增剧集")
+			return
+		}
+		for _, season := range input.Seasons {
+			if strings.TrimSpace(season) == "" {
+				writeAPIError(response, 400, 400, "请选择有效的订阅季")
+				return
+			}
+		}
+		ctx, cancel := context.WithTimeout(request.Context(), 30*time.Second)
+		defer cancel()
+		result, failure := service.saveSubscriptionSeasons(ctx, input, input.Seasons, nil)
+		if failure != nil {
+			code := failure.status
+			if code == http.StatusConflict {
+				code = 9
+			}
+			writeAPIError(response, failure.status, code, failure.message)
+			return
+		}
+		writeJSON(response, 200, map[string]any{"code": 0, "success": true, "data": map[string]string{"id": strconv.FormatInt(result.id, 10)}})
 		return
 	}
 	service.serveNativeSubscriptionUpsert(response, request, input)

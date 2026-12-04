@@ -19,29 +19,10 @@ var errSubscriptionAlreadyExists = errors.New("subscription already exists")
 func (service subscriptionService) serveNativeSubscriptionUpsert(response http.ResponseWriter, request *http.Request, input subscriptionUpsertRequest) {
 	ctx, cancel := context.WithTimeout(request.Context(), 20*time.Second)
 	defer cancel()
-	var metadata *nativeSubscriptionMetadata
-	if !input.FuzzyMatch {
-		var err error
-		if input.MediaID == "" || strings.HasPrefix(input.MediaID, "BG:") || strings.HasPrefix(input.MediaID, "DB:") {
-			input, err = service.resolveNativeSubscriptionInput(ctx, input)
-			if err != nil {
-				if errors.Is(err, errInvalidSubscriptionSelector) {
-					writeAPIError(response, http.StatusBadRequest, 400, "invalid media ID")
-					return
-				}
-				writeAPIError(response, http.StatusBadGateway, 502, "TMDB subscription search is unavailable")
-				return
-			}
-			if input.MediaID == "" {
-				writeAPIError(response, http.StatusNotFound, 404, "matching media was not found")
-				return
-			}
-		}
-		metadata, err = service.fetchNativeSubscriptionMetadata(ctx, input)
-		if err != nil {
-			writeAPIError(response, http.StatusBadGateway, 502, "TMDB subscription metadata is unavailable")
-			return
-		}
+	input, metadata, failure := service.prepareSubscription(ctx, input)
+	if failure != nil {
+		writeAPIError(response, failure.status, failure.status, failure.message)
+		return
 	}
 	id, err := service.upsertNativeSubscription(ctx, input, metadata)
 	if err != nil {
@@ -58,6 +39,30 @@ func (service subscriptionService) serveNativeSubscriptionUpsert(response http.R
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "message": "添加订阅成功", "data": map[string]any{"id": strconv.FormatInt(id, 10)}})
+}
+
+func (service subscriptionService) prepareSubscription(ctx context.Context, input subscriptionUpsertRequest) (subscriptionUpsertRequest, *nativeSubscriptionMetadata, *recognitionFailure) {
+	var metadata *nativeSubscriptionMetadata
+	if !input.FuzzyMatch {
+		var err error
+		if input.MediaID == "" || strings.HasPrefix(input.MediaID, "BG:") || strings.HasPrefix(input.MediaID, "DB:") {
+			input, err = service.resolveNativeSubscriptionInput(ctx, input)
+			if err != nil {
+				if errors.Is(err, errInvalidSubscriptionSelector) {
+					return input, nil, &recognitionFailure{400, "invalid media ID"}
+				}
+				return input, nil, &recognitionFailure{502, "TMDB subscription search is unavailable"}
+			}
+			if input.MediaID == "" {
+				return input, nil, &recognitionFailure{404, "matching media was not found"}
+			}
+		}
+		metadata, err = service.fetchNativeSubscriptionMetadata(ctx, input)
+		if err != nil {
+			return input, nil, &recognitionFailure{502, "TMDB subscription metadata is unavailable"}
+		}
+	}
+	return input, metadata, nil
 }
 
 func (service subscriptionService) upsertNativeSubscription(ctx context.Context, input subscriptionUpsertRequest, metadata *nativeSubscriptionMetadata) (int64, error) {
@@ -84,6 +89,20 @@ func (service subscriptionService) upsertNativeSubscription(ctx context.Context,
 // RSS subscriptions share the same transaction with their processed marker
 // and successful task counter. No local completion is recorded before a write.
 func upsertNativeSubscriptionTx(ctx context.Context, transaction *sql.Tx, input subscriptionUpsertRequest, metadata *nativeSubscriptionMetadata) (int64, error) {
+	id, event, err := writeNativeSubscription(ctx, transaction, input, metadata)
+	if err == nil && input.ID == "" {
+		err = publishSubscriptionAdded(ctx, transaction, input.Type, id, event)
+	}
+	return id, err
+}
+
+func publishSubscriptionAdded(ctx context.Context, tx *sql.Tx, kind string, id int64, event map[string]any) error {
+	reference := "subscription:" + kind + ":" + strconv.FormatInt(id, 10)
+	media := objectValue(event["media"])
+	return bus.EmitData(ctx, tx, "rss_added", reference+":"+time.Now().UTC().Format(time.RFC3339Nano), reference, text(media["title"])+" 已添加订阅", "类型："+kind+"；年份："+text(media["year"])+"；季："+text(media["season"]), event)
+}
+
+func writeNativeSubscription(ctx context.Context, transaction *sql.Tx, input subscriptionUpsertRequest, metadata *nativeSubscriptionMetadata) (int64, map[string]any, error) {
 	season := ""
 	if input.Type == "TV" && input.Season != "" {
 		number, _ := strconv.Atoi(input.Season) // validateSubscription normalized this value.
@@ -113,11 +132,11 @@ func upsertNativeSubscriptionTx(ctx context.Context, transaction *sql.Tx, input 
 	}
 	rssSites, err := json.Marshal(input.RSSSites)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	searchSites, err := json.Marshal(input.SearchSites)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	var filterRule any
 	if input.FilterRule != "" {
@@ -139,21 +158,17 @@ func upsertNativeSubscriptionTx(ctx context.Context, transaction *sql.Tx, input 
 	}
 	id, err := writeSubscriptionRow(ctx, transaction, subscriptionRow{
 		ID: input.ID, Kind: input.Type, Name: name, Year: year, Season: season,
-		Columns: columns, Values: values, ClearFilterOrder: input.OverEdition && !input.FuzzyMatch,
+		Columns: columns, Values: values, AllSeasons: input.Type == "TV" && season == "", ClearFilterOrder: input.OverEdition && !input.FuzzyMatch,
 	})
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	if input.ID == "" {
-		reference := "subscription:" + input.Type + ":" + strconv.FormatInt(id, 10)
-		if err := bus.EmitData(ctx, transaction, "rss_added", reference+":"+time.Now().UTC().Format(time.RFC3339Nano), reference, name+" 已添加订阅", "类型："+input.Type+"；年份："+year+"；季："+season, subscriptionEventData(map[string]any{
-			"NAME": name, "YEAR": year, "TMDBID": tmdbID, "SEASON": season, "IMAGE": image, "RSS_SITES": input.RSSSites, "SEARCH_SITES": input.SearchSites, "OVER_EDITION": input.OverEdition,
-			"FILTER_RESTYPE": input.Quality, "FILTER_PIX": input.Resolution, "FILTER_TEAM": input.ReleaseGroup, "FILTER_RULE": filterRule, "SAVE_PATH": input.SavePath, "DOWNLOAD_SETTING": downloadSetting,
-		}, input.Type, id, true)); err != nil {
-			return 0, err
-		}
-	}
-	return id, nil
+	event := subscriptionEventData(map[string]any{
+		"NAME": name, "YEAR": year, "TMDBID": tmdbID, "SEASON": season, "IMAGE": image, "RSS_SITES": input.RSSSites, "SEARCH_SITES": input.SearchSites, "OVER_EDITION": input.OverEdition,
+		"FILTER_RESTYPE": input.Quality, "FILTER_PIX": input.Resolution, "FILTER_TEAM": input.ReleaseGroup, "FILTER_RULE": filterRule, "SAVE_PATH": input.SavePath, "DOWNLOAD_SETTING": downloadSetting,
+	}, input.Type, id, true)
+	event["fuzzy_match"], event["keyword"], event["total_ep"], event["current_ep"] = input.FuzzyMatch, input.Keyword, input.TotalEpisodes, input.CurrentEpisode
+	return id, event, nil
 }
 
 type subscriptionRow struct {

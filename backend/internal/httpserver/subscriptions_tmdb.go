@@ -11,15 +11,17 @@ import (
 )
 
 type nativeSubscriptionMetadata struct {
-	ID       string
-	Title    string
-	Year     string
-	Season   string
-	Image    string
-	Overview string
-	Note     string
-	Total    int
-	Lack     int
+	detail    json.RawMessage
+	imageBase string
+	ID        string
+	Title     string
+	Year      string
+	Season    string
+	Image     string
+	Overview  string
+	Note      string
+	Total     int
+	Lack      int
 }
 
 func numericTMDBID(value string) bool {
@@ -96,6 +98,7 @@ func subscriptionMetadataFromJSON(input subscriptionUpsertRequest, contents []by
 		return nil, err
 	}
 	metadata.Note = string(note)
+	metadata.detail, metadata.imageBase = contents, imageBase
 	if input.Type == "TV" {
 		season := -1
 		if input.Season != "" {

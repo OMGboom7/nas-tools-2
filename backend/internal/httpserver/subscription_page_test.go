@@ -149,3 +149,105 @@ func TestSubscriptionPageClassicAndWorker(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSubscriptionPageWrites(t *testing.T) {
+	calls := 0
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Hostname() != "tmdb.test" || r.URL.Path != "/3/tv/80" {
+			t.Fatalf("unexpected upstream %s", r.URL)
+		}
+		calls++
+		return jsonResponse(r, `{"id":80,"name":"Series","first_air_date":"2025-01-01","seasons":[{"season_number":1,"episode_count":4},{"season_number":2,"episode_count":6},{"season_number":3,"episode_count":7}]}`), nil
+	})
+	h, token, db, cfg := refreshFixture(t, transport)
+	settings, err := systemconfig.Open(filepath.Join(filepath.Dir(cfg), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer settings.Close()
+	if err := settings.Set(t.Context(), "DefaultRssSettingTV", `{"pix":"4K"}`); err != nil {
+		t.Fatal(err)
+	}
+	call := func(cmd, payload string, code int) map[string]any {
+		t.Helper()
+		w := nativeJSONRequest(h, "POST", "/do", token, `{"cmd":"`+cmd+`","data":`+payload+`}`)
+		var result map[string]any
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || result["code"] != float64(code) {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return result
+	}
+	check := func(query string, want string) {
+		t.Helper()
+		var got string
+		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
+			t.Fatal(query, got, want, err)
+		}
+	}
+	result := call("add_rss_media", `{"page":"tv","name":"Series","type":"电视剧","mediaid":80,"season":[1,"S02"],"rss_sites":["A,B"],"total_ep":100,"fuzzy_match":false}`, 0)
+	if result["rssid"] != float64(2) || result["page"] != "tv" || calls != 1 {
+		t.Fatal(result)
+	}
+	check(`SELECT GROUP_CONCAT(SEASON||':'||TOTAL||':'||FILTER_PIX||':'||RSS_SITES,';') FROM (SELECT * FROM RSS_TVS ORDER BY ID)`, `S01:4:4K:["A,B"];S02:6:4K:["A,B"]`)
+	call("add_rss_media", `{"name":"Series","type":"TV","mediaid":80,"season":[3,1]}`, 9)
+	check(`SELECT COUNT(*) FROM RSS_TVS`, "2")
+	check(`SELECT COUNT(*) FROM GO_BUSINESS_EVENTS WHERE KIND='rss_added'`, "2")
+	call("add_rss_media", `{"name":"Gone","type":"TV","fuzzy_match":true,"rssid":999}`, 1)
+	call("remove_rss_media", `{"type":"TV","rssid":1,"season":[1,2]}`, 1)
+	if _, err := db.Exec(`UPDATE RSS_TVS SET SEASON='01' WHERE ID=1; INSERT INTO RSS_TV_EPISODES(RSSID,EPISODES) VALUES('1','2'),('2','4')`); err != nil {
+		t.Fatal(err)
+	}
+	call("remove_rss_media", `{"type":"TV","name":"Series","tmdbid":80,"season":"S01"}`, 0)
+	check(`SELECT GROUP_CONCAT(RSSID) FROM RSS_TV_EPISODES`, "2")
+	call("remove_rss_media", `{"type":"TV","rssid":1}`, 0)
+	check(`SELECT GROUP_CONCAT(ID) FROM RSS_TVS`, "2")
+	w := nativeJSONRequest(h, "POST", "/api/v1/subscriptions", token, `{"name":"React","type":"TV","fuzzyMatch":true,"seasons":["S01","S02"]}`)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	w = nativeJSONRequest(h, "POST", "/api/v1/subscriptions", token, `{"name":"React","type":"TV","fuzzyMatch":true,"seasons":["3","2"]}`)
+	if w.Code != 409 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	check(`SELECT COUNT(*) FROM RSS_TVS WHERE NAME='React'`, "2")
+	// The standalone tool and the old plugin callbacks use the full media dictionary.
+	err = withMediaCatalog(cfg, func(api mediaTitleCatalog) error {
+		api.service.client.Transport = transport
+		base := subscriptionUpsertRequest{Name: "Series", Type: "TV", MediaID: "80", Season: "1"}
+		metadata, err := api.service.fetchNativeSubscriptionMetadata(t.Context(), base)
+		if err != nil {
+			return err
+		}
+		row, err := api.subscriptionEventMedia(t.Context(), base, metadata)
+		if err != nil {
+			return err
+		}
+		if text(row["tmdb_id"]) != "80" || row["type"] != "电视剧" || row["year"] != "2025" || row["total_episodes"] != 4 || !reflect.DeepEqual(row["season"], []int{1}) {
+			t.Fatal(row)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := SubscriptionPageCommand(t.Context(), cfg, "", "add_rss_media", strings.NewReader(`{"name":"Legacy","type":"TV","fuzzy_match":1,"in_form":"manual","season":[1,2]}`), &out); err != nil {
+		t.Fatal(err)
+	}
+	var receipt struct {
+		Code   int
+		Events []map[string]any
+	}
+	if err := json.Unmarshal(out.Bytes(), &receipt); err != nil || receipt.Code != 0 || len(receipt.Events) != 2 || receipt.Events[0]["rssid"] == receipt.Events[1]["rssid"] {
+		t.Fatal(out.String(), err)
+	}
+	media := receipt.Events[1]["media"].(map[string]any)
+	if media["type"] != "电视剧" || !reflect.DeepEqual(media["season"], []any{float64(2)}) || media["title"] != "Legacy" {
+		t.Fatal(media)
+	}
+	check(`SELECT COUNT(*) FROM RSS_TVS WHERE NAME='Legacy' AND COALESCE(FILTER_PIX,'')=''`, "2")
+	out.Reset()
+	if err := SubscriptionPageCommand(t.Context(), cfg, "", "refresh-metadata", strings.NewReader("{}"), &out); err != nil || !strings.Contains(out.String(), `"skipped":5`) {
+		t.Fatal(out.String(), err)
+	}
+}

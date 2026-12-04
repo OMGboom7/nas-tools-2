@@ -460,6 +460,7 @@ export type SubscriptionOptions = {
 };
 
 export type SubscriptionInput = {
+  seasons?: string[];
   id?: string; name: string; year: string; type: "MOV" | "TV"; season?: string; mediaId?: string;
   keyword?: string; fuzzyMatch: boolean; overEdition: boolean; rssSites: string[]; searchSites: string[];
   quality?: string; resolution?: string; releaseGroup?: string; filterRule?: string; include?: string;

@@ -50,7 +50,7 @@ from app.torrentremover import TorrentRemover, manage_removal_tasks
 from app.utils import StringUtils, RequestUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
 from app.utils.types import RmtMode, OsType, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
-    EventType, SystemConfigKey, RssType
+    EventType, SystemConfigKey
 from app.message.message import notification_page
 from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message, start_media_message
@@ -1364,121 +1364,15 @@ class WebAction:
 
     @staticmethod
     def __remove_rss_media(data):
-        """
-        移除RSS订阅
-        """
-        name = data.get("name")
-        mtype = data.get("type")
-        year = data.get("year")
-        season = data.get("season")
-        rssid = data.get("rssid")
-        page = data.get("page")
-        tmdbid = data.get("tmdbid")
-        if not str(tmdbid).isdigit():
-            tmdbid = None
-        if name:
-            name = MetaInfo(title=name).get_name()
-        if mtype:
-            if mtype in MovieTypes:
-                Subscribe().delete_subscribe(mtype=MediaType.MOVIE,
-                                             title=name,
-                                             year=year,
-                                             rssid=rssid,
-                                             tmdbid=tmdbid)
-            else:
-                Subscribe().delete_subscribe(mtype=MediaType.TV,
-                                             title=name,
-                                             season=season,
-                                             rssid=rssid,
-                                             tmdbid=tmdbid)
-        return {"code": 0, "page": page, "name": name}
+        return subscription_page("remove_rss_media", data)
 
     @staticmethod
     def __add_rss_media(data):
-        """
-        添加RSS订阅
-        """
-        _subscribe = Subscribe()
-        channel = RssType.Manual if data.get("in_form") == "manual" else RssType.Auto
-        name = data.get("name")
-        year = data.get("year")
-        keyword = data.get("keyword")
-        season = data.get("season")
-        fuzzy_match = data.get("fuzzy_match")
-        mediaid = data.get("mediaid")
-        rss_sites = data.get("rss_sites")
-        search_sites = data.get("search_sites")
-        over_edition = data.get("over_edition")
-        filter_restype = data.get("filter_restype")
-        filter_pix = data.get("filter_pix")
-        filter_team = data.get("filter_team")
-        filter_rule = data.get("filter_rule")
-        filter_include = data.get("filter_include")
-        filter_exclude = data.get("filter_exclude")
-        save_path = data.get("save_path")
-        download_setting = data.get("download_setting")
-        total_ep = data.get("total_ep")
-        current_ep = data.get("current_ep")
-        rssid = data.get("rssid")
-        page = data.get("page")
-        mtype = MediaType.MOVIE if data.get(
-            "type") in MovieTypes else MediaType.TV
-
-        media_info = None
-        if isinstance(season, list):
-            code = 0
-            msg = ""
-            for sea in season:
-                code, msg, media_info = _subscribe.add_rss_subscribe(mtype=mtype,
-                                                                     name=name,
-                                                                     year=year,
-                                                                     channel=channel,
-                                                                     keyword=keyword,
-                                                                     season=sea,
-                                                                     fuzzy_match=fuzzy_match,
-                                                                     mediaid=mediaid,
-                                                                     rss_sites=rss_sites,
-                                                                     search_sites=search_sites,
-                                                                     over_edition=over_edition,
-                                                                     filter_restype=filter_restype,
-                                                                     filter_pix=filter_pix,
-                                                                     filter_team=filter_team,
-                                                                     filter_rule=filter_rule,
-                                                                     filter_include=filter_include,
-                                                                     filter_exclude=filter_exclude,
-                                                                     save_path=save_path,
-                                                                     download_setting=download_setting,
-                                                                     rssid=rssid)
-                if code != 0:
-                    break
-        else:
-            code, msg, media_info = _subscribe.add_rss_subscribe(mtype=mtype,
-                                                                 name=name,
-                                                                 year=year,
-                                                                 channel=channel,
-                                                                 keyword=keyword,
-                                                                 season=season,
-                                                                 fuzzy_match=fuzzy_match,
-                                                                 mediaid=mediaid,
-                                                                 rss_sites=rss_sites,
-                                                                 search_sites=search_sites,
-                                                                 over_edition=over_edition,
-                                                                 filter_restype=filter_restype,
-                                                                 filter_pix=filter_pix,
-                                                                 filter_team=filter_team,
-                                                                 filter_rule=filter_rule,
-                                                                 filter_include=filter_include,
-                                                                 filter_exclude=filter_exclude,
-                                                                 save_path=save_path,
-                                                                 download_setting=download_setting,
-                                                                 total_ep=total_ep,
-                                                                 current_ep=current_ep,
-                                                                 rssid=rssid)
-        if not rssid and media_info:
-            rssid = _subscribe.get_subscribe_id(mtype=mtype,
-                                                title=name,
-                                                tmdbid=media_info.tmdb_id)
-        return {"code": code, "msg": msg, "page": page, "name": name, "rssid": rssid}
+        result = subscription_page("add_rss_media", data)
+        for event in result.pop("events", []):
+            event["rssid"] = data.get("rssid")
+            EventManager().send_event(EventType.SubscribeAdd, event)
+        return result
 
     @staticmethod
     def re_identification(data):

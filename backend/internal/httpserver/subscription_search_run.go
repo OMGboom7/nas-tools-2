@@ -231,3 +231,84 @@ func (api *subscriptionSearchRunner) executeResources(parent context.Context, ki
 	}
 	return result, nil
 }
+
+// The old refresh button searches for releases. Metadata refresh runs on its own schedule.
+func (api *subscriptionSearchRunner) classicPageSearch(w http.ResponseWriter, r *http.Request) {
+	auth := api.planner.runner.download.service.auth
+	if !(configurationAPI{authentication: auth}).requireAdministrator(w, r) {
+		return
+	}
+	data, err := decodeBrushFields(r.Body)
+	if err != nil {
+		writeAPIError(w, 400, 400, "订阅搜索请求格式无效")
+		return
+	}
+	kind := text(data["type"])
+	switch kind {
+	case "MOV", "电影":
+		kind = "MOV"
+	case "TV", "电视剧", "动漫", "ANI":
+		kind = "TV"
+	default:
+		writeAPIError(w, 400, 400, "订阅类型无效")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	reply := map[string]any{"code": 0, "page": data["page"]}
+	if raw := text(data["rssid"]); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			writeAPIError(w, 400, 400, "订阅编号无效")
+			return
+		}
+		s := api.planner.runner.recognition.service
+		db, err := s.openNativeSubscriptionDatabase(ctx)
+		if err != nil {
+			writeAPIError(w, 503, 503, "无法读取订阅")
+			return
+		}
+		row, err := readNativeSubscriptionRow(ctx, db, subscriptionTable(kind), id)
+		db.Close()
+		if err != nil {
+			writeAPIError(w, 503, 503, "无法读取订阅")
+			return
+		}
+		if row != nil && !truthy(normalizeNativeSubscriptionRow(row)["fuzzy_match"]) {
+			result, failure := api.execute(ctx, kind, id)
+			reply["data"] = result
+			if failure != nil {
+				reply["code"], reply["msg"] = 1, failure.message
+			} else if result.Uncertain {
+				reply["code"], reply["msg"] = 1, "下载提交结果待核对"
+			}
+		}
+	} else {
+		jobs, err := api.scheduledSubscriptions(ctx, []string{"D"})
+		if err != nil {
+			writeAPIError(w, 503, 503, "无法读取待搜索订阅")
+			return
+		}
+		var completed, failed int
+		for _, job := range jobs {
+			if job.kind != kind {
+				continue
+			}
+			if ctx.Err() != nil {
+				reply["code"], reply["msg"] = 1, "订阅搜索中断"
+				break
+			}
+			result, failure := api.executeForState(ctx, kind, job.id, "D")
+			if failure != nil || result.Uncertain {
+				failed++
+			} else {
+				completed++
+			}
+		}
+		if failed > 0 {
+			reply["code"], reply["msg"] = 1, "部分订阅搜索失败"
+		}
+		reply["data"] = map[string]int{"completed": completed, "failed": failed}
+	}
+	writeJSON(w, 200, reply)
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -205,20 +206,21 @@ func (service subscriptionService) removeNativeSubscriptionBySelector(ctx contex
 		return transaction.Commit()
 	}
 	season := strings.TrimSpace(form.Get("season"))
+	var seasonValues []any
 	if season != "" {
-		number, err := strconv.Atoi(season)
-		if err != nil {
+		number, err := strconv.Atoi(strings.TrimPrefix(strings.ToUpper(season), "S"))
+		if err != nil || number < 0 || number > 999 {
 			return errInvalidSubscriptionSelector
 		}
-		season = strconv.Itoa(number)
+		seasonValues = []any{fmt.Sprintf("S%02d", number), fmt.Sprintf("%02d", number), strconv.Itoa(number)}
 	}
 	var id int64
 	if tmdbID != "" {
 		query := "SELECT ID FROM RSS_TVS WHERE TMDBID=?"
 		args := []any{tmdbID}
 		if season != "" {
-			query += " AND SEASON=?"
-			args = append(args, season)
+			query += " AND UPPER(SEASON) IN (?, ?, ?)"
+			args = append(args, seasonValues...)
 		}
 		query += " ORDER BY ID LIMIT 1"
 		err = transaction.QueryRowContext(ctx, query, args...).Scan(&id)
@@ -230,8 +232,8 @@ func (service subscriptionService) removeNativeSubscriptionBySelector(ctx contex
 		query := "SELECT ID FROM RSS_TVS WHERE NAME=?"
 		args := []any{name}
 		if season != "" {
-			query += " AND SEASON=?"
-			args = append(args, season)
+			query += " AND UPPER(SEASON) IN (?, ?, ?)"
+			args = append(args, seasonValues...)
 		}
 		if tmdbID != "" {
 			query += " AND (TMDBID IS NULL OR TMDBID='' OR TMDBID=?)"
