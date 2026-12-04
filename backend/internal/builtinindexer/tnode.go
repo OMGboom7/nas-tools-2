@@ -40,6 +40,10 @@ func SearchTNode(ctx context.Context, definition indexercatalog.Definition, cook
 	if keyword == "" || limit < 1 || limit > 100 {
 		return nil, ErrConfig
 	}
+	return BrowseTNode(ctx, definition, cookie, ua, keyword, page, limit, transport)
+}
+
+func BrowseTNode(ctx context.Context, definition indexercatalog.Definition, cookie, ua, keyword string, page, limit int, transport http.RoundTripper) ([]externalindexer.Resource, error) {
 	rows, err := tnodeRows(ctx, definition, cookie, ua, keyword, page, limit, transport)
 	if err != nil {
 		return nil, err

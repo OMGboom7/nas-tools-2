@@ -107,7 +107,11 @@ func SearchMTeam(ctx context.Context, definition indexercatalog.Definition, key,
 	if keyword == "" {
 		return nil, ErrConfig
 	}
-	rows, err := mteamPage(ctx, definition, key, ua, &keyword, page, transport)
+	return BrowseMTeam(ctx, definition, key, ua, &keyword, page, transport)
+}
+
+func BrowseMTeam(ctx context.Context, definition indexercatalog.Definition, key, ua string, keyword *string, page int, transport http.RoundTripper) ([]externalindexer.Resource, error) {
+	rows, err := mteamPage(ctx, definition, key, ua, keyword, page, transport)
 	if err != nil {
 		return nil, err
 	}

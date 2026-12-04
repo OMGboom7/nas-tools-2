@@ -162,14 +162,11 @@ func (catalog Catalog) Selected(sites []siteconfig.Site, selected []string, publ
 		result = append(result, item)
 	}
 	for _, site := range sites {
-		if site.Cookie == "" {
-			continue
-		}
 		raw := site.SignURL
 		if raw == "" {
 			raw = site.RSSURL
 		}
-		if item, exists := byDomain[Domain(raw)]; exists {
+		if item, exists := byDomain[Domain(raw)]; exists && (site.Cookie != "" || item.Parser == "MTeamSpider" && site.APIKey != "") {
 			item.Name = site.Name
 			add(item)
 		}

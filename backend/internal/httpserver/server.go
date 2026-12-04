@@ -456,7 +456,8 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	}
 	mux.HandleFunc("POST /api/v1/search/resources", search.serveHTTP)
 	if search.native != nil && nativeAuth != nil && nativeSites != nil {
-		mux.Handle("POST /api/v1/site/resources", search.native.siteResourcePage(legacyFallback))
+		mux.HandleFunc("POST /api/v1/site/resources", search.native.siteResourcePage)
+		mux.HandleFunc("POST /api/v1/site/browse", search.native.siteResourcePage)
 	}
 	var organizationJobs *organization.Store
 	downloads := downloadService{
@@ -1226,6 +1227,13 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		commandHandlers["mediasync_state"] = mediaSync.compatSyncStatus
 	}
 	if nativeAuth != nil {
+		if search.native != nil {
+			indexers := indexerPageAPI{service: subscriptions, search: search.native}
+			for _, op := range []string{"get_indexers", "get_indexer_statistics", "list_site_resources"} {
+				commandHandlers[op] = indexers.handler(op, nativeAuth)
+			}
+			mux.HandleFunc("GET /api/v1/site/browse/options", indexers.handler("configured_indexers", nativeAuth))
+		}
 		for action := range siteFormActions {
 			commandHandlers[action] = sites.siteFormHandler(action, nativeAuth)
 		}

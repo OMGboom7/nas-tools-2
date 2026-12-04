@@ -22,6 +22,15 @@ def run_go_helper(*args, payload=None, timeout=15):
                           stderr=subprocess.DEVNULL, check=True, timeout=timeout).stdout
 
 
+def indexer_page(action, data=None):
+    try:
+        result = run_go_helper("indexer-page", Config().get_user_sites_bin_path(), action,
+                               payload=json.dumps(data or {}, ensure_ascii=False).encode(), timeout=95)
+        return json.loads(result)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"code": 1, "msg": "索引器服务不可用"}
+
+
 def sync_paths(action="get_sync_path", data=None):
     payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()
     return json.loads(run_go_helper("sync-paths", action, payload=payload, timeout=35))

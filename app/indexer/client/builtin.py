@@ -204,32 +204,6 @@ class BuiltinIndexer(_IIndexClient):
             return filter_results(result_array=result_array, order_seq=order_seq, indexer=indexer,
                                   filter_args=_filter_args, match_media=match_media, start_time=start_time)
 
-    def list(self, url, page=0, keyword=None):
-        """
-        根据站点ID搜索站点首页资源
-        """
-        if not url:
-            return []
-        indexer = self.get_indexer(url)
-        if not indexer:
-            return []
-
-        # 计算耗时
-        start_time = datetime.datetime.now()
-
-        error_flag, result_array = self._resources(indexer, keyword, page)
-        if error_flag is None:
-            return []
-        # 索引花费的时间
-        seconds = round((datetime.datetime.now() - start_time).seconds, 1)
-
-        # 索引统计
-        self.dbhelper.insert_indexer_statistics(indexer=indexer.name,
-                                                itype=self.client_id,
-                                                seconds=seconds,
-                                                result='N' if error_flag else 'Y')
-        return result_array
-
     def _resources(self, indexer, keyword, page=0, mtype=None):
         special = indexer.parser in ("TNodeSpider", "MTeamSpider", "TorrentLeech")
         plugin = not special and indexer.parser not in ("HaiDanSpider", "RenderSpider") and PluginsSpider().status(indexer=indexer)

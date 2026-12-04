@@ -1,0 +1,10 @@
+.indexer-page { min-width: 0; }
+.indexer-page nav, .indexer-page form { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; margin-block: 1rem; }
+.indexer-page ul { padding-inline-start: 1.4rem; }
+.indexer-page li + li { margin-top: .55rem; }
+.indexer-table { overflow-x: auto; }
+.indexer-table table { width: 100%; border-collapse: collapse; }
+.indexer-table th, .indexer-table td { padding: .6rem .75rem; text-align: start; vertical-align: top; }
+.indexer-table th { white-space: nowrap; }
+.indexer-table small, .indexer-table [role="status"] { display: block; }
+.indexer-table td:first-child { overflow-wrap: anywhere; }

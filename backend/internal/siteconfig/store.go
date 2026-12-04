@@ -67,10 +67,7 @@ func (store *Store) RecordBuiltinRequest(ctx context.Context, name string, start
 	if success {
 		result = "Y"
 	}
-	now := time.Now()
-	_, err := store.database.ExecContext(ctx, "INSERT INTO INDEXER_STATISTICS (INDEXER, TYPE, SECONDS, RESULT, DATE) VALUES (?, 'builtin', ?, ?, ?)",
-		name, int64(now.Sub(start)/time.Second), result, now.Format(time.DateTime))
-	return err
+	return store.RecordIndexer(ctx, name, "builtin", result, float64(int64(time.Since(start)/time.Second)))
 }
 
 func (store *Store) List(ctx context.Context) ([]Site, error) {

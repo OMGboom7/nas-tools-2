@@ -46,7 +46,7 @@ from app.sync import Sync
 from app.torrentremover import TorrentRemover
 from app.utils import DomUtils, SystemUtils, ExceptionUtils, StringUtils
 from app.utils.types import *
-from config import PT_TRANSFER_INTERVAL, Config, TMDB_API_DOMAINS, run_go_helper
+from config import PT_TRANSFER_INTERVAL, Config, TMDB_API_DOMAINS, run_go_helper, indexer_page
 from web.action import WebAction, library_dashboard, library_artwork_key, hardlink_lookup, subscription_calendar
 from web.apiv1 import apiv1_bp
 from web.backend.WXBizMsgCrypt3 import WXBizMsgCrypt
@@ -412,7 +412,7 @@ def sites():
 @App.route('/sitelist', methods=['POST', 'GET'])
 @login_required
 def sitelist():
-    IndexerSites = Indexer().get_indexer_dict(check=False, public=False, plugins=False)
+    IndexerSites = indexer_page("configured_indexers").get("indexers", [])
     return render_template("site/sitelist.html",
                            Sites=IndexerSites,
                            Count=len(IndexerSites))

@@ -2,9 +2,8 @@ import os.path
 import time
 import json
 import subprocess
-from config import run_go_helper
+from config import run_go_helper, indexer_page
 from types import SimpleNamespace
-from sqlalchemy import func, and_, case
 
 from app.db import MainDb, DbPersist
 from app.db.models import *
@@ -267,36 +266,9 @@ class DbHelper:
                  "season": str(season) if season is not None else None}
         return json.loads(run_go_helper("rss-history", "contains", payload=json.dumps(match).encode()))
 
-    @DbPersist(_db)
-    def insert_indexer_statistics(self,
-                                  indexer,
-                                  itype,
-                                  seconds,
-                                  result):
-        """
-        插入索引器统计
-        """
-        self._db.insert(INDEXERSTATISTICS(
-            INDEXER=indexer,
-            TYPE=itype,
-            SECONDS=seconds,
-            RESULT=result,
-            DATE=time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(time.time()))
-        ))
-
-    def get_indexer_statistics(self):
-        """
-        查询索引器统计
-        """
-        return self._db.query(
-            INDEXERSTATISTICS.INDEXER,
-            func.count(INDEXERSTATISTICS.ID).label("TOTAL"),
-            func.sum(case((INDEXERSTATISTICS.RESULT == 'N', 1),
-                          else_=0)).label("FAIL"),
-            func.sum(case((INDEXERSTATISTICS.RESULT == 'Y', 1),
-                          else_=0)).label("SUCCESS"),
-            func.avg(INDEXERSTATISTICS.SECONDS).label("AVG"),
-        ).group_by(INDEXERSTATISTICS.INDEXER).all()
+    @staticmethod
+    def insert_indexer_statistics(indexer, itype, seconds, result):
+        return indexer_page("record", {"indexer": indexer, "type": itype, "seconds": seconds, "result": result}) is True
 
     @DbPersist(_db)
     def insert_plugin_history(self, plugin_id, key, value):

@@ -28,7 +28,6 @@ from app.helper import DbHelper, ProgressHelper, ThreadHelper, \
     DisplayHelper
 from app.helper.db_helper import SearchResultsUnavailable
 from app.helper.meta_helper import manage_recognition_cache
-from app.indexer import Indexer
 from app.media import Media, Scraper
 from app.media.meta import MetaInfo
 from app.mediaserver import MediaServer
@@ -50,7 +49,7 @@ from app.utils import StringUtils, RequestUtils, PathUtils, \
 from app.utils.types import RmtMode, OsType, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
     EventType, SystemConfigKey
 from app.message.message import notification_page
-from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management, download_settings, sync_paths
+from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management, download_settings, sync_paths, indexer_page
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message, start_media_message
 from web.backend.pro_user import ProUser
 from web.backend.web_utils import WebUtils
@@ -1597,13 +1596,11 @@ class WebAction:
 
     @staticmethod
     def list_site_resources(data):
-        resources = Indexer().list_resources(url=data.get("site"),
-                                             page=data.get("page"),
-                                             keyword=data.get("keyword"))
-        if not resources:
-            return {"code": 1, "msg": "获取站点资源出现错误，无法连接到站点！"}
-        else:
-            return {"code": 0, "data": resources}
+        username = getattr(g, "api_username", None)
+        user = ProUser().get_user(username) if username else current_user
+        if not user or not user.is_authenticated or (not user.admin and "站点管理" not in (user.get_pris() or "").split(",")):
+            return {"code": 403, "msg": "需要站点管理权限"}
+        return indexer_page("list_site_resources", data)
 
     @staticmethod
     def __list_rss_history(data):
@@ -1933,10 +1930,7 @@ class WebAction:
 
     @staticmethod
     def __get_indexers():
-        """
-        获取索引器
-        """
-        return {"code": 0, "indexers": Indexer().get_indexer_dict()}
+        return indexer_page("get_indexers")
 
     @staticmethod
     def __get_download_dirs(data):
@@ -2192,23 +2186,7 @@ class WebAction:
 
     @staticmethod
     def __get_indexer_statistics():
-        """
-        获取索引器统计数据
-        """
-        dataset = [["indexer", "avg"]]
-        result = Indexer().get_indexer_statistics() or []
-        dataset.extend([[ret[0], round(ret[4], 1)] for ret in result])
-        return {
-            "code": 0,
-            "data": [{
-                "name": ret[0],
-                "total": ret[1],
-                "fail": ret[2],
-                "success": ret[3],
-                "avg": round(ret[4], 1),
-            } for ret in result],
-            "dataset": dataset
-        }
+        return indexer_page("get_indexer_statistics")
 
     @staticmethod
     def user_statistics():

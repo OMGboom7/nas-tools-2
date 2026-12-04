@@ -18,6 +18,7 @@ import { SyncConfigManager } from "./pages/SyncConfigManager";
 import { TransferRecordsPage } from "./pages/TransferRecordsPage";
 import { OrganizationPage } from "./pages/OrganizationPage";
 import { PluginsPage } from "./pages/PluginsPage";
+import { IndexerPage } from "./pages/IndexerPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SitesPage } from "./pages/SitesPage";
 import { DownloadSettingsPage } from "./pages/DownloadSettingsPage";
@@ -39,7 +40,7 @@ function currentRoute() {
   const list = recommendationRoute(pathname, search);
   if (list) return list;
   if (pathname === "/services" && new URLSearchParams(search).has("chatTransfer")) return pathname + search;
-  return ["/tmdbcache", "/recommend", "/discovery_person", "/organization", "/history", "/unidentification", "/rss_history"].includes(pathname) ? pathname + search : pathname;
+  return ["/resources", "/tmdbcache", "/recommend", "/discovery_person", "/organization", "/history", "/unidentification", "/rss_history"].includes(pathname) ? pathname + search : pathname;
 }
 
 export function App() {
@@ -177,6 +178,12 @@ export function App() {
     return <WorkspaceLayout user={session.user} currentPath={path} section="站点" page="用户统计"
       onNavigate={handleNavigate} onLogout={handleLogout}>
       <SiteStatisticsPanel key={session.token} session={session} onSessionExpired={handleSessionExpired} readOnly />
+    </WorkspaceLayout>;
+  }
+  if ((["/sitelist", "/indexer-statistics", "/selected-indexers", "/resources"].includes(path) || path.startsWith("/resources?")) &&
+      session.user.userpris.some(permission => ["站点管理", "资源搜索", "系统设置"].includes(permission))) {
+    return <WorkspaceLayout user={session.user} currentPath="/sites" section="站点" page="索引器" onNavigate={handleNavigate} onLogout={handleLogout}>
+      <IndexerPage key={path} token={session.token} path={path} navigate={handleNavigate} onExpired={handleSessionExpired} />
     </WorkspaceLayout>;
   }
   if ((path === "/site" || path === "/sites") && session.user.userpris.includes("站点管理")) {

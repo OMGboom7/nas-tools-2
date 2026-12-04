@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -118,10 +119,10 @@ func TestSiteResourcePageOriginalClientsAndGoOnly(t *testing.T) {
 			}
 		}
 	}
-	if res := performFormRequest(mixed, path, token, other); res.Code != 200 || fallbackCalls != 1 {
+	if res := performFormRequest(mixed, path, token, other); res.Code != 400 || fallbackCalls != 0 {
 		t.Fatal(res.Code, fallbackCalls)
 	}
-	if res := performFormRequest(pure, path, token, other); res.Code != 501 || fallbackCalls != 1 {
+	if res := performFormRequest(pure, path, token, other); res.Code != 400 || fallbackCalls != 0 {
 		t.Fatal(res.Code, fallbackCalls)
 	}
 	wantKeyword = nil
@@ -147,13 +148,23 @@ func TestSiteResourcePageOriginalClientsAndGoOnly(t *testing.T) {
 		t.Fatal(okCount, failCount, err)
 	}
 
+	// Both API-backed parsers support an unfiltered first page in the React
+	// browser. Only the original REST client receives direct torrent links.
+	siteBody = fixture
+	for _, query := range []url.Values{form, {"site": {"zhuque"}}} {
+		reply := performFormRequest(pure, "/api/v1/site/browse", token, query)
+		if reply.Code != 200 || !strings.Contains(reply.Body.String(), "go-search-") || strings.Contains(reply.Body.String(), "enclosure") {
+			t.Fatal(reply.Code, reply.Body.String())
+		}
+	}
+
 	site.Name = "Duplicate"
 	if _, err := store.Upsert(t.Context(), site); err != nil {
 		t.Fatal(err)
 	}
 	before := siteCalls
 	res = performFormRequest(mixed, path, token, form)
-	if !strings.Contains(res.Body.String(), `"success":false`) || siteCalls != before || fallbackCalls != 1 {
+	if !strings.Contains(res.Body.String(), `"success":false`) || siteCalls != before || fallbackCalls != 0 {
 		t.Fatal(res.Body.String(), siteCalls, fallbackCalls)
 	}
 }
@@ -312,5 +323,56 @@ func TestCatalogSiteResourcePageWithoutLegacy(t *testing.T) {
 	}
 	if hits != 3 {
 		t.Fatal(hits)
+	}
+}
+
+func TestIndexerPageLegacyAndNativeBrowse(t *testing.T) {
+	dir := t.TempDir()
+	catalog := filepath.Join(dir, "catalog.bin")
+	defs := `{"indexer":[{"id":"private","name":"Catalog","domain":"https://fixture.test/","browse":{"path":"recent/{page}","start":1},"search":{"paths":[{"path":"search"}]},"torrents":{"list":{"selector":"article"},"fields":{"title":{"selector":"h2"},"download":{"selector":"a","attribute":"href"},"size":{"selector":"span"}}}}]}`
+	if err := os.WriteFile(catalog, []byte(base64.StdEncoding.EncodeToString([]byte(defs))), 0600); err != nil {
+		t.Fatal(err)
+	}
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "fixture.test" || r.URL.Path != "/recent/3" || r.Header.Get("Cookie") != "session=fixture" {
+			t.Fatalf("unexpected request to %s", r.URL)
+		}
+		return jsonResponse(r, `<article><h2>Fixture release</h2><a href="/download?passkey=fixture"></a><span>2 GiB</span></article>`), nil
+	})
+	_, sites, token := nativeSiteFixtureAt(t, dir, transport, catalog)
+	if _, err := sites.Upsert(t.Context(), siteconfig.Site{Name: "Test site", SignURL: "https://fixture.test/login", Cookie: "session=fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := newHandler(config.Config{ApplicationConfigPath: filepath.Join(dir, "config.yaml"), SiteCatalogPath: catalog, DisableLegacy: true}, transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := func(operation, data, auth string) *httptest.ResponseRecorder {
+		return nativeJSONRequest(h, "POST", "/do", auth, `{"cmd":"`+operation+`","data":`+data+`}`)
+	}
+	for _, op := range []string{"get_indexers", "list_site_resources", "get_indexer_statistics"} {
+		if w := cmd(op, "{}", ""); w.Code != 401 {
+			t.Fatalf("%s %d", op, w.Code)
+		}
+	}
+	if w := cmd("list_site_resources", `{"site":"fixture.test","page":2}`, token); w.Code != 200 || !strings.Contains(w.Body.String(), "Fixture release") || !strings.Contains(w.Body.String(), "/download?passkey=fixture") {
+		t.Fatal(w.Body.String())
+	}
+	if w := performFormRequest(h, "/api/v1/site/browse", token, url.Values{"site": {"private"}, "page": {"2"}}); w.Code != 200 || strings.Contains(w.Body.String(), "passkey") || !strings.Contains(w.Body.String(), "go-search-") {
+		t.Fatal(w.Body.String())
+	}
+	w := cmd("get_indexer_statistics", "{}", token)
+	var result struct {
+		Data []struct {
+			Name                 string
+			Total, Success, Fail int
+		}
+		Dataset [][]any
+	}
+	if json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Data) != 1 || result.Data[0].Total != 2 || result.Data[0].Success != 2 || len(result.Dataset) != 2 {
+		t.Fatal(w.Body.String())
+	}
+	if w := cmd("get_indexers", "{}", token); w.Code != 200 || !strings.Contains(w.Body.String(), `"indexers":[]`) {
+		t.Fatal(w.Body.String())
 	}
 }

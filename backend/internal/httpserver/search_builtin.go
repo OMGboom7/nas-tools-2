@@ -109,7 +109,7 @@ func (service *nativeExternalResourceSearch) searchBuiltinSite(ctx context.Conte
 		authenticated = key != ""
 	}
 	if page != nil {
-		if !configured || (definition.Parser != "" && definition.Parser != "HaiDanSpider" && definition.Parser != "RenderSpider" && definition.Parser != "TorrentLeech") {
+		if !configured || (definition.Parser != "" && definition.Parser != "HaiDanSpider" && definition.Parser != "RenderSpider" && definition.Parser != "TorrentLeech" && definition.Parser != "MTeamSpider" && definition.Parser != "TNodeSpider") {
 			return nil, builtinindexer.ErrConfig
 		}
 	}
@@ -134,23 +134,33 @@ func (service *nativeExternalResourceSearch) searchBuiltinSite(ctx context.Conte
 				return nil, err
 			}
 		}
+		number := 0
+		if page != nil {
+			number = *page
+		}
 		if definition.Parser == "TorrentLeech" {
-			number := 0
-			if page != nil {
-				number = *page
-			}
 			items, err = builtinindexer.SearchTorrentLeech(ctx, definition, cookie, ua, keyword, number, transport)
 		} else if definition.Parser == "TNodeSpider" {
 			siteLimit := 100
-			if classic != nil {
+			if classic != nil || page != nil {
 				siteLimit, err = catalogPageLimit(configuration)
 				if err != nil {
 					return nil, err
 				}
 			}
-			items, err = builtinindexer.SearchTNode(ctx, definition, cookie, ua, keyword, 0, siteLimit, transport)
-		} else {
+			if page == nil {
+				items, err = builtinindexer.SearchTNode(ctx, definition, cookie, ua, keyword, 0, siteLimit, transport)
+			} else {
+				items, err = builtinindexer.BrowseTNode(ctx, definition, cookie, ua, keyword, number, siteLimit, transport)
+			}
+		} else if page == nil {
 			items, err = builtinindexer.SearchMTeam(ctx, definition, key, ua, keyword, 0, transport)
+		} else {
+			var query *string
+			if keyword != "" {
+				query = &keyword
+			}
+			items, err = builtinindexer.BrowseMTeam(ctx, definition, key, ua, query, number, transport)
 		}
 		if err != nil {
 			return nil, err
