@@ -179,7 +179,7 @@
       }
       $("#search_download_btn").text("处理中...").attr("disabled", true);
       const params = {
-        "files": TorrentDropZone.files,
+        "files": TorrentDropZone.files.map(file => ({upload: {filename: file.upload.filename, digest: file.upload.digest}})),
         "urls": urls.split("\n"),
         "dl_dir": get_savepath("search_download_dir", "search_download_dir_manual"),
         "dl_setting": $("#search_download_setting").val()

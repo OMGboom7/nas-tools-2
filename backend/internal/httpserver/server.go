@@ -1168,8 +1168,14 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		}
 	}
 	if nativeAuth != nil && nativeDownloaders != nil {
+		batch := classicWebDownloads{downloads, organizer.recognition, cfg.ApplicationConfigPath}
+		commandHandlers["download_torrent"] = batch.batchHandler
+		mux.HandleFunc("POST /api/v1/downloads/upload", batch.uploadHandler)
+		if cfg.DisableLegacy {
+			mux.HandleFunc("POST /upload", batch.uploadHandler)
+		}
 		page := classicDownloadPage{downloads, titleCatalog}
-		for _, command := range []string{"pt_start", "pt_stop", "pt_remove", "get_downloading"} {
+		for _, command := range []string{"pt_start", "pt_stop", "pt_remove", "get_downloading", "get_downloaded"} {
 			commandHandlers[command] = page.handler(command)
 		}
 	}

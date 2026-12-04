@@ -1666,6 +1666,14 @@ def backup():
 def upload():
     try:
         files = request.files['file']
+        if (files.filename or "").lower().endswith(".torrent"):
+            content = files.stream.read((8 << 20) + 1)
+            if len(content) > 8 << 20:
+                return {"code": 1, "msg": "种子文件超过 8 MiB"}, 400
+            try:
+                return json.loads(run_go_helper("stage-torrent", current_user.username, files.filename, payload=content))
+            except (ValueError, OSError, subprocess.SubprocessError):
+                return {"code": 1, "msg": "请检查种子文件及下载权限"}, 400
         temp_path = Config().get_temp_path()
         if not os.path.exists(temp_path):
             os.makedirs(temp_path, exist_ok=True)

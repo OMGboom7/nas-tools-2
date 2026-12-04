@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { ApiError, addMagnetDownload, addSiteTorrentLink, addTorrentDownload, controlDownload, getDownloads, getSites, type AuthSession, type DownloadsData, type DownloadTask, type SiteSummary } from "../api/client";
+import { TorrentBatchForm } from "../components/TorrentBatchForm";
 import { WorkspaceLayout } from "../components/WorkspaceLayout";
 import { ManualDownloadReceipts } from "../components/ManualDownloadReceipts";
 import { TorrentTransferReceipts } from "../components/TorrentTransferReceipts";
@@ -203,6 +204,7 @@ export function DownloadsPage({ session, currentPath, onNavigate, onLogout, onSe
             <button type="submit" disabled={addingLink || !linkSiteId || torrentLink.trim() === ""}>{addingLink ? "提交中…" : "获取并添加"}</button></div>
           <p>仅接受所选站点的同协议、同主机链接；需要跳转或首次下载确认的站点暂不支持。</p>
         </form>
+        <TorrentBatchForm token={session.token} onSessionExpired={onSessionExpired} onSubmitted={refresh} />
         {state.kind === "loading" && <DownloadSkeleton />}
         {state.kind === "error" && (
           <section className="empty-state"><span className="empty-state__mark">!</span><h2>下载数据暂时不可用</h2><p>{state.message}</p><button className="secondary-button" type="button" onClick={() => void refresh()}>重新加载</button></section>

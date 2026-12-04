@@ -26,11 +26,12 @@ type SiteTorrentRequest struct {
 	Headers, Proxies                    map[string]string
 }
 type SiteTorrent struct {
-	Path    string   `json:"path,omitempty"`
-	Magnet  string   `json:"magnet,omitempty"`
-	Folder  string   `json:"folder,omitempty"`
-	Files   []string `json:"files,omitempty"`
-	Content []byte   `json:"-"`
+	Filename string   `json:"-"`
+	Path     string   `json:"path,omitempty"`
+	Magnet   string   `json:"magnet,omitempty"`
+	Folder   string   `json:"folder,omitempty"`
+	Files    []string `json:"files,omitempty"`
+	Content  []byte   `json:"-"`
 }
 
 func cacheSiteTorrent(dir string, file siteTorrentFile) (result SiteTorrent, err error) {
@@ -41,10 +42,6 @@ func cacheSiteTorrent(dir string, file siteTorrentFile) (result SiteTorrent, err
 	result.Folder, result.Files, err = torrentmeta.DownloadLayout(file.content)
 	if err != nil {
 		return result, err
-	}
-	if dir == "" {
-		result.Content = file.content
-		return
 	}
 	if !safeTorrentBasename(file.filename) {
 		file.filename = result.Folder
@@ -57,6 +54,11 @@ func cacheSiteTorrent(dir string, file siteTorrentFile) (result SiteTorrent, err
 	}
 	if !strings.HasSuffix(strings.ToLower(file.filename), ".torrent") {
 		file.filename += ".torrent"
+	}
+	result.Filename = file.filename
+	if dir == "" {
+		result.Content = file.content
+		return
 	}
 	result.Path, err = saveSiteTorrentFile(dir, file)
 	if err == nil {

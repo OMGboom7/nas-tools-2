@@ -30,7 +30,11 @@ func (a classicWebDownloads) media(ctx context.Context, i classicWebItem, user s
 	if r.service.words == nil {
 		return nil, n, h, errors.New("word configuration unavailable")
 	}
-	processed, err := r.service.words.Process(ctx, i.Title)
+	recognitionTitle := i.Title
+	if i.prepared != nil && strings.HasSuffix(strings.ToLower(recognitionTitle), ".torrent") {
+		recognitionTitle = recognitionTitle[:len(recognitionTitle)-len(".torrent")]
+	}
+	processed, err := r.service.words.Process(ctx, recognitionTitle)
 	if err != nil {
 		return nil, n, h, err
 	}
@@ -59,7 +63,7 @@ func (a classicWebDownloads) media(ctx context.Context, i classicWebItem, user s
 	if meta.Title == "" || text(app["rmt_tmdbkey"]) == "" {
 		return nil, n, h, errors.New("media identity unavailable")
 	}
-	match, failure := r.recognizeKind(ctx, i.Title, i.Description, "")
+	match, failure := r.recognizeKind(ctx, recognitionTitle, i.Description, "")
 	if failure != nil {
 		return nil, n, h, errors.New(failure.message)
 	}

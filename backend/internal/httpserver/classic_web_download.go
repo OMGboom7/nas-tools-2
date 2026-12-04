@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/0xforee/nas-tools/backend/internal/builtinindexer"
 	"github.com/0xforee/nas-tools/backend/internal/bus"
 	"github.com/0xforee/nas-tools/backend/internal/downloaderconfig"
 	"github.com/0xforee/nas-tools/backend/internal/downloadpaths"
@@ -30,6 +31,9 @@ type classicWebDownloads struct {
 type classicWebItem struct {
 	searchresults.DownloadItem
 	directory, setting, seeders string
+	prepared                    *builtinindexer.SiteTorrent
+	requireSite                 bool
+	sourceURL                   string
 }
 
 func (a classicWebDownloads) handler(byID bool) http.HandlerFunc {
@@ -51,7 +55,7 @@ func (a classicWebDownloads) handler(byID bool) http.HandlerFunc {
 		item, msg := a.readItem(ctx, fields, byID)
 		code, task := -1, ""
 		if msg == "" {
-			task, msg = a.submit(ctx, item, username, func() error {
+			task, msg = a.submit(ctx, item, username, a.service.auth.service.IsAdministrator(username), func() error {
 				current, err := a.service.manualActor(ctx, token)
 				if err != nil {
 					return err
@@ -127,7 +131,7 @@ func (a classicWebDownloads) readItem(ctx context.Context, f map[string]any, byI
 	return item, ""
 }
 
-func (a classicWebDownloads) submit(ctx context.Context, i classicWebItem, user string, current func() error) (string, string) {
+func (a classicWebDownloads) submit(ctx context.Context, i classicWebItem, user string, administrator bool, current func() error) (string, string) {
 	s := a.service
 	if s.systemConfig == nil || s.configStore == nil || s.sites == nil || s.downloaders == nil {
 		return "", "下载配置不可用"
@@ -163,14 +167,21 @@ func (a classicWebDownloads) submit(ctx context.Context, i classicWebItem, user 
 	if dl.DownloadDir != "" && json.Unmarshal([]byte(dl.DownloadDir), &rules) != nil {
 		return fail("下载目录配置无效")
 	}
-	if i.directory != "" && !s.auth.service.IsAdministrator(user) && (!downloadpaths.Map(i.directory, rules).Matched || strings.Contains("/"+strings.ReplaceAll(i.directory, `\`, "/")+"/", "/../")) {
+	if i.directory != "" && !administrator && (!downloadpaths.Map(i.directory, rules).Matched || strings.Contains("/"+strings.ReplaceAll(i.directory, `\`, "/")+"/", "/../")) {
 		return fail("保存目录未配置在所选下载器中")
 	}
-	sources, err := searchresults.SourcesByEnclosure(ctx, a.path, i.Enclosure)
-	if err != nil {
-		return fail("读取种子来源要求失败")
+	var sources []searchresults.Source
+	link := i.Enclosure
+	if i.prepared != nil {
+		link = i.sourceURL
 	}
-	resource := externalindexer.Resource{Indexer: i.Site, Title: i.Title, DownloadURL: i.Enclosure}
+	if link != "" {
+		sources, err = searchresults.SourcesByEnclosure(ctx, a.path, link)
+		if err != nil {
+			return fail("读取来源信息失败")
+		}
+	}
+	resource := externalindexer.Resource{Indexer: i.Site, Title: i.Title, DownloadURL: link}
 	// Multiple indexers can report the same enclosure. Honor all observed minima.
 	for _, src := range append(sources, i.Source) {
 		if src.MinimumSeedTime != nil && (resource.MinimumSeedTime == nil || *src.MinimumSeedTime > *resource.MinimumSeedTime) {
@@ -187,9 +198,15 @@ func (a classicWebDownloads) submit(ctx context.Context, i classicWebItem, user 
 	if err != nil {
 		return fail("该来源的做种要求未获准提交")
 	}
-	payload, siteID, err := a.torrent(ctx, i, sources, cfg)
-	if err != nil {
-		return fail("获取种子失败，请检查站点和下载链接")
+	var payload builtinindexer.SiteTorrent
+	var siteID int64
+	if i.prepared != nil {
+		payload = *i.prepared
+	} else {
+		payload, siteID, err = a.torrent(ctx, i, sources, cfg)
+		if err != nil {
+			return fail("获取种子失败，请检查站点和下载链接")
+		}
 	}
 	if payload.Magnet != "" {
 		if dl.Type == "qbittorrent" || dl.Type == "transmission" {

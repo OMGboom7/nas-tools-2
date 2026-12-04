@@ -71,6 +71,9 @@ func (a classicWebDownloads) torrent(ctx context.Context, i classicWebItem, sour
 	}
 	// Private indexer URLs are accepted only when that indexer actually returned
 	// this enclosure and the current configuration still names the same origin.
+	if siteID == 0 && i.requireSite {
+		return p, 0, errSiteLinkNotAllowed
+	}
 	if siteID == 0 {
 		for _, plugin := range []string{"Prowlarr", "Jackett"} {
 			observed := false

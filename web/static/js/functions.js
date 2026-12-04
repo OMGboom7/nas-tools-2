@@ -1874,4 +1874,7 @@ function send_web_message(obj) {
 function init_dropzone() {
   TorrentDropZone = new Dropzone("#torrent_files");
   TorrentDropZone.options.acceptedFiles = ".torrent";
+  TorrentDropZone.on("success", (file, response) => {
+    if (response.digest) file.upload.digest = response.digest;
+  });
 }

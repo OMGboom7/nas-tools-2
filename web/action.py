@@ -77,7 +77,7 @@ def admin_download_client(action, data):
 
 def download_page(action, data=None):
     payload = json.dumps(data or {}).encode()
-    return json.loads(run_go_helper("download-page", action, payload=payload, timeout=100))
+    return json.loads(run_go_helper("download-page", action, payload=payload, timeout=315 if action == "download_torrent" else 100))
 
 
 def hardlink_lookup(action, data=None):
@@ -682,76 +682,11 @@ class WebAction:
 
     @staticmethod
     def __download_torrent(data):
-        """
-        从种子文件或者URL链接添加下载
-        files：文件地址的列表，urls：种子链接地址列表或者单个链接地址
-        """
-        dl_dir = data.get("dl_dir")
-        dl_setting = data.get("dl_setting")
-        files = data.get("files") or []
-        urls = data.get("urls") or []
-        if not files and not urls:
-            return {"code": -1, "msg": "没有种子文件或者种子链接"}
-        accepted = []
-        # 下载种子
-        for file_item in files:
-            if not file_item:
-                continue
-            file_name = file_item.get("upload", {}).get("filename")
-            if not file_name or file_name != os.path.basename(file_name) or file_name in (".", ".."):
-                return {"code": -1, "tasks": accepted, "msg": "上传种子文件名无效"}
-            file_path = os.path.join(Config().get_temp_path(), file_name)
-            if os.path.islink(file_path):
-                return {"code": -1, "tasks": accepted, "msg": "上传种子文件无效"}
-            media_info = Media().get_media_info(title=file_name)
-            if not media_info:
-                return {"code": -1, "tasks": accepted, "msg": "无法识别种子文件名"}
-            media_info.site = "WEB"
-            # 添加下载
-            _, task, _, error = Downloader().download(media_info=media_info,
-                                  download_dir=dl_dir,
-                                  download_setting=dl_setting,
-                                  torrent_file=file_path,
-                                  in_from=SearchType.WEB,
-                                  user_name=current_user.username)
-            if not task:
-                return {"code": -1, "tasks": accepted, "msg": error or "下载器未返回任务编号"}
-            accepted.append(task)
-        # 下载链接
-        if urls and not isinstance(urls, list):
-            urls = [urls]
-        for url in urls:
-            if not url:
-                continue
-            # 查询站点
-            site_info = Sites().get_sites(siteurl=url)
-            if not site_info:
-                return {"code": -1, "tasks": accepted, "msg": "根据链接地址未匹配到站点"}
-            # 下载种子文件，并读取信息
-            file_path, _, _, _, retmsg = Torrent().get_torrent_info(
-                url=url,
-                cookie=site_info.get("cookie"),
-                ua=site_info.get("ua"),
-                proxy=site_info.get("proxy")
-            )
-            if not file_path:
-                return {"code": -1, "tasks": accepted, "msg": f"下载种子文件失败： {retmsg}"}
-            media_info = Media().get_media_info(title=os.path.basename(file_path))
-            if not media_info:
-                return {"code": -1, "tasks": accepted, "msg": "无法识别种子文件名"}
-            media_info.site = "WEB"
-            # 添加下载
-            _, task, _, error = Downloader().download(media_info=media_info,
-                                  download_dir=dl_dir,
-                                  download_setting=dl_setting,
-                                  torrent_file=file_path,
-                                  in_from=SearchType.WEB,
-                                  user_name=current_user.username)
-            if not task:
-                return {"code": -1, "tasks": accepted, "msg": error or "下载器未返回任务编号"}
-            accepted.append(task)
-
-        return {"code": 0, "tasks": accepted, "msg": "添加下载完成！"}
+        username = getattr(g, "api_username", None) or getattr(current_user, "username", "")
+        try:
+            return download_page("download_torrent", {"username": username, "input": data})
+        except (ValueError, OSError, subprocess.SubprocessError):
+            return {"code": -1, "tasks": [], "msg": "请核对下载权限和下载回执"}
 
     @staticmethod
     def __pt_info(data):
@@ -1585,25 +1520,7 @@ class WebAction:
 
     @staticmethod
     def get_downloaded(data):
-        page = data.get("page")
-        Items = Downloader().get_download_history(page=page)
-        if Items:
-            return {"code": 0, "Items": [{
-                'id': item.TMDBID,
-                'orgid': item.TMDBID,
-                'tmdbid': item.TMDBID,
-                'title': item.TITLE,
-                'type': 'MOV' if item.TYPE == "电影" else "TV",
-                'media_type': item.TYPE,
-                'year': item.YEAR,
-                'vote': item.VOTE,
-                'image': item.POSTER,
-                'overview': item.TORRENT,
-                "date": item.DATE,
-                "site": item.SITE
-            } for item in Items]}
-        else:
-            return {"code": 0, "Items": []}
+        return download_page("get_downloaded", data)
 
     @staticmethod
     def parse_brush_rule_string(rules: dict):

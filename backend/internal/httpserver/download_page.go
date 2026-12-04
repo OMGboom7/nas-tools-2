@@ -141,6 +141,21 @@ func (p classicDownloadPage) run(ctx context.Context, command string, fields map
 	fail := func(status int, message string) (int, map[string]any) {
 		return status, map[string]any{"code": -1, "retcode": -1, "msg": message, "message": message}
 	}
+	if command == "get_downloaded" {
+		page := 1
+		if v := text(fields["page"]); v != "" && v != "0" {
+			var err error
+			page, err = strconv.Atoi(v)
+			if err != nil || page < 1 {
+				return fail(400, "下载历史页码无效")
+			}
+		}
+		rows, err := p.catalog.downloadedList(ctx, page)
+		if err != nil {
+			return fail(502, "下载历史读取失败")
+		}
+		return 200, map[string]any{"code": 0, "Items": rows}
+	}
 	if command == "get_downloading" {
 		rows, err := p.list(ctx, fields)
 		if err != nil {
@@ -212,6 +227,11 @@ func DownloadPageCommand(ctx context.Context, path, command string, in io.Reader
 	if err != nil {
 		return err
 	}
+	if command == "download_torrent" {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		return torrentBatchCommand(ctx, path, fields, out)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	return withMediaCatalog(path, func(catalog mediaTitleCatalog) error {
@@ -222,7 +242,7 @@ func DownloadPageCommand(ctx context.Context, path, command string, in io.Reader
 		}
 		defer store.Close()
 		page := classicDownloadPage{downloadService{downloaders: store, systemConfig: s.systemConfig, configStore: s.configStore, client: s.client}, catalog}
-		if command != "get_downloading" {
+		if command != "get_downloading" && command != "get_downloaded" {
 			locks, err := organization.OpenStore(s.databasePath)
 			if err != nil {
 				return err
