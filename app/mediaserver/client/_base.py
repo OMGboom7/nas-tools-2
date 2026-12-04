@@ -48,21 +48,6 @@ class _IMediaClient(metaclass=ABCMeta):
         pass
 
     @abstractmethod
-    def get_user_count(self):
-        """
-        获得用户数量
-        """
-        pass
-
-    @abstractmethod
-    def get_medias_count(self):
-        """
-        获得电影、电视剧、动漫媒体数量
-        :return: MovieCount SeriesCount SongCount
-        """
-        pass
-
-    @abstractmethod
     def get_movies(self, title, year):
         """
         根据标题和年份，检查电影是否在存在，存在则返回列表

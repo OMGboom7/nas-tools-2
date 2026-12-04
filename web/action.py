@@ -4,6 +4,7 @@ import json
 import os.path
 import re
 import shutil
+import hmac
 import signal
 import sqlite3
 import subprocess
@@ -11,9 +12,8 @@ import time
 from math import floor
 from pathlib import Path
 from urllib.parse import unquote
-import ast
 
-from flask import g
+from flask import current_app, g
 from flask_login import logout_user, current_user
 from werkzeug.security import generate_password_hash
 
@@ -72,6 +72,20 @@ def admin_download_client(action, data):
     if not allowed:
         return {"code": 403, "msg": "仅管理员可以管理下载器"}
     return download_settings(action, data)
+
+
+def library_artwork_key():
+    return hmac.digest(current_app.secret_key, b"nas-tools/library-artwork", "sha256").hex()
+
+
+def library_dashboard(action, data=None):
+    fields = dict(data or {})
+    fields["artwork_key"] = library_artwork_key()
+    fields["username"] = getattr(g, "api_username", None) or getattr(current_user, "username", "")
+    try:
+        return json.loads(run_go_helper("library-dashboard", action, payload=json.dumps(fields).encode(), timeout=35))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"code": -1, "msg": "媒体库操作暂不可用"}
 
 
 def media_page(action, data):
@@ -1670,12 +1684,7 @@ class WebAction:
 
     @staticmethod
     def __get_resume(data):
-        """
-        获得继续观看
-        """
-        num = data.get("num") or 12
-        # 实测，plex 似乎无法按照数目返回，此处手动切片
-        return { "code": 0, "list": MediaServer().get_resume(num)[0:num] }
+        return library_dashboard("get_library_resume", data)
 
     @staticmethod
     def __start_mediasync(data):
@@ -1691,30 +1700,7 @@ class WebAction:
 
     @staticmethod
     def __start_mediaDisplayModuleSync(data):
-        """
-        开始媒体库同步
-        """
-        selectedData = data.get("selected") or []
-        unselectedData = data.get("unselected") or []
-        try:
-            selectedModules = [ast.literal_eval(item) for item in selectedData]
-            if selectedModules:
-                for module in selectedModules:
-                    module["selected"] = True
-
-            unselectedModules = [ast.literal_eval(item) for item in unselectedData]
-            if unselectedModules:
-                for module in unselectedModules:
-                    module["selected"] = False
-
-            modules = selectedModules + unselectedModules
-            sorted_modules = sorted(modules, key=lambda x: x["id"])
-            sorted_modules_str = json.dumps(sorted_modules, ensure_ascii=False, indent=4)
-            log.debug(f"【我的媒体库】元数据: {sorted_modules_str}")
-            SystemConfig().set(key=SystemConfigKey.LibraryDisplayModule, value=sorted_modules)
-            return {"code": 0}
-        except Exception as e:
-            return {"code": 1}
+        return library_dashboard("start_mediaDisplayModuleSync", data)
 
     @staticmethod
     def __mediasync_state():
@@ -1815,53 +1801,7 @@ class WebAction:
 
     @staticmethod
     def get_library_spacesize():
-        """
-        查询媒体库存储空间
-        """
-        # 磁盘空间
-        UsedSapce = 0
-        UsedPercent = 0
-        media = Config().get_config('media')
-        # 电影目录
-        movie_paths = media.get('movie_path')
-        if not isinstance(movie_paths, list):
-            movie_paths = [movie_paths]
-        # 电视目录
-        tv_paths = media.get('tv_path')
-        if not isinstance(tv_paths, list):
-            tv_paths = [tv_paths]
-        # 动漫目录
-        anime_paths = media.get('anime_path')
-        if not isinstance(anime_paths, list):
-            anime_paths = [anime_paths]
-        # 总空间、剩余空间
-        TotalSpace, FreeSpace = SystemUtils.calculate_space_usage(movie_paths + tv_paths + anime_paths)
-        if TotalSpace:
-            # 已使用空间
-            UsedSapce = TotalSpace - FreeSpace
-            # 百分比格式化
-            UsedPercent = "%0.1f" % ((UsedSapce / TotalSpace) * 100)
-            # 总剩余空间 格式化
-            if FreeSpace > 1024:
-                FreeSpace = "{:,} TB".format(round(FreeSpace / 1024, 2))
-            else:
-                FreeSpace = "{:,} GB".format(round(FreeSpace, 2))
-            # 总使用空间 格式化
-            if UsedSapce > 1024:
-                UsedSapce = "{:,} TB".format(round(UsedSapce / 1024, 2))
-            else:
-                UsedSapce = "{:,} GB".format(round(UsedSapce, 2))
-            # 总空间 格式化
-            if TotalSpace > 1024:
-                TotalSpace = "{:,} TB".format(round(TotalSpace / 1024, 2))
-            else:
-                TotalSpace = "{:,} GB".format(round(TotalSpace, 2))
-
-        return {"code": 0,
-                "UsedPercent": UsedPercent,
-                "FreeSpace": FreeSpace,
-                "UsedSapce": UsedSapce,
-                "TotalSpace": TotalSpace}
+        return library_dashboard("get_library_spacesize")
 
     @staticmethod
     def get_transfer_statistics():
@@ -1899,24 +1839,7 @@ class WebAction:
 
     @staticmethod
     def get_library_mediacount():
-        """
-        查询媒体库统计数据
-        """
-        MediaServerClient = MediaServer()
-        media_counts = MediaServerClient.get_medias_count()
-        UserCount = MediaServerClient.get_user_count()
-        if media_counts:
-            return {
-                "code": 0,
-                "Movie": "{:,}".format(media_counts.get('MovieCount')),
-                "Series": "{:,}".format(media_counts.get('SeriesCount')),
-                "Episodes": "{:,}".format(media_counts.get('EpisodeCount')) if media_counts.get(
-                    'EpisodeCount') else "",
-                "Music": "{:,}".format(media_counts.get('SongCount')),
-                "User": UserCount
-            }
-        else:
-            return {"code": -1, "msg": "媒体库服务器连接失败"}
+        return library_dashboard("get_library_mediacount")
 
     @staticmethod
     def get_library_playhistory():

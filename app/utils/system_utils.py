@@ -162,56 +162,6 @@ class SystemUtils:
         return vols
 
     @staticmethod
-    def get_free_space(path):
-        """
-        获取指定路径的剩余空间（单位：GB）
-        """
-        if not os.path.exists(path):
-            return 0.0
-        return psutil.disk_usage(path).free / 1024 / 1024 / 1024
-
-    @staticmethod
-    def get_total_space(path):
-        """
-        获取指定路径的总空间（单位：GB）
-        """
-        if not os.path.exists(path):
-            return 0.0
-        return psutil.disk_usage(path).total / 1024 / 1024 / 1024
-
-    @staticmethod
-    def calculate_space_usage(dir_list):
-        """
-        计算多个目录的总可用空间/剩余空间（单位：GB），并去除重复磁盘
-        """
-        if not dir_list:
-            return 0.0
-        if not isinstance(dir_list, list):
-            dir_list = [dir_list]
-        # 存储不重复的磁盘
-        disk_set = set()
-        # 存储总剩余空间
-        total_free_space = 0.0
-        # 存储总空间
-        total_space = 0.0
-        for dir_path in dir_list:
-            if not dir_path:
-                continue
-            if not os.path.exists(dir_path):
-                continue
-            # 获取目录所在磁盘
-            if os.name == "nt":
-                disk = os.path.splitdrive(dir_path)[0]
-            else:
-                disk = os.stat(dir_path).st_dev
-            # 如果磁盘未出现过，则计算其剩余空间并加入总剩余空间中
-            if disk not in disk_set:
-                disk_set.add(disk)
-                total_space += SystemUtils.get_total_space(dir_path)
-                total_free_space += SystemUtils.get_free_space(dir_path)
-        return total_space, total_free_space
-
-    @staticmethod
     def get_all_processes():
 
         def seconds_to_str(seconds):

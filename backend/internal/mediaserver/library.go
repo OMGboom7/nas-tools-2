@@ -19,7 +19,7 @@ type LibraryItem struct {
 }
 
 func (client *Client) Latest(ctx context.Context, username, playHost string, limit int) ([]LibraryItem, error) {
-	if limit < 1 || limit > 100 {
+	if limit < 1 {
 		return nil, ErrConfiguration
 	}
 	if client.kind == "plex" {
@@ -219,6 +219,7 @@ func parsePlexLibraryMetadata(contents []byte) ([]plexLibraryMetadata, error) {
 	}
 	var result struct {
 		Metadata []struct {
+			XMLName          xml.Name
 			Key              string `xml:"key,attr"`
 			Type             string `xml:"type,attr"`
 			Title            string `xml:"title,attr"`
@@ -227,12 +228,15 @@ func parsePlexLibraryMetadata(contents []byte) ([]plexLibraryMetadata, error) {
 			Thumb            string `xml:"thumb,attr"`
 			ParentThumb      string `xml:"parentThumb,attr"`
 			GrandparentThumb string `xml:"grandparentThumb,attr"`
-		} `xml:"Metadata"`
+		} `xml:",any"`
 	}
 	if xml.Unmarshal(contents, &result) != nil {
 		return nil, ErrResponse
 	}
 	for _, raw := range result.Metadata {
+		if raw.XMLName.Local != "Video" && raw.XMLName.Local != "Directory" && raw.XMLName.Local != "Metadata" {
+			continue
+		}
 		items = append(items, plexLibraryMetadata{raw.Key, raw.Type, raw.Title, raw.ParentTitle, raw.Index, raw.Thumb, raw.ParentThumb, raw.GrandparentThumb})
 	}
 	return items, nil

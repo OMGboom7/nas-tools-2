@@ -66,23 +66,6 @@ class MediaServer:
         """
         return self.server.get_type()
 
-    def get_user_count(self):
-        """
-        获取媒体服务器的总用户数
-        """
-        if not self.server:
-            return 0
-        return self.server.get_user_count()
-
-    def get_medias_count(self):
-        """
-        获取媒体服务器各类型的媒体库
-        :return: MovieCount SeriesCount SongCount
-        """
-        if not self.server:
-            return None
-        return self.server.get_medias_count()
-
     def get_episode_image_by_id(self, item_id, season_id, episode_id):
         """
          根据itemid、season_id、episode_id从Emby查询图片地址
@@ -284,20 +267,5 @@ class MediaServer:
                                                   channel=channel.value,
                                                   image_url=image_url)
 
-    def get_resume(self, num=12):
-        """
-        获取继续观看
-        """
-        if not self.server:
-            return []
-        return self.server.get_resume(num=num)
-
-    def get_latest(self, num=20):
-        """
-        获取最近添加
-        """
-        if not self.server:
-            return []
-        return self.server.get_latest(num=num)
     def get_host(self):
         return self.server.get_host()

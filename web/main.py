@@ -47,7 +47,7 @@ from app.torrentremover import TorrentRemover
 from app.utils import DomUtils, SystemUtils, ExceptionUtils, StringUtils
 from app.utils.types import *
 from config import PT_TRANSFER_INTERVAL, Config, TMDB_API_DOMAINS, run_go_helper
-from web.action import WebAction, hardlink_lookup, subscription_calendar
+from web.action import WebAction, library_dashboard, library_artwork_key, hardlink_lookup, subscription_calendar
 from web.apiv1 import apiv1_bp
 from web.backend.WXBizMsgCrypt3 import WXBizMsgCrypt
 from web.backend.pro_user import ProUser
@@ -275,20 +275,16 @@ def index():
     LibrarySpaces = WebAction().get_library_spacesize()
 
     # 媒体库
-    Librarys = MediaServer().get_libraries()
+    Librarys = library_dashboard("catalog").get("libraries") or []
     LibrarySyncConf = SystemConfig().get(SystemConfigKey.SyncLibrary) or []
-    AllLibraryModule = [MyMediaLibraryType.MINE, MyMediaLibraryType.WATCHING, MyMediaLibraryType.NEWESTADD]
-    LibraryManageConf = SystemConfig().get(SystemConfigKey.LibraryDisplayModule) or []
-    if not LibraryManageConf:
-        for index, item in enumerate(AllLibraryModule):
-            LibraryManageConf.append({"id": index, "name": item.value, "selected": True})
-
-    # 继续观看
-    Resumes = MediaServer().get_resume()
-
-    # 最近添加
-    Latests = MediaServer().get_latest()
-    Host = MediaServer().get_host()
+    LibraryManageConf = library_dashboard("display").get("modules") or []
+    visible = {module["id"] for module in LibraryManageConf if module["selected"]}
+    Resumes = library_dashboard("get_library_resume").get("list", []) if 1 in visible else []
+    Latests = library_dashboard("latest").get("list", []) if 2 in visible else []
+    server_config = Config().get_config(MSType or "emby") or {}
+    Host = server_config.get("play_host") or server_config.get("host") or ""
+    if Host and "://" not in Host:
+        Host = "http://" + Host
 
     return render_template("index.html",
                            ServerSucess=ServerSucess,
@@ -1692,6 +1688,17 @@ def ical():
     response = Response(content, mimetype='text/calendar')
     response.headers['Content-Disposition'] = 'attachment; filename=nastool.ics'
     return response
+
+
+@App.route('/library-artwork')
+@login_required
+def library_artwork():
+    try:
+        data = run_go_helper("library-dashboard", "artwork", payload=json.dumps(dict(request.args.to_dict(), artwork_key=library_artwork_key())).encode(), timeout=20)
+        header, content = data.split(b"\n", 1)
+        return Response(content, content_type=json.loads(header), headers={"Cache-Control": "private, max-age=86400"})
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return make_response("图片不可用", 404)
 
 
 @App.route('/img')

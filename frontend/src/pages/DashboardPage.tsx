@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, getDashboard, type AuthSession, type DashboardData, type ResumeItem } from "../api/client";
+import { ApiError, getDashboard, saveDashboardModules, type LibraryDisplayModule, type AuthSession, type DashboardData, type ResumeItem } from "../api/client";
 import { WorkspaceLayout } from "../components/WorkspaceLayout";
 import { MediaActivityPanel } from "../components/MediaActivityPanel";
 import { MediaSync } from "../components/MediaSync";
@@ -63,7 +63,10 @@ export function DashboardPage({ session, currentPath, onNavigate, onLogout, onSe
               <button className="secondary-button" type="button" onClick={load}>重新加载</button>
             </section>
           )}
-          {state.kind === "ready" && <DashboardContent data={state.data} />}
+          {state.kind === "ready" && <>
+            <DisplaySettings token={session.token} modules={state.data.modules} onSaved={load} onSessionExpired={onSessionExpired} />
+            <DashboardContent data={state.data} />
+          </>}
           <MediaActivityPanel key={session.token} token={session.token} onSessionExpired={onSessionExpired} />
           <MediaSync token={session.token} onSessionExpired={onSessionExpired} />
           <MediaSyncSchedule token={session.token} onSessionExpired={onSessionExpired} />
@@ -72,7 +75,41 @@ export function DashboardPage({ session, currentPath, onNavigate, onLogout, onSe
   );
 }
 
+function DisplaySettings({ token, modules, onSaved, onSessionExpired }: {
+  token: string; modules: LibraryDisplayModule[]; onSaved: () => void; onSessionExpired: () => void;
+}) {
+  const [draft, setDraft] = useState(modules);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  async function save() {
+    setSaving(true);
+    setError("");
+    try {
+      await saveDashboardModules(token, draft);
+      onSaved();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 401) onSessionExpired();
+      else setError(err instanceof Error ? err.message : "保存失败");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <details className="content-section library-display-settings"><summary>首页展示设置</summary>
+    <fieldset disabled={saving}><legend>显示的模块（所有用户）</legend>
+      {draft.map((module) => <label key={module.id}>
+        <input type="checkbox" checked={module.selected} onChange={(event) => {
+          const selected = event.currentTarget.checked;
+          setDraft((items) => items.map((item) => item.id === module.id ? { ...item, selected } : item));
+        }} />{module.name}
+      </label>)}
+    </fieldset>
+    <button type="button" disabled={saving} onClick={() => void save()}>{saving ? "正在保存…" : "保存展示设置"}</button>
+    {error && <p role="alert">{error}</p>}
+  </details>;
+}
+
 function DashboardContent({ data }: { data: DashboardData }) {
+  const visible = new Set(data.modules.filter((module) => module.selected).map((module) => module.id));
   const statistics = [
     { label: "电影", value: data.statistics.movies || "—", detail: "部" },
     { label: "剧集", value: data.statistics.series || "—", detail: `${data.statistics.episodes || "0"} 集` },
@@ -108,7 +145,16 @@ function DashboardContent({ data }: { data: DashboardData }) {
         </article>
       </section>
 
-      <section className="content-section">
+      {visible.has(0) && <section className="content-section">
+        <h2>我的媒体库</h2>
+        {data.libraries.length === 0 ? <p>暂无已选择的媒体库</p> : <div className="latest-grid">
+          {data.libraries.map((library) => <a key={library.id} className="latest-card" href={library.link} target="_blank" rel="noreferrer">
+            <div className="library-cover">{library.images.filter(Boolean).map((image) => <img key={image} src={image} alt="" loading="lazy" />)}</div>
+            <div className="latest-card__body"><h3>{library.name}</h3></div>
+          </a>)}
+        </div>}
+      </section>}
+      {visible.has(1) && <section className="content-section">
         <div className="section-heading">
           <div><p className="eyebrow">CONTINUE WATCHING</p><h2>继续观看</h2></div>
           <span>{data.resume.length} 个项目</span>
@@ -132,9 +178,9 @@ function DashboardContent({ data }: { data: DashboardData }) {
             ))}
           </div>
         )}
-      </section>
+      </section>}
 
-      <section className="content-section">
+      {visible.has(2) && <section className="content-section">
         <div className="section-heading">
           <div><p className="eyebrow">RECENTLY ADDED</p><h2>最新入库</h2></div>
           <span>{data.latest.length} 个项目</span>
@@ -156,7 +202,7 @@ function DashboardContent({ data }: { data: DashboardData }) {
             ))}
           </div>
         )}
-      </section>
+      </section>}
     </>
   );
 }

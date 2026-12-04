@@ -171,3 +171,12 @@ func ResolvePlexAccount(ctx context.Context, username, password, serverName, cli
 	}
 	return nil, ErrConnection
 }
+
+// AuthorizeArtwork attaches only this resource's token, and only to its verified HTTPS origin.
+func (client *Client) AuthorizeArtwork(req *http.Request) error {
+	if client.kind != "plex" || req.URL.Scheme != "https" || !strings.EqualFold(req.URL.Host, client.endpoint.Host) || req.URL.User != nil {
+		return ErrConfiguration
+	}
+	req.Header.Set("X-Plex-Token", client.credential)
+	return nil
+}

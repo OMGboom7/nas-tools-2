@@ -15,10 +15,12 @@ import (
 
 	"github.com/0xforee/nas-tools/backend/internal/config"
 	"github.com/0xforee/nas-tools/backend/internal/diskusage"
-	"github.com/0xforee/nas-tools/backend/internal/mediaserver"
+	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 )
 
 type dashboardService struct {
+	plex   *dashboardPlexSession
+	system *systemconfig.Store
 	client *http.Client
 	images *mediaImageProxy
 	config *config.Store
@@ -59,11 +61,16 @@ func (service dashboardService) serveHTTP(response http.ResponseWriter, request 
 	ctx, cancel := context.WithTimeout(request.Context(), 30*time.Second)
 	defer cancel()
 
+	modules, err := service.readModules(ctx)
+	if err != nil {
+		writeAPIError(response, 503, 503, "首页展示设置不可用")
+		return
+	}
 	data := map[string]any{
 		"statistics": map[string]string{},
 		"storage":    map[string]any{},
-		"resume":     []any{},
-		"latest":     []any{},
+		"resume":     []any{}, "modules": modules, "libraries": []any{},
+		"latest": []any{},
 	}
 	warnings := make([]string, 0)
 	successful := 0
@@ -88,8 +95,16 @@ func (service dashboardService) serveHTTP(response http.ResponseWriter, request 
 			successful++
 		}
 	}
-	{
-		items, err := service.nativeLatest(ctx, mediaKind, claims.Username, 18)
+	if modules[0].Selected {
+		libraries, err := service.dashboardLibraries(ctx, snapshot, claims.Username, false)
+		if err != nil {
+			warnings = append(warnings, "libraries unavailable")
+		} else {
+			data["libraries"] = libraries
+		}
+	}
+	if modules[2].Selected {
+		items, err := service.nativeLatest(ctx, snapshot, claims.Username, 18)
 		if err != nil {
 			warnings = append(warnings, "latest unavailable")
 		} else {
@@ -97,8 +112,8 @@ func (service dashboardService) serveHTTP(response http.ResponseWriter, request 
 			successful++
 		}
 	}
-	{
-		items, err := service.nativeResume(ctx, mediaKind, claims.Username, 12)
+	if modules[1].Selected {
+		items, err := service.nativeResume(ctx, snapshot, claims.Username, 12)
 		if err != nil {
 			warnings = append(warnings, "resume unavailable")
 		} else {
@@ -120,17 +135,8 @@ func (service dashboardService) serveHTTP(response http.ResponseWriter, request 
 	})
 }
 
-func (service dashboardService) nativeResume(ctx context.Context, kind, username string, limit int) ([]any, error) {
-	snapshot, err := service.config.Snapshot()
-	if err != nil {
-		return nil, err
-	}
-	configuration := objectValue(snapshot[kind])
-	credential := text(configuration["api_key"])
-	if kind == "plex" {
-		credential = text(configuration["token"])
-	}
-	client, err := mediaserver.New(kind, text(configuration["host"]), credential, service.client.Transport)
+func (service dashboardService) nativeResume(ctx context.Context, snapshot map[string]any, username string, limit int) ([]any, error) {
+	client, kind, configuration, err := service.mediaClient(ctx, snapshot)
 	if err != nil {
 		return nil, err
 	}
@@ -149,17 +155,8 @@ func (service dashboardService) nativeResume(ctx context.Context, kind, username
 	return result, nil
 }
 
-func (service dashboardService) nativeLatest(ctx context.Context, kind, username string, limit int) ([]any, error) {
-	snapshot, err := service.config.Snapshot()
-	if err != nil {
-		return nil, err
-	}
-	configuration := objectValue(snapshot[kind])
-	credential := text(configuration["api_key"])
-	if kind == "plex" {
-		credential = text(configuration["token"])
-	}
-	client, err := mediaserver.New(kind, text(configuration["host"]), credential, service.client.Transport)
+func (service dashboardService) nativeLatest(ctx context.Context, snapshot map[string]any, username string, limit int) ([]any, error) {
+	client, kind, configuration, err := service.mediaClient(ctx, snapshot)
 	if err != nil {
 		return nil, err
 	}
@@ -213,10 +210,6 @@ func (service dashboardService) serveCompatMediaList(response http.ResponseWrite
 		writeAPIError(response, http.StatusInternalServerError, 1, "media configuration is unavailable")
 		return
 	}
-	kind := strings.ToLower(strings.TrimSpace(text(objectValue(snapshot["media"])["media_server"])))
-	if kind == "" {
-		kind = "emby"
-	}
 	claims, err := service.auth.service.VerifyToken(request.Header.Get("Authorization"))
 	if err != nil {
 		writeAPIError(response, http.StatusUnauthorized, 401, "authorization token is invalid or expired")
@@ -226,9 +219,9 @@ func (service dashboardService) serveCompatMediaList(response http.ResponseWrite
 	defer cancel()
 	var items []any
 	if resume {
-		items, err = service.nativeResume(ctx, kind, claims.Username, limit)
+		items, err = service.nativeResume(ctx, snapshot, claims.Username, limit)
 	} else {
-		items, err = service.nativeLatest(ctx, kind, claims.Username, limit)
+		items, err = service.nativeLatest(ctx, snapshot, claims.Username, limit)
 	}
 	if err != nil {
 		writeAPIError(response, http.StatusBadGateway, 502, "media list is unavailable")
@@ -242,16 +235,7 @@ func (service dashboardService) nativeMediaStatistics(ctx context.Context) (map[
 	if err != nil {
 		return nil, err
 	}
-	kind := strings.ToLower(strings.TrimSpace(text(objectValue(snapshot["media"])["media_server"])))
-	if kind == "" {
-		kind = "emby"
-	}
-	configuration := objectValue(snapshot[kind])
-	credential := text(configuration["api_key"])
-	if kind == "plex" {
-		credential = text(configuration["token"])
-	}
-	client, err := mediaserver.New(kind, text(configuration["host"]), credential, service.client.Transport)
+	client, _, _, err := service.mediaClient(ctx, snapshot)
 	if err != nil {
 		return nil, err
 	}
@@ -281,11 +265,7 @@ func (service dashboardService) serveCompatStatistics(response http.ResponseWrit
 		writeAPIError(response, http.StatusBadGateway, 502, "media server statistics are unavailable")
 		return
 	}
-	users, _ := strconv.ParseInt(statistics["users"], 10, 64)
-	writeJSON(response, http.StatusOK, map[string]any{
-		"code": 0, "Movie": statistics["movies"], "Series": statistics["series"],
-		"Episodes": statistics["episodes"], "Music": statistics["music"], "User": users,
-	})
+	writeJSON(response, http.StatusOK, classicDashboardCounts(statistics))
 }
 
 func formatMediaCount(value int64) string {
@@ -359,7 +339,10 @@ func formatLibrarySpace(gigabytes float64) string {
 		gigabytes /= 1024
 		unit = "TB"
 	}
-	return fmt.Sprintf("%.2f %s", gigabytes, unit)
+	parts := strings.Split(strconv.FormatFloat(gigabytes, 'f', 2, 64), ".")
+	whole, _ := strconv.ParseInt(parts[0], 10, 64)
+	fraction := strings.TrimSuffix(parts[1], "0")
+	return formatMediaCount(whole) + "." + fraction + " " + unit
 }
 
 func legacyPayload(value map[string]any) map[string]any {

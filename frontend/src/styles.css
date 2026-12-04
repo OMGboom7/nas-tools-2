@@ -322,6 +322,11 @@ a.nav-item:hover { color: #d9e5f2; background: #101e31; }
 .resume-card small { color: #60738a; font-size: 0.67rem; }
 
 .latest-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 15px; }
+.library-display-settings summary { cursor: pointer; }
+.library-display-settings fieldset { display: flex; flex-wrap: wrap; gap: 1rem; margin: 1rem 0; padding: .8rem; }
+.library-display-settings label { display: inline-flex; align-items: center; gap: .35rem; }
+.library-cover:not(:empty) { display: flex; height: 7rem; }
+.library-cover img { flex: 1; width: 0; object-fit: cover; }
 .latest-card { overflow: hidden; color: inherit; border: 1px solid #223249; border-radius: 14px; background: #0f1a2b; text-decoration: none; transition: transform 160ms, border-color 160ms; }
 .latest-card:hover { transform: translateY(-3px); border-color: #38526d; }
 .media-artwork--poster { aspect-ratio: 2 / 3; }

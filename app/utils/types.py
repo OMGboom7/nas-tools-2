@@ -1,10 +1,5 @@
 from enum import Enum
 
-class MyMediaLibraryType(Enum):
-    MINE = '我的媒体库'
-    WATCHING = '正在观看'
-    NEWESTADD = '最新入库'
-
 class MediaType(Enum):
     TV = '电视剧'
     MOVIE = '电影'

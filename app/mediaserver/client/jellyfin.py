@@ -83,25 +83,6 @@ class Jellyfin(_IMediaClient):
             log.error(f"【{self.client_name}】连接Users/Views 出错：" + str(e))
             return []
 
-    def get_user_count(self):
-        """
-        获得用户数量
-        """
-        if not self._host or not self._apikey:
-            return 0
-        req_url = "%sUsers?api_key=%s" % (self._host, self._apikey)
-        try:
-            res = RequestUtils().get_res(req_url)
-            if res:
-                return len(res.json())
-            else:
-                log.error(f"【{self.client_name}】Users 未获取到返回数据")
-                return 0
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            log.error(f"【{self.client_name}】连接Users出错：" + str(e))
-            return 0
-
     def get_user(self, user_name=None):
         """
         获得管理员用户
@@ -386,32 +367,6 @@ class Jellyfin(_IMediaClient):
             })
         return libraries
 
-    def __get_backdrop_url(self, item_id, image_tag, remote=True, inner=False):
-        """
-        获取Backdrop图片地址
-        :param: item_id: 在Emby中的ID
-        :param: image_tag: 图片的tag
-        :param: remote 是否远程使用，TG微信等客户端调用应为True
-        :param: inner 是否NT内部调用，为True是会使用NT中转
-        """
-        if not self._host or not self._apikey:
-            return ""
-        if not image_tag or not item_id:
-            return ""
-        if not remote:
-            image_url = f"{self._host}Items/{item_id}/" \
-                        f"Images/Backdrop?tag={image_tag}&fillWidth=666&api_key={self._apikey}"
-            if inner:
-                return self.get_nt_image_url(image_url)
-            return image_url
-        else:
-            host = self._play_host or self._host
-            image_url = f"{host}Items/{item_id}/" \
-                        f"Images/Backdrop?tag={image_tag}&fillWidth=666&api_key={self._apikey}"
-            if IpUtils.is_internal(host):
-                return self.get_nt_image_url(url=image_url, remote=True)
-            return image_url
-
     def get_iteminfo(self, itemid):
         """
         获取单个项目详情
@@ -504,84 +459,5 @@ class Jellyfin(_IMediaClient):
                      }
         return eventItem
 
-    def get_resume(self, num=12):
-        """
-        获得继续观看
-        """
-        if not self._host or not self._apikey:
-            return None
-        req_url = f"{self._host}Users/{self._user}/Items/Resume?Limit={num}&MediaTypes=Video&api_key={self._apikey}"
-        try:
-            res = RequestUtils().get_res(req_url)
-            if res:
-                result = res.json().get("Items") or []
-                ret_resume = []
-                for item in result:
-                    if item.get("Type") not in ["Movie", "Episode"]:
-                        continue
-                    item_type = MediaType.MOVIE.value if item.get("Type") == "Movie" else MediaType.TV.value
-                    link = self.get_play_url(item.get("Id"))
-                    if item.get("BackdropImageTags"):
-                        image = self.__get_backdrop_url(item_id=item.get("Id"),
-                                                        image_tag=item.get("BackdropImageTags")[0],
-                                                        remote=False,
-                                                        inner=True)
-                    else:
-                        image = self.get_local_image_by_id(item.get("Id"), remote=False, inner=True)
-                    if item_type == MediaType.MOVIE.value:
-                        title = item.get("Name")
-                    else:
-                        if item.get("ParentIndexNumber") == 1:
-                            title = f'{item.get("SeriesName")} 第{item.get("IndexNumber")}集'
-                        else:
-                            title = f'{item.get("SeriesName")} 第{item.get("ParentIndexNumber")}季第{item.get("IndexNumber")}集'
-                    ret_resume.append({
-                        "id": item.get("Id"),
-                        "name": title,
-                        "type": item_type,
-                        "image": image,
-                        "link": link,
-                        "percent": item.get("UserData", {}).get("PlayedPercentage")
-                    })
-                return ret_resume
-            else:
-                log.error(f"【{self.client_name}】Users/Items/Resume 未获取到返回数据")
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            log.error(f"【{self.client_name}】连接Users/Items/Resume出错：" + str(e))
-        return []
-
-    def get_latest(self, num=20):
-        """
-        获得最近更新
-        """
-        if not self._host or not self._apikey:
-            return None
-        req_url = f"{self._host}Users/{self._user}/Items/Latest?Limit={num}&MediaTypes=Video&api_key={self._apikey}"
-        try:
-            res = RequestUtils().get_res(req_url)
-            if res:
-                result = res.json() or []
-                ret_latest = []
-                for item in result:
-                    if item.get("Type") not in ["Movie", "Series"]:
-                        continue
-                    item_type = MediaType.MOVIE.value if item.get("Type") == "Movie" else MediaType.TV.value
-                    link = self.get_play_url(item.get("Id"))
-                    image = self.get_local_image_by_id(item_id=item.get("Id"), remote=False, inner=True)
-                    ret_latest.append({
-                        "id": item.get("Id"),
-                        "name": item.get("Name"),
-                        "type": item_type,
-                        "image": image,
-                        "link": link
-                    })
-                return ret_latest
-            else:
-                log.error(f"【{self.client_name}】Users/Items/Latest 未获取到返回数据")
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            log.error(f"【{self.client_name}】连接Users/Items/Latest出错：" + str(e))
-        return []
     def get_host(self):
         return self._host

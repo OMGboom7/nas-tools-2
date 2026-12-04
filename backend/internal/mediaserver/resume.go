@@ -13,7 +13,7 @@ type ResumeItem struct {
 }
 
 func (client *Client) Resume(ctx context.Context, username, playHost string, limit int) ([]ResumeItem, error) {
-	if limit < 1 || limit > 100 {
+	if limit < 1 {
 		return nil, ErrConfiguration
 	}
 	if client.kind == "plex" {

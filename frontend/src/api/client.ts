@@ -343,7 +343,11 @@ export type ResumeItem = {
   percent?: number;
 };
 
+export type LibraryDisplayModule = { id: number; name: string; selected: boolean };
+
 export type DashboardData = {
+  modules: LibraryDisplayModule[];
+  libraries: { id: string; name: string; type: string; link: string; images: string[] }[];
   statistics: {
     movies: string;
     series: string;
@@ -1005,6 +1009,21 @@ export async function getMediaActivity(token: string, signal: AbortSignal): Prom
     throw new ApiError(result.message || "无法读取播放记录", result.code);
   }
   return result.data.result;
+}
+
+export async function saveDashboardModules(token: string, modules: LibraryDisplayModule[]): Promise<void> {
+  const response = await fetch("/api/v1/dashboard/modules", {
+    method: "PUT",
+    headers: { Authorization: token, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      selected: modules.filter((module) => module.selected),
+      unselected: modules.filter((module) => !module.selected),
+    }),
+  });
+  const result = await response.json();
+  if (!response.ok || result.code !== 0) {
+    throw new ApiError(result.msg || result.message || "保存首页展示设置失败", result.code ?? response.status);
+  }
 }
 
 export async function getDashboard(token: string): Promise<DashboardData> {

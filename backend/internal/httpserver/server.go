@@ -400,6 +400,8 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		}
 	}
 	dashboard := dashboardService{
+		plex:   &images.plex,
+		system: nativeSystemConfig,
 		client: &http.Client{Transport: transport},
 		images: images,
 		config: nativeConfig,
@@ -1248,6 +1250,12 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		commandHandlers["truncate_transfer_history"] = clearTransferRecords(true)
 		mux.HandleFunc("POST /api/v1/organization/cache/empty", commandHandlers["truncate_blacklist"])
 		commandHandlers["get_library_playhistory"] = dashboard.serveActivity
+		if nativeAuth != nil && nativeSystemConfig != nil {
+			for op := range dashboardCommands {
+				commandHandlers[op] = dashboard.commandHandler(op)
+			}
+			mux.HandleFunc("PUT /api/v1/dashboard/modules", dashboard.commandHandler(saveLibraryDisplay))
+		}
 	}
 	if nativeSystemConfig != nil {
 		mux.HandleFunc("POST /api/v1/plugin/apps", plugins.serveNativeLegacyPluginApps)

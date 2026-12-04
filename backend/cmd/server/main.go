@@ -218,6 +218,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 3 && os.Args[1] == "library-dashboard" {
+		if err := httpserver.LibraryDashboardCommand(context.Background(), config.ApplicationPath(), os.Args[2], os.Stdin, os.Stdout); err != nil {
+			slog.Error("library dashboard unavailable")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "media-activity" {
 		if err := httpserver.MediaActivityCommand(context.Background(), config.ApplicationPath(), os.Stdout); err != nil {
 			slog.Error("media activity unavailable")

@@ -7,13 +7,12 @@ from flask_restx import Api, reqparse, Resource
 
 from app.brushtask import manage_brush_tasks
 from app.conf import ModuleConf
-from app.mediaserver import MediaServer
 from app.plugins import PluginManager
 from app.rsschecker import RssChecker
 from app.sites import Sites
 from app.utils import TokenCache
 from config import Config, run_go_helper, word_page
-from web.action import WebAction
+from web.action import WebAction, library_dashboard
 from web.backend.pro_user import ProUser
 from web.security import require_auth, login_required, generate_access_token
 
@@ -995,8 +994,7 @@ class LibraryLatest(ClientResource):
         查询媒体库最近入库列表（React + Go 迁移兼容接口）
         """
         num = self.parser.parse_args().get('num') or 20
-        items = MediaServer().get_latest(num) or []
-        return {"code": 0, "list": items[0:num]}
+        return library_dashboard("latest", {"num": num})
 
 @library.route('/mediaserver/statistics')
 class LibraryStatistics(ClientResource):

@@ -88,37 +88,6 @@ class Plex(_IMediaClient):
         """
         return True if self._plex else False
 
-    @staticmethod
-    def get_user_count(**kwargs):
-        """
-        获得用户数量，Plex只能配置一个用户，固定返回1
-        """
-        return 1
-
-    def get_medias_count(self):
-        """
-        获得电影、电视剧、动漫媒体数量
-        :return: MovieCount SeriesCount SongCount
-        """
-        if not self._plex:
-            return {}
-        sections = self._plex.library.sections()
-        MovieCount = SeriesCount = SongCount = EpisodeCount = 0
-        for sec in sections:
-            if sec.type == "movie":
-                MovieCount += sec.totalSize
-            if sec.type == "show":
-                SeriesCount += sec.totalSize
-                EpisodeCount += sec.totalViewSize(libtype='episode')
-            if sec.type == "artist":
-                SongCount += sec.totalSize
-        return {
-            "MovieCount": MovieCount,
-            "SeriesCount": SeriesCount,
-            "SongCount": SongCount,
-            "EpisodeCount": EpisodeCount
-        }
-
     def get_movies(self, title, year=None):
         """
         根据标题和年份，检查电影是否在Plex中存在，存在则返回列表
@@ -458,56 +427,5 @@ class Plex(_IMediaClient):
 
         return eventItem
 
-    def get_resume(self, num=12):
-        """
-        获取继续观看的媒体
-        """
-        if not self._plex:
-            return []
-        items = self._plex.fetchItems('/hubs/continueWatching/items', container_start=0, container_size=num)
-        ret_resume = []
-        for item in items:
-            item_type = MediaType.MOVIE.value if item.TYPE == "movie" else MediaType.TV.value
-            if item_type == MediaType.MOVIE.value:
-                name = item.title
-            else:
-                if item.parentIndex == 1:
-                    name = "%s 第%s集" % (item.grandparentTitle, item.index)
-                else:
-                    name = "%s 第%s季第%s集" % (item.grandparentTitle, item.parentIndex, item.index)
-            link = self.get_play_url(item.key)
-            image = self.get_nt_image_url(item.artUrl)
-            ret_resume.append({
-                "id": item.key,
-                "name": name,
-                "type": item_type,
-                "image": image,
-                "link": link,
-                "percent": item.viewOffset / item.duration * 100 if item.viewOffset and item.duration else 0
-            })
-        return ret_resume
-
-    def get_latest(self, num=20):
-        """
-        获取最近添加媒体
-        """
-        if not self._plex:
-            return []
-        items = self._plex.fetchItems('/library/recentlyAdded', container_start=0, container_size=num)
-        ret_resume = []
-        for item in items:
-            item_type = MediaType.MOVIE.value if item.TYPE == "movie" else MediaType.TV.value
-            link = self.get_play_url(item.key)
-            title = item.title if item_type == MediaType.MOVIE.value else \
-                "%s 第%s季" % (item.parentTitle, item.index)
-            image = self.get_nt_image_url(item.posterUrl)
-            ret_resume.append({
-                "id": item.key,
-                "name": title,
-                "type": item_type,
-                "image": image,
-                "link": link
-            })
-        return ret_resume
     def get_host(self):
         return self._host
