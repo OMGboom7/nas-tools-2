@@ -30,7 +30,6 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/notificationconfig"
 	"github.com/0xforee/nas-tools/backend/internal/organization"
 	"github.com/0xforee/nas-tools/backend/internal/recognitioncache"
-	"github.com/0xforee/nas-tools/backend/internal/remotestore"
 	"github.com/0xforee/nas-tools/backend/internal/rssparserconfig"
 	"github.com/0xforee/nas-tools/backend/internal/rsstaskconfig"
 	"github.com/0xforee/nas-tools/backend/internal/searchcache"
@@ -561,14 +560,20 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	if !organization.CopySupported {
 		organizationJobs = nil
 	}
-	organizer := organizationAPI{service: subscriptions, auth: nativeAuth, jobs: organizationJobs, records: organizationRecords, pureGo: cfg.DisableLegacy, recognition: mediaNameAPI{service: subscriptions, categories: mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}}}
-	if cfg.DisableLegacy {
-		organizer.rclone = remotestore.Factory{ConfigFile: cfg.RcloneConfigFile, Binary: cfg.RcloneBinary}
-		organizer.minio = remotestore.Factory{Driver: "minio", ConfigFile: cfg.MinioConfigFile, CAFile: cfg.MinioCAFile}
-		if organizer.jobs != nil {
-			mediaSync.manualJobs.organizer = &organizer
+	organizer := newDirectoryOrganizer(cfg, subscriptions, organizationJobs)
+	organizer.auth, organizer.records = nativeAuth, organizationRecords
+	if organizer.jobs != nil {
+		mediaSync.manualJobs.organizer = &organizer
+	} else if !cfg.DisableLegacy && organization.CopySupported && nativeUserDatabasePath != "" {
+		manual := organizer
+		manual.jobs, err = organization.OpenStore(nativeUserDatabasePath)
+		if err != nil {
+			return nil, fmt.Errorf("open manual directory journal: %w", err)
 		}
+		manual.records = manual.jobs
+		mediaSync.manualJobs.organizer = &manual
 	}
+
 	mux.HandleFunc("GET /api/v1/organization/roots", organizer.serveRoots)
 	mux.HandleFunc("POST /api/v1/organization/downloads/completion/review", organizer.serveDownloadCompletionReview)
 	mux.HandleFunc("GET /api/v1/organization/downloads/monitor", organizer.serveDownloadMonitorStatus)
@@ -775,11 +780,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("POST /api/v1/discovery", discovery.serveHTTP)
 	sites := siteService{client: &http.Client{Transport: transport}, downloaders: nativeDownloaders, store: nativeSites, filters: nativeFilters, configStore: nativeConfig, catalogPath: cfg.SiteCatalogPath, siteLimits: siteLimits, browser: nativeBrowser}
 	if nativeConfig != nil {
-		var recognizedSync http.Handler
-		if cfg.LegacyBackendURL != "" {
-			recognizedSync = legacyFallback
-		}
-		runDirectorySync := sites.manualDirectorySync(cfg.ApplicationConfigPath, mediaSync.manualJobs, recognizedSync)
+		runDirectorySync := sites.manualDirectorySync(cfg.ApplicationConfigPath, mediaSync.manualJobs)
 		mux.HandleFunc("GET /api/v1/sync/directory/run", runDirectorySync)
 		mux.HandleFunc("GET /api/v1/sync/run", runDirectorySync)
 	}
@@ -1221,6 +1222,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		commandHandlers["mediasync_state"] = mediaSync.compatSyncStatus
 	}
 	if nativeAuth != nil {
+		selected := manualServiceAPI{auth: nativeAuth, jobs: mediaSync.manualJobs, configPath: cfg.ApplicationConfigPath}
+		commandHandlers["run_directory_sync"] = selected.selectedDirectories
+		mux.HandleFunc("POST /api/v1/organization/sync/run", selected.selectedDirectories)
 		for cmd, action := range syncPathCommands {
 			commandHandlers[cmd] = organizer.syncPathHandler(action)
 		}

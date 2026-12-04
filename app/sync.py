@@ -295,32 +295,33 @@ class Sync(object):
                     print(str(e))
         self._observer = []
 
-    def transfer_sync(self, sid=None):
-        """
-        全量转移Sync目录下的文件，WEB界面点击目录同步时获发
-        """
-        ids = None if not sid else [str(i) for i in (sid if isinstance(sid, list) else [sid])]
-        with subprocess.Popen([go_helper_path(), "run-sync-directories"], stdin=subprocess.PIPE,
-                              stdout=subprocess.PIPE, text=True, encoding="utf-8") as scan:
-            try:
-                scan.stdin.write(json.dumps({"ids": ids}) + "\n")
-                scan.stdin.flush()
-                for line in scan.stdout:
-                    group = json.loads(line)
-                    if "failed" in group:
-                        log.error(f"【Sync】同步目录 {group['failed']} 处理失败：{group.get('path', '')} {group.get('message', '')}")
-                        continue
-                    mode = ModuleConf.RMT_MODES.get(group["mode"])
-                    for path in group["paths"]:
-                        ret, msg = self.filetransfer.transfer_media(in_from=SyncType.MON, in_path=path,
-                                                                    target_dir=group["dest"],
-                                                                    unknown_dir=group["unknown"], rmt_mode=mode)
-                        if not ret:
-                            log.error(f"【Sync】{path} 处理失败：{msg}")
-                    scan.stdin.write("next\n")
-                    scan.stdin.flush()
-                if scan.wait() != 0:
-                    raise RuntimeError("目录同步扫描未全部完成")
-            finally:
-                if scan.poll() is None:
-                    scan.kill()
+    @staticmethod
+    def transfer_sync(sid=None):
+        return run_sync_directories({"allEnabled": True} if sid in (None, "", []) else {"sid": sid})
+
+
+def run_sync_directories(selection, background=False):
+    try:
+        process = subprocess.Popen([go_helper_path(), "sync-selected"], stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    except (OSError, ValueError):
+        return {"code": 1, "msg": "Go 目录同步程序不可用"}
+    try:
+        with process.stdin:
+            json.dump(selection, process.stdin)
+        with process.stdout:
+            reply = json.loads(process.stdout.readline())
+    except (OSError, ValueError):
+        process.wait()
+        return {"code": 1, "msg": "Go 服务未能启动目录同步"}
+
+    def finish():
+        if process.wait() != 0:
+            log.error("【Sync】目录同步未全部完成，请检查同步历史和服务日志")
+            return {"code": 1, "msg": "目录同步未全部完成"}
+        return reply
+
+    if not background or reply.get("code") != 0:
+        return finish()
+    threading.Thread(target=finish, daemon=True).start()
+    return reply

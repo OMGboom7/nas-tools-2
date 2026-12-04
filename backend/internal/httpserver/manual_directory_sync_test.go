@@ -45,9 +45,7 @@ func TestManualDirectorySyncREST(t *testing.T) {
 	var forwarded atomic.Int32
 	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		forwarded.Add(1)
-		if r.URL.Path != "/api/v1/sync/run" || r.Header.Get("Authorization") != "Bearer fixture" {
-			t.Fatal(r.URL)
-		}
+		t.Errorf("unexpected legacy request to %v", r.URL)
 		return jsonResponse(r, `{"legacy":true}`), nil
 	})
 	var mixedRuntime, pureRuntime *rssRunAPI
@@ -82,7 +80,7 @@ func TestManualDirectorySyncREST(t *testing.T) {
 		call(h, "GET", one+"?sid=x", "fixture", 400, "编号")
 	}
 	call(pure, "GET", all, "fixture", 501, "识别整理方式")
-	call(mixed, "GET", all, "Bearer fixture", 200, "legacy")
+	call(mixed, "GET", all, "Bearer fixture", 501, "识别整理方式")
 	if _, err := os.Stat(filepath.Join(dir, "library-direct", "sample.mkv")); !os.IsNotExist(err) {
 		t.Fatal("mixed selection partially executed", err)
 	}
@@ -102,7 +100,7 @@ func TestManualDirectorySyncREST(t *testing.T) {
 		t.Fatal(string(b), err)
 	}
 	var count int
-	if err := db.QueryRow("SELECT COUNT(*) FROM SYNC_HISTORY").Scan(&count); err != nil || count != 2 || forwarded.Load() != 1 {
+	if err := db.QueryRow("SELECT COUNT(*) FROM SYNC_HISTORY").Scan(&count); err != nil || count != 2 || forwarded.Load() != 0 {
 		t.Fatal(count, forwarded.Load(), err)
 	}
 }
@@ -803,4 +801,84 @@ func TestManualRecognizedRemoteEdition(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSelectedDirectoriesRejectsIncompleteSelectionBeforeStarting(t *testing.T) {
+	f, source, target, _ := directSyncFixture(t, "copy")
+	for _, row := range []struct {
+		route, body, token string
+		status             int
+	}{
+		{"/api/v1/organization/sync/run", `{"sid":["7"]}`, "fake", 401},
+		{"/api/v1/organization/sync/run", `{"sid":[]}`, f.token, 400},
+		{"/api/v1/organization/sync/run", `{}`, f.token, 400},
+		{"/do", `{"cmd":"run_directory_sync","data":{"sid":[7,"1.2"]}}`, f.token, 400},
+		{"/do", `{"cmd":"run_directory_sync","data":{"sid":["7","9223372036854775807"]}}`, f.token, 404},
+	} {
+		w := nativeJSONRequest(f.handler, "POST", row.route, row.token, row.body)
+		if w.Code != row.status {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+	if _, err := f.db.Exec("UPDATE CONFIG_SYNC_PATHS SET ENABLED=0"); err != nil {
+		t.Fatal(err)
+	}
+	w := nativeJSONRequest(f.handler, "POST", "/do", f.token, `{"cmd":"run_directory_sync","data":{"sid":[]}}`)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+	w = nativeJSONRequest(f.handler, "POST", "/do", f.token, `{"cmd":"run_directory_sync","data":{"sid":[7,"7"]}}`)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var count int
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		if err := f.db.QueryRow("SELECT COUNT(*) FROM SYNC_HISTORY").Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count == 4 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if count != 4 {
+		t.Fatal(count)
+	}
+	assertOrganizationMoveBytes(t, filepath.Join(source, "misc/readme.txt"), "original-media")
+	assertOrganizationMoveBytes(t, filepath.Join(target, "misc/readme.txt"), "original-media")
+}
+
+func TestSelectedDirectoriesRecognizedInMixedDeployment(t *testing.T) {
+	f, _, _, _ := organizationFixture(t)
+	source := t.TempDir()
+	file := "Movie.2026.1080p.mkv"
+	organizationFile(t, source, file)
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(source, file), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec("INSERT INTO CONFIG_SYNC_PATHS(ID,SOURCE,MODE,RENAME,ENABLED) VALUES(7,?,'copy',1,0)", source); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	f.handler, err = buildHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: "http://legacy.invalid"}, f.transport, &f.runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := nativeJSONRequest(f.handler, "POST", "/api/v1/organization/sync/run", f.token, `{"sid":["7"]}`)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	waitManualService(f)
+	jobs, err := f.runner.mediaSync.manualJobs.organizer.jobs.List(t.Context())
+	if err != nil || len(jobs) != 1 || jobs[0].State != "completed" || len(jobs[0].Items) != 1 {
+		t.Fatal(jobs, err)
+	}
+	assertOrganizationMoveBytes(t, filepath.Join(jobs[0].Definition.TargetRoot, jobs[0].Items[0].Target), "original-media")
 }

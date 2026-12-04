@@ -2016,6 +2016,29 @@ export async function chatDownloadTransfer(token: string, job: string, options?:
   return result.data ?? [];
 }
 
+export type SyncDirectoryOption = { id: string; from: string; to: string; syncmod_name: string; enabled: boolean };
+
+export async function listRunnableDirectories(token: string): Promise<SyncDirectoryOption[]> {
+  const response = await fetch("/do", {
+    method: "POST", headers: { Authorization: token, "Content-Type": "application/json" },
+    body: JSON.stringify({ cmd: "get_sync_path", data: {} }),
+  });
+  const result = await response.json();
+  if (!response.ok || result.code !== 0 || !result.result) throw new ApiError(result.message || "无法读取同步目录", response.status);
+  return Object.entries(result.result as Record<string, SyncDirectoryOption>).map(([id, row]) => ({ ...row, id }));
+}
+
+export async function runSelectedDirectories(token: string, ids: string[], consent?: ManualSyncConsent): Promise<void> {
+  if (!ids.length) throw new ApiError("请先选择同步目录", 400);
+  const response = await fetch("/api/v1/organization/sync/run", {
+    method: "POST", headers: { Authorization: token, "Content-Type": "application/json" },
+    body: JSON.stringify({ sid: ids, confirmRemoteExclusive: consent?.confirmRemoteExclusive, confirmRemoteRecoveryCopy: consent?.confirmRemoteRecoveryCopy,
+      confirmOldExecutorsStopped: consent?.confirmOldExecutorsStopped, confirmSourceRemoval: consent?.confirmSourceRemoval }),
+  });
+  const result = await readResponse(response);
+  if (!response.ok || result.code !== 0 || !result.success) throw new ApiError(result.message || "无法启动目录同步", result.code);
+}
+
 export async function runManualService(token: string, item: ManualService, consent?: ManualSyncConsent | ManualDownloadConsent): Promise<void> {
   const body = new URLSearchParams({ item });
   if ((item === "sync" || item === "pttransfer") && consent) {

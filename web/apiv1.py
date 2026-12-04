@@ -12,6 +12,7 @@ from app.rsschecker import RssChecker
 from app.sites import Sites
 from app.utils import TokenCache
 from config import Config, run_go_helper, word_page
+from app.sync import run_sync_directories
 from web.action import WebAction, library_dashboard
 from web.backend.pro_user import ProUser
 from web.security import require_auth, login_required, generate_access_token
@@ -2218,7 +2219,7 @@ class SyncDirectoryRun(ApiResource):
         """
         立即运行单个目录同步服务（密钥认证）
         """
-        return WebAction().api_action(cmd='run_directory_sync', data=self.parser.parse_args())
+        return WebAction.api_result(run_sync_directories(dict(self.parser.parse_args()), background=True))
 
 
 @sync.route('/run')

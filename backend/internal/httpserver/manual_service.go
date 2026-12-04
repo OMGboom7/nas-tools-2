@@ -3,13 +3,10 @@ package httpserver
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"mime"
 	"net/http"
 	"time"
-
-	"github.com/0xforee/nas-tools/backend/internal/organization"
 )
 
 type manualServiceAPI struct {
@@ -80,14 +77,8 @@ func (api manualServiceAPI) start(ctx context.Context, item, actor string, optio
 	switch item {
 	case "sync":
 		err := api.jobs.startDirectory(ctx, api.configPath, nil, actor, options.manualSyncOptions)
-		if errors.Is(err, errManualRemoteConsent) {
-			return &recognitionFailure{409, err.Error()}
-		}
-		if errors.Is(err, organization.ErrSyncNeedsRecognition) {
-			return &recognitionFailure{501, "当前独立服务尚未接管所选目录的识别整理方式"}
-		}
 		if err != nil {
-			return &recognitionFailure{503, "无法启动目录同步，请检查目录配置和数据库"}
+			return directoryRunFailure(err)
 		}
 		return nil
 	case "pttransfer":

@@ -277,6 +277,16 @@ func prepareManualSyncRun(ctx context.Context, path string, ids []int64, selecti
 		release()
 		return nil, err
 	}
+	if ids != nil {
+		requested := make(map[int64]struct{}, len(ids))
+		for _, id := range ids {
+			requested[id] = struct{}{}
+		}
+		if len(requested) != len(records) {
+			release()
+			return nil, ErrNotFound
+		}
+	}
 	if selection != "" && selection != Digest(records) {
 		release()
 		return nil, ErrState

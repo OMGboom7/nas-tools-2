@@ -42,7 +42,7 @@ from app.searcher import Searcher
 from app.sites import Sites, SiteUserInfo, SiteCookie, SiteConf
 from app.sites.site_userinfo import read_site_statistics
 from app.subscribe import Subscribe
-from app.sync import Sync
+from app.sync import Sync, run_sync_directories
 from app.torrentremover import TorrentRemover, manage_removal_tasks
 from app.utils import StringUtils, RequestUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
@@ -2172,8 +2172,15 @@ class WebAction:
         """
         执行单个目录的目录同步
         """
-        ThreadHelper().start_thread(Sync().transfer_sync, (data.get("sid"),))
-        return {"code": 0, "msg": "执行成功"}
+        api_user = getattr(g, "api_username", None)
+        allowed = api_user == Config().get_config("app").get("login_user") if api_user else getattr(current_user, "admin", False)
+        if not allowed:
+            return {"code": 403, "msg": "仅管理员可以启动目录同步"}
+        data = dict(data or {})
+        if data.get("sid") in (None, "", []):
+            data.pop("sid", None)
+            data["allEnabled"] = True
+        return run_sync_directories(data, background=True)
 
     @staticmethod
     def __update_plugin_config(data):
