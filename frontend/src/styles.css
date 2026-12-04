@@ -1051,3 +1051,8 @@ a.nav-item:hover { color: #d9e5f2; background: #101e31; }
 .media-activity-list li { display: flex; align-items: baseline; flex-wrap: wrap; gap: .65rem; padding: .6rem 0; border-bottom: 1px solid var(--line, #d8dee6); }
 .media-activity-list strong { flex: 1 1 14rem; overflow-wrap: anywhere; }
 .media-activity-list time, .media-activity-list span { font-size: .85rem; }
+
+.filter-settings > fieldset { display: grid; gap: 1rem; min-width: 0; padding: 0; border: 0; }
+.filter-settings .service-card { gap: 0.8rem; min-height: 0; }
+.filter-settings .service-card > button { align-self: flex-start; }
+.filter-settings details { margin-block: 0.65rem; }

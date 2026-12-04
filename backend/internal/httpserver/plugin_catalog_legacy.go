@@ -70,12 +70,12 @@ func (s pluginService) legacyCommandRoutes(commands map[string]http.HandlerFunc,
 			next(w, r)
 			return
 		}
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, filterPageLimit))
 		var envelope struct {
 			Cmd  string          `json:"cmd"`
 			Data json.RawMessage `json:"data"`
 		}
-		if err != nil || json.Unmarshal(raw, &envelope) != nil {
+		if err != nil || json.Unmarshal(raw, &envelope) != nil || len(raw) > 256<<10 && filterPageActions[envelope.Cmd] == "" {
 			writeAPIError(w, 400, 400, "原操作格式无效")
 			return
 		}
@@ -174,7 +174,7 @@ func (s pluginService) legacyCommandRoutes(commands map[string]http.HandlerFunc,
 					r.Form = r.PostForm
 				}
 			}
-			if envelope.Cmd == "download" || envelope.Cmd == "download_link" || envelope.Cmd == "search" || envelope.Cmd == "sch" || envelope.Cmd == "test_connection" || envelope.Cmd == "get_recommend" || envelope.Cmd == "media_info" || envelope.Cmd == "search_media_infos" || envelope.Cmd == "start_mediasync" || envelope.Cmd == "person_medias" || envelope.Cmd == "media_person" || envelope.Cmd == "pt_info" || envelope.Cmd == "pt_start" || envelope.Cmd == "pt_stop" || envelope.Cmd == "pt_remove" || envelope.Cmd == "get_downloading" {
+			if filterPageActions[envelope.Cmd] != "" || envelope.Cmd == "download" || envelope.Cmd == "download_link" || envelope.Cmd == "search" || envelope.Cmd == "sch" || envelope.Cmd == "test_connection" || envelope.Cmd == "get_recommend" || envelope.Cmd == "media_info" || envelope.Cmd == "search_media_infos" || envelope.Cmd == "start_mediasync" || envelope.Cmd == "person_medias" || envelope.Cmd == "media_person" || envelope.Cmd == "pt_info" || envelope.Cmd == "pt_start" || envelope.Cmd == "pt_stop" || envelope.Cmd == "pt_remove" || envelope.Cmd == "get_downloading" {
 				r.Body = io.NopCloser(bytes.NewReader(envelope.Data))
 				r.ContentLength = int64(len(envelope.Data))
 			} else {

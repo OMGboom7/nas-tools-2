@@ -205,7 +205,7 @@
                 <div class="form-selectgroup">
                   {% for Rule in Init_RuleGroup.rules %}
                     <label class="form-selectgroup-item">
-                      <input type="button" value="{{ Rule | safe }}" class="form-selectgroup-input"
+                      <input type="button" value='{{ Rule | tojson }}' class="form-selectgroup-input"
                              onclick="apply_templated(this)">
                       <span class="form-selectgroup-label">{{ Rule.name }}</span>
                     </label>
@@ -376,13 +376,13 @@
 
   // 恢复初始规则
   function restore_filtergroup() {
-    let init_rulegroups = {{ Init_RuleGroups | safe }};
     let need_init_groupid = select_GetSelectedVAL("init_rulegroup");
     $("#restore_rulegroup_btn").text("恢复中").attr("disabled", true);
     ajax_post("restore_filtergroup", {
-      "groupids": need_init_groupid,
-      "init_rulegroups": init_rulegroups
+      "groupids": need_init_groupid
     }, function (ret) {
+      $("#restore_rulegroup_btn").text("恢复").attr("disabled", false);
+      if (ret.code !== 0) return show_fail_modal(ret.msg);
       $("#modal-restore-filtergroup").modal('hide');
       window_history_refresh();
     });
@@ -503,12 +503,10 @@
 
   // 应用规则模板
   function apply_templated(item) {
-    let rule = item.value.replace(/'/g, "\"");
-    rule = rule.replace(/None/g, "\"\"");
-    rule = JSON.parse(rule)
-    $("#rule_name").val(rule["name"]);
-    $("#rule_include").val(rule["include"].toString().replace(/,/g, "\n"));
-    $("#rule_exclude").val(rule["exclude"].toString().replace(/,/g, "\n"));
+    const rule = JSON.parse(item.value);
+    $("#rule_name").val(rule.name);
+    $("#rule_include").val(rule.include);
+    $("#rule_exclude").val(rule.exclude);
   }
 
   //分计规则组

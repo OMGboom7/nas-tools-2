@@ -27,7 +27,7 @@ from app.brushtask import BrushTask, manage_brush_tasks
 from app.conf import SystemConfig, ModuleConf
 from app.downloader import Downloader
 from app.filetransfer import FileTransfer
-from app.filter import Filter, ResourceFilterUnavailable
+from app.filter import Filter, ResourceFilterUnavailable, filter_page
 from app.helper import DbHelper, ProgressHelper, ThreadHelper, \
     DisplayHelper, WordsHelper
 from app.helper.db_helper import SearchResultsUnavailable
@@ -132,13 +132,13 @@ class WebAction:
             "name_test": self.__name_test,
             "rule_test": self.__rule_test,
             "net_test": self.__net_test,
-            "add_filtergroup": self.__add_filtergroup,
-            "restore_filtergroup": self.__restore_filtergroup,
-            "set_default_filtergroup": self.__set_default_filtergroup,
-            "del_filtergroup": self.__del_filtergroup,
-            "add_filterrule": self.__add_filterrule,
-            "del_filterrule": self.__del_filterrule,
-            "filterrule_detail": self.__filterrule_detail,
+            "add_filtergroup": partial(filter_page, "add_filtergroup"),
+            "restore_filtergroup": partial(filter_page, "restore_filtergroup"),
+            "set_default_filtergroup": partial(filter_page, "set_default_filtergroup"),
+            "del_filtergroup": partial(filter_page, "del_filtergroup"),
+            "add_filterrule": partial(filter_page, "add_filterrule"),
+            "del_filterrule": partial(filter_page, "del_filterrule"),
+            "filterrule_detail": partial(filter_page, "filterrule_detail"),
             "get_site_activity": self.__get_site_activity,
             "get_site_history": self.__get_site_history,
             "get_recommend": self.get_recommend,
@@ -179,8 +179,8 @@ class WebAction:
             "get_categories": self.get_categories,
             "re_rss_history": self.__re_rss_history,
             "delete_rss_history": self.__delete_rss_history,
-            "share_filtergroup": self.__share_filtergroup,
-            "import_filtergroup": self.__import_filtergroup,
+            "share_filtergroup": partial(filter_page, "share_filtergroup"),
+            "import_filtergroup": partial(filter_page, "import_filtergroup"),
             "get_transfer_statistics": self.get_transfer_statistics,
             "get_library_spacesize": self.get_library_spacesize,
             "get_library_mediacount": self.get_library_mediacount,
@@ -1726,82 +1726,6 @@ class WebAction:
         return read_site_statistics("get_site_seeding_info", data)
 
     @staticmethod
-    def __add_filtergroup(data):
-        """
-        新增规则组
-        """
-        name = data.get("name")
-        default = data.get("default")
-        if not name:
-            return {"code": -1}
-        Filter().add_group(name, default)
-        return {"code": 0}
-
-    @staticmethod
-    def __restore_filtergroup(data):
-        """
-        恢复初始规则组
-        """
-        groupids = data.get("groupids")
-        init_rulegroups = data.get("init_rulegroups")
-        _filter = Filter()
-        for groupid in groupids:
-            try:
-                _filter.delete_filtergroup(groupid)
-            except Exception as err:
-                ExceptionUtils.exception_traceback(err)
-            for init_rulegroup in init_rulegroups:
-                if str(init_rulegroup.get("id")) == groupid:
-                    for sql in init_rulegroup.get("sql"):
-                        DbHelper().excute(sql)
-        return {"code": 0}
-
-    @staticmethod
-    def __set_default_filtergroup(data):
-        groupid = data.get("id")
-        if not groupid:
-            return {"code": -1}
-        Filter().set_default_filtergroup(groupid)
-        return {"code": 0}
-
-    @staticmethod
-    def __del_filtergroup(data):
-        groupid = data.get("id")
-        Filter().delete_filtergroup(groupid)
-        return {"code": 0}
-
-    @staticmethod
-    def __add_filterrule(data):
-        rule_id = data.get("rule_id")
-        item = {
-            "group": data.get("group_id"),
-            "name": data.get("rule_name"),
-            "pri": data.get("rule_pri"),
-            "include": data.get("rule_include"),
-            "exclude": data.get("rule_exclude"),
-            "size": data.get("rule_sizelimit"),
-            "free": data.get("rule_free")
-        }
-        Filter().add_filter_rule(ruleid=rule_id, item=item)
-        return {"code": 0}
-
-    @staticmethod
-    def __del_filterrule(data):
-        ruleid = data.get("id")
-        Filter().delete_filterrule(ruleid)
-        return {"code": 0}
-
-    @staticmethod
-    def __filterrule_detail(data):
-        rid = data.get("ruleid")
-        groupid = data.get("groupid")
-        ruleinfo = Filter().get_rules(groupid=groupid, ruleid=rid)
-        if ruleinfo:
-            ruleinfo['include'] = "\n".join(ruleinfo.get("include"))
-            ruleinfo['exclude'] = "\n".join(ruleinfo.get("exclude"))
-        return {"code": 0, "info": ruleinfo}
-
-    @staticmethod
     def get_recommend(data):
         try:
             payload = json.dumps(data or {}, ensure_ascii=False).encode()
@@ -2711,67 +2635,6 @@ class WebAction:
             return {"code": 1, "msg": "订阅历史记录不存在"}
 
     @staticmethod
-    def __share_filtergroup(data):
-        gid = data.get("id")
-        _filter = Filter()
-        group_info = _filter.get_filter_group(gid=gid)
-        if not group_info:
-            return {"code": 1, "msg": "规则组不存在"}
-        group_rules = _filter.get_filter_rule(groupid=gid)
-        if not group_rules:
-            return {"code": 1, "msg": "规则组没有对应规则"}
-        rules = []
-        for rule in group_rules:
-            rules.append({
-                "name": rule.ROLE_NAME,
-                "pri": rule.PRIORITY,
-                "include": rule.INCLUDE,
-                "exclude": rule.EXCLUDE,
-                "size": rule.SIZE_LIMIT,
-                "free": rule.NOTE
-            })
-        rule_json = {
-            "name": group_info[0].GROUP_NAME,
-            "rules": rules
-        }
-        json_string = base64.b64encode(json.dumps(
-            rule_json).encode("utf-8")).decode('utf-8')
-        return {"code": 0, "string": json_string}
-
-    @staticmethod
-    def __import_filtergroup(data):
-        content = data.get("content")
-        try:
-            _filter = Filter()
-
-            json_str = base64.b64decode(
-                str(content).encode("utf-8")).decode('utf-8')
-            json_obj = json.loads(json_str)
-            if json_obj:
-                if not json_obj.get("name"):
-                    return {"code": 1, "msg": "数据格式不正确"}
-                _filter.add_group(name=json_obj.get("name"))
-                group_id = _filter.get_filter_groupid_by_name(
-                    json_obj.get("name"))
-                if not group_id:
-                    return {"code": 1, "msg": "数据内容不正确"}
-                if json_obj.get("rules"):
-                    for rule in json_obj.get("rules"):
-                        _filter.add_filter_rule(item={
-                            "group": group_id,
-                            "name": rule.get("name"),
-                            "pri": rule.get("pri"),
-                            "include": rule.get("include"),
-                            "exclude": rule.get("exclude"),
-                            "size": rule.get("size"),
-                            "free": rule.get("free")
-                        })
-            return {"code": 0, "msg": ""}
-        except Exception as err:
-            ExceptionUtils.exception_traceback(err)
-            return {"code": 1, "msg": "数据格式不正确，%s" % str(err)}
-
-    @staticmethod
     def get_library_spacesize():
         """
         查询媒体库存储空间
@@ -3143,41 +3006,7 @@ class WebAction:
 
     @staticmethod
     def get_filterrules():
-        """
-        查询所有过滤规则
-        """
-        RuleGroups = Filter().get_rule_infos()
-        sql_file = os.path.join(Config().get_script_path(), "init_filter.sql")
-        with open(sql_file, "r", encoding="utf-8") as f:
-            sql_list = f.read().split(';\n')
-            Init_RuleGroups = []
-            i = 0
-            while i < len(sql_list):
-                rulegroup = {}
-                rulegroup_info = re.findall(
-                    r"[0-9]+,'[^\"]+NULL", sql_list[i], re.I)[0].split(",")
-                rulegroup['id'] = int(rulegroup_info[0])
-                rulegroup['name'] = rulegroup_info[1][1:-1]
-                rulegroup['rules'] = []
-                rulegroup['sql'] = [sql_list[i]]
-                if i + 1 < len(sql_list):
-                    rules = re.findall(
-                        r"[0-9]+,'[^\"]+NULL", sql_list[i + 1], re.I)[0].split("),\n (")
-                    for rule in rules:
-                        rule_info = {}
-                        rule = rule.split(",")
-                        rule_info['name'] = rule[2][1:-1]
-                        rule_info['include'] = rule[4][1:-1]
-                        rule_info['exclude'] = rule[5][1:-1]
-                        rulegroup['rules'].append(rule_info)
-                    rulegroup["sql"].append(sql_list[i + 1])
-                Init_RuleGroups.append(rulegroup)
-                i = i + 2
-        return {
-            "code": 0,
-            "ruleGroups": RuleGroups,
-            "initRules": Init_RuleGroups
-        }
+        return filter_page("get_filterrules")
 
     def __update_directory(self, data):
         """

@@ -1,9 +1,11 @@
 package httpserver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -15,14 +17,21 @@ type filterConfigurationAPI struct {
 	authentication *nativeAuthentication
 }
 
-func (api filterConfigurationAPI) serveHTTP(response http.ResponseWriter, request *http.Request) {
+func (api filterConfigurationAPI) authorized(response http.ResponseWriter, request *http.Request) bool {
 	claims, err := api.authentication.service.VerifyToken(request.Header.Get("Authorization"))
 	if err != nil {
 		writeAPIError(response, 401, 401, "登录状态无效或已过期")
-		return
+		return false
 	}
 	if !api.authentication.service.IsAdministrator(claims.Username) {
 		writeAPIError(response, 403, 403, "仅管理员可以管理过滤规则")
+		return false
+	}
+	return true
+}
+
+func (api filterConfigurationAPI) serveHTTP(response http.ResponseWriter, request *http.Request) {
+	if !api.authorized(response, request) {
 		return
 	}
 	request.Body = http.MaxBytesReader(response, request.Body, 2<<20)
@@ -30,14 +39,29 @@ func (api filterConfigurationAPI) serveHTTP(response http.ResponseWriter, reques
 		writeAPIError(response, 400, 400, "过滤规则参数格式错误")
 		return
 	}
+	data, failure := api.execute(request.Context(), strings.TrimPrefix(request.URL.Path, "/api/v1/filterrule/"), request.Form)
+	if failure != nil {
+		writeAPIError(response, failure.status, failure.status, failure.message)
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": data})
+}
+
+type filterFailure struct {
+	status  int
+	message string
+}
+
+func (api filterConfigurationAPI) execute(ctx context.Context, action string, fields url.Values) (map[string]any, *filterFailure) {
+	var err error
 	parseID := func(key string, zero bool) (int64, bool) {
-		id, err := strconv.ParseInt(strings.TrimSpace(request.Form.Get(key)), 10, 64)
+		id, err := strconv.ParseInt(strings.TrimSpace(fields.Get(key)), 10, 64)
 		return id, err == nil && (id > 0 || zero && id == 0)
 	}
-	invalid := func() { writeAPIError(response, 400, 400, "过滤规则参数不完整或格式错误") }
-	ctx := request.Context()
+	invalid := &filterFailure{400, "过滤规则参数不完整或格式错误"}
+
 	data := map[string]any{}
-	switch strings.TrimPrefix(request.URL.Path, "/api/v1/filterrule/") {
+	switch action {
 	case "list":
 		var groups, templates []filterconfig.GroupInfo
 		groups, err = api.store.List(ctx)
@@ -47,12 +71,11 @@ func (api filterConfigurationAPI) serveHTTP(response http.ResponseWriter, reques
 		data["ruleGroups"] = filterGroupRecords(groups, false)
 		data["initRules"] = filterGroupRecords(templates, true)
 	case "group/restore":
-		values := request.Form["groupids"]
+		values := fields["groupids"]
 		if len(values) == 1 && strings.HasPrefix(strings.TrimSpace(values[0]), "[") {
 			var decoded []any
 			if json.Unmarshal([]byte(values[0]), &decoded) != nil {
-				invalid()
-				return
+				return nil, invalid
 			}
 			values = make([]string, 0, len(decoded))
 			for _, value := range decoded {
@@ -60,15 +83,13 @@ func (api filterConfigurationAPI) serveHTTP(response http.ResponseWriter, reques
 			}
 		}
 		if len(values) == 0 || len(values) > 3 {
-			invalid()
-			return
+			return nil, invalid
 		}
 		ids := make([]int64, 0, len(values))
 		for _, value := range values {
 			id, parseErr := strconv.ParseInt(value, 10, 64)
 			if parseErr != nil || id <= 0 {
-				invalid()
-				return
+				return nil, invalid
 			}
 			ids = append(ids, id)
 		}
@@ -77,17 +98,15 @@ func (api filterConfigurationAPI) serveHTTP(response http.ResponseWriter, reques
 	case "rule/share":
 		id, ok := parseID("id", false)
 		if !ok {
-			invalid()
-			return
+			return nil, invalid
 		}
 		data["string"], err = api.store.Export(ctx, id)
 	case "rule/import":
-		data["id"], err = api.store.Import(ctx, request.Form.Get("content"))
+		data["id"], err = api.store.Import(ctx, fields.Get("content"))
 	case "group/add":
-		name, flag := strings.TrimSpace(request.Form.Get("name")), request.Form.Get("default")
+		name, flag := strings.TrimSpace(fields.Get("name")), fields.Get("default")
 		if name == "" || len(name) > 256 || flag != "Y" && flag != "N" {
-			invalid()
-			return
+			return nil, invalid
 		}
 		var id int64
 		id, err = api.store.AddGroup(ctx, name, flag == "Y")
@@ -95,51 +114,44 @@ func (api filterConfigurationAPI) serveHTTP(response http.ResponseWriter, reques
 	case "group/default":
 		id, ok := parseID("id", true)
 		if !ok {
-			invalid()
-			return
+			return nil, invalid
 		}
 		err = api.store.SetDefault(ctx, id)
 	case "group/delete":
 		id, ok := parseID("id", false)
 		if !ok {
-			invalid()
-			return
+			return nil, invalid
 		}
 		err = api.store.DeleteGroup(ctx, id)
 	case "rule/update":
 		groupID, ok := parseID("group_id", false)
 		if !ok {
-			invalid()
-			return
+			return nil, invalid
 		}
 		id := int64(0)
-		if request.Form.Get("rule_id") != "" {
+		if fields.Get("rule_id") != "" {
 			id, ok = parseID("rule_id", true)
 			if !ok {
-				invalid()
-				return
+				return nil, invalid
 			}
 		}
-		name, priority := strings.TrimSpace(request.Form.Get("rule_name")), strings.TrimSpace(request.Form.Get("rule_pri"))
+		name, priority := strings.TrimSpace(fields.Get("rule_name")), strings.TrimSpace(fields.Get("rule_pri"))
 		if _, parseErr := strconv.Atoi(priority); name == "" || len(name) > 256 || parseErr != nil {
-			invalid()
-			return
+			return nil, invalid
 		}
-		id, err = api.store.SaveRule(ctx, filterconfig.Rule{ID: id, GroupID: groupID, Name: name, Priority: priority, Include: request.Form.Get("rule_include"), Exclude: request.Form.Get("rule_exclude"), Size: request.Form.Get("rule_sizelimit"), Free: request.Form.Get("rule_free")})
+		id, err = api.store.SaveRule(ctx, filterconfig.Rule{ID: id, GroupID: groupID, Name: name, Priority: priority, Include: fields.Get("rule_include"), Exclude: fields.Get("rule_exclude"), Size: fields.Get("rule_sizelimit"), Free: fields.Get("rule_free")})
 		data["id"] = id
 	case "rule/delete":
 		id, ok := parseID("id", false)
 		if !ok {
-			invalid()
-			return
+			return nil, invalid
 		}
 		err = api.store.DeleteRule(ctx, id)
 	case "rule/info":
 		id, ok := parseID("ruleid", false)
 		groupID, groupOK := parseID("groupid", false)
 		if !ok || !groupOK {
-			invalid()
-			return
+			return nil, invalid
 		}
 		var rule filterconfig.Rule
 		rule, err = api.store.Rule(ctx, groupID, id)
@@ -158,30 +170,24 @@ func (api filterConfigurationAPI) serveHTTP(response http.ResponseWriter, reques
 		}
 		data["info"] = info
 	default:
-		writeAPIError(response, 404, 404, "接口不存在")
-		return
+		return nil, &filterFailure{404, "接口不存在"}
 	}
 	if errors.Is(err, filterconfig.ErrInvalidTemplate) {
-		invalid()
-		return
+		return nil, invalid
 	}
 	if errors.Is(err, filterconfig.ErrTemplateConflict) {
-		writeAPIError(response, 409, 409, "模板规则 ID 已被其他规则组占用，未修改任何规则")
-		return
+		return nil, &filterFailure{409, "模板规则 ID 已被其他规则组占用，未修改任何规则"}
 	}
 	if errors.Is(err, filterconfig.ErrInvalidShare) || errors.Is(err, filterconfig.ErrEmptyGroup) {
-		writeAPIError(response, 400, 400, "分享内容格式错误或规则组为空")
-		return
+		return nil, &filterFailure{400, "分享内容格式错误或规则组为空"}
 	}
 	if errors.Is(err, filterconfig.ErrNotFound) {
-		writeAPIError(response, 404, 404, "过滤规则或规则组不存在")
-		return
+		return nil, &filterFailure{404, "过滤规则或规则组不存在"}
 	}
 	if err != nil {
-		writeAPIError(response, 500, 500, "过滤规则数据库操作失败")
-		return
+		return nil, &filterFailure{500, "过滤规则数据库操作失败"}
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": data})
+	return data, nil
 }
 
 func filterGroupRecords(groups []filterconfig.GroupInfo, template bool) []map[string]any {

@@ -1016,6 +1016,8 @@ def users():
 @login_required
 def filterrule():
     result = WebAction().get_filterrules()
+    if result.get("code"):
+        return result.get("msg", "过滤规则读取失败"), 503
     return render_template("setting/filterrule.html",
                            Count=len(result.get("ruleGroups")),
                            RuleGroups=result.get("ruleGroups"),

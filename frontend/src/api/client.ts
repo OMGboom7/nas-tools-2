@@ -2088,3 +2088,12 @@ export async function getSubscriptionMediaInfo(token: string, item: Pick<Subscri
   if (!result.success || !result.data || !Array.isArray(result.data.seasons)) throw new ApiError(result.message || "媒体资料暂不可用", result.code);
   return result.data;
 }
+
+export async function filterRuleRequest<T>(token: string, action: string, fields = new URLSearchParams()): Promise<T> {
+  const response = await fetch("/api/v1/filterrule/" + action, {
+    method: "POST", headers: { Authorization: token }, body: fields,
+  });
+  const result = await readResponse<T>(response);
+  if (!result.success || result.code !== 0 || !result.data) throw new ApiError(result.message || "筛选规则请求失败", result.code);
+  return result.data;
+}

@@ -3,7 +3,6 @@ import subprocess
 from contextlib import ExitStack, contextmanager
 from threading import local
 
-from app.helper import DbHelper
 from app.media.meta import ReleaseGroupsMatcher
 from app.utils import StringUtils
 from app.utils.commons import singleton
@@ -102,80 +101,31 @@ def _factor(value):
     return float(value) if value is not None and value != "" else None
 
 
+def filter_page(command, data=None):
+    payload = json.dumps(data or {}, ensure_ascii=False).encode()
+    try:
+        return json.loads(run_go_helper("filter-page", command, payload=payload))
+    except (OSError, ValueError, subprocess.SubprocessError) as err:
+        if command == "groups":
+            raise ResourceFilterUnavailable("过滤规则组读取失败") from err
+        return {"code": -1, "msg": "过滤规则服务暂不可用"}
+
+
 @singleton
 class Filter:
-    rg_matcher = None
-    dbhelper = None
-    _groups = []
-    _rules = []
-
     def __init__(self):
         self.init_config()
 
     def init_config(self):
-        self.dbhelper = DbHelper()
         self.rg_matcher = ReleaseGroupsMatcher()
-        self._groups = self.get_filter_group()
-        self._rules = self.get_filter_rule()
 
     def get_rule_groups(self, groupid=None, default=False):
-        """
-        获取所有规则组
-        """
-        ret_groups = []
-        for group in self._groups:
-            group_info = {
-                "id": group.ID,
-                "name": group.GROUP_NAME,
-                "default": group.IS_DEFAULT,
-                "note": group.NOTE
-            }
-            if (groupid and str(groupid) == str(group.ID)) \
-                    or (default and group.IS_DEFAULT == "Y"):
-                return group_info
-            ret_groups.append(group_info)
+        groups = [{"id": group["ID"], "name": group["Name"], "note": group["Note"],
+                   "default": "Y" if group["Default"] else "N"} for group in filter_page("groups")]
         if groupid or default:
-            return {}
-        return ret_groups
-
-    def get_rule_infos(self):
-        """
-        获取所有的规则组及组内的规则
-        """
-        groups = self.get_rule_groups()
-        for group in groups:
-            group['rules'] = self.get_rules(group.get("id"))
+            return next((group for group in groups if str(groupid) == str(group["id"])
+                         or (default and group["default"] == "Y")), {})
         return groups
-
-    def get_rules(self, groupid, ruleid=None):
-        """
-        获取过滤规则
-        """
-        if not groupid:
-            return []
-        ret_rules = []
-        for rule in self._rules:
-            rule_info = {
-                "id": rule.ID,
-                "group": rule.GROUP_ID,
-                "name": rule.ROLE_NAME,
-                "pri": rule.PRIORITY or 0,
-                "include": rule.INCLUDE.split("\n") if rule.INCLUDE else [],
-                "exclude": rule.EXCLUDE.split("\n") if rule.EXCLUDE else [],
-                "size": rule.SIZE_LIMIT,
-                "free": rule.NOTE,
-                "free_text": {
-                    "1.0 1.0": "普通",
-                    "1.0 0.0": "免费",
-                    "2.0 0.0": "2X免费"
-                }.get(rule.NOTE, "全部") if rule.NOTE else ""
-            }
-            if str(rule.GROUP_ID) == str(groupid) \
-                    and (not ruleid or int(ruleid) == rule.ID):
-                ret_rules.append(rule_info)
-        if ruleid:
-            return ret_rules[0] if ret_rules else {}
-        return ret_rules
 
     def get_rule_first_order(self, rulegroup):
         return _filter_call("highest", group=_group_id(rulegroup))
@@ -231,61 +181,3 @@ class Filter:
             reason = (f"{meta_info.org_string} 大小：{StringUtils.str_filesize(meta_info.size)} "
                       f"促销：{meta_info.get_volume_factor_string()} 不符合{source}过滤规则 {result['GroupName']} 要求")
         return result["Matched"], result["Order"], reason
-
-    def add_group(self, name, default='N'):
-        """
-        添加过滤规则组
-        """
-        ret = self.dbhelper.add_filter_group(name, default)
-        self.init_config()
-        return ret
-
-    def delete_filtergroup(self, groupid):
-        """
-        删除过滤规则组
-        """
-        ret = self.dbhelper.delete_filtergroup(groupid)
-        self.init_config()
-        return ret
-
-    def set_default_filtergroup(self, groupid):
-        """
-        设置默认过滤规则组
-        """
-        ret = self.dbhelper.set_default_filtergroup(groupid)
-        self.init_config()
-        return ret
-
-    def add_filter_rule(self, item, ruleid=None):
-        """
-        添加过滤规则
-        """
-        ret = self.dbhelper.insert_filter_rule(item, ruleid)
-        self.init_config()
-        return ret
-
-    def delete_filterrule(self, ruleid):
-        """
-        删除过滤规则
-        """
-        ret = self.dbhelper.delete_filterrule(ruleid)
-        self.init_config()
-        return ret
-
-    def get_filter_group(self, gid=None):
-        """
-        获取过滤规则组
-        """
-        return self.dbhelper.get_config_filter_group(gid)
-
-    def get_filter_rule(self, groupid=None):
-        """
-        获取过滤规则
-        """
-        return self.dbhelper.get_config_filter_rule(groupid)
-
-    def get_filter_groupid_by_name(self, name):
-        """
-        根据名称获取过滤规则组ID
-        """
-        return self.dbhelper.get_filter_groupid_by_name(name)

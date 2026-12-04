@@ -265,28 +265,6 @@ class DbHelper:
             }
         )
 
-    def get_config_filter_group(self, gid=None):
-        """
-        查询过滤规则组
-        """
-        if gid:
-            return self._db.query(CONFIGFILTERGROUP).filter(CONFIGFILTERGROUP.ID == int(gid)).all()
-        return self._db.query(CONFIGFILTERGROUP).all()
-
-    def get_config_filter_rule(self, groupid=None):
-        """
-        查询过滤规则
-        """
-        if not groupid:
-            return self._db.query(CONFIGFILTERRULES).order_by(CONFIGFILTERRULES.GROUP_ID,
-                                                              cast(CONFIGFILTERRULES.PRIORITY,
-                                                                   Integer)).all()
-        else:
-            return self._db.query(CONFIGFILTERRULES).filter(
-                CONFIGFILTERRULES.GROUP_ID == int(groupid)).order_by(CONFIGFILTERRULES.GROUP_ID,
-                                                                     cast(CONFIGFILTERRULES.PRIORITY,
-                                                                          Integer)).all()
-
     def get_rss_movies(self, state=None, rssid=None):
         """
         查询订阅电影信息
@@ -803,85 +781,6 @@ class DbHelper:
     def get_download_history_by_downloader(self, downloader, download_id):
         rows = _history_rows("task", downloader=str(downloader), task=str(download_id))
         return rows[0] if rows else None
-
-    @DbPersist(_db)
-    def add_filter_group(self, name, default='N'):
-        """
-        新增规则组
-        """
-        if default == 'Y':
-            self.set_default_filtergroup(0)
-        group_id = self.get_filter_groupid_by_name(name)
-        if group_id:
-            self._db.query(CONFIGFILTERGROUP).filter(CONFIGFILTERGROUP.ID == int(group_id)).update({
-                "IS_DEFAULT": default
-            })
-        else:
-            self._db.insert(CONFIGFILTERGROUP(
-                GROUP_NAME=name,
-                IS_DEFAULT=default
-            ))
-
-    def get_filter_groupid_by_name(self, name):
-        ret = self._db.query(CONFIGFILTERGROUP.ID).filter(CONFIGFILTERGROUP.GROUP_NAME == name).first()
-        if ret:
-            return ret[0]
-        else:
-            return ""
-
-    @DbPersist(_db)
-    def set_default_filtergroup(self, groupid):
-        """
-        设置默认的规则组
-        """
-        self._db.query(CONFIGFILTERGROUP).filter(CONFIGFILTERGROUP.ID == int(groupid)).update({
-            "IS_DEFAULT": 'Y'
-        })
-        self._db.query(CONFIGFILTERGROUP).filter(CONFIGFILTERGROUP.ID != int(groupid)).update({
-            "IS_DEFAULT": 'N'
-        })
-
-    @DbPersist(_db)
-    def delete_filtergroup(self, groupid):
-        """
-        删除规则组
-        """
-        self._db.query(CONFIGFILTERRULES).filter(CONFIGFILTERRULES.GROUP_ID == groupid).delete()
-        self._db.query(CONFIGFILTERGROUP).filter(CONFIGFILTERGROUP.ID == int(groupid)).delete()
-
-    @DbPersist(_db)
-    def delete_filterrule(self, ruleid):
-        """
-        删除规则
-        """
-        self._db.query(CONFIGFILTERRULES).filter(CONFIGFILTERRULES.ID == int(ruleid)).delete()
-
-    @DbPersist(_db)
-    def insert_filter_rule(self, item, ruleid=None):
-        """
-        新增规则
-        """
-        if ruleid:
-            self._db.query(CONFIGFILTERRULES).filter(CONFIGFILTERRULES.ID == int(ruleid)).update(
-                {
-                    "ROLE_NAME": item.get("name"),
-                    "PRIORITY": item.get("pri"),
-                    "INCLUDE": item.get("include"),
-                    "EXCLUDE": item.get("exclude"),
-                    "SIZE_LIMIT": item.get("size"),
-                    "NOTE": item.get("free")
-                }
-            )
-        else:
-            self._db.insert(CONFIGFILTERRULES(
-                GROUP_ID=item.get("group"),
-                ROLE_NAME=item.get("name"),
-                PRIORITY=item.get("pri"),
-                INCLUDE=item.get("include"),
-                EXCLUDE=item.get("exclude"),
-                SIZE_LIMIT=item.get("size"),
-                NOTE=item.get("free")
-            ))
 
     def get_userrss_tasks(self, tid=None):
         if tid:

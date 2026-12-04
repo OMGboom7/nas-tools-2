@@ -4,6 +4,7 @@ import { clearSession, loadSession, saveSession } from "./auth/storage";
 import { PeoplePage } from "./pages/PeoplePage";
 import { PersonCreditsPage } from "./pages/PersonCreditsPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { FilterRulesPage } from "./pages/FilterRulesPage";
 import { DownloadsPage } from "./pages/DownloadsPage";
 import { RecommendationPage, recommendationRoute } from "./pages/RecommendationPage";
 import { TitleSearchPage } from "./pages/TitleSearchPage";
@@ -164,6 +165,11 @@ export function App() {
   if (path === "/services" && session.user.userpris.includes("服务")) {
     return <ServicesPage session={session} currentPath="/services" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
+  }
+  if (path === "/filterrule" && String(session.user.userid) === "0") {
+    return <WorkspaceLayout user={session.user} currentPath={path} section="系统设置" page="筛选规则" onNavigate={handleNavigate} onLogout={handleLogout}>
+      <FilterRulesPage key={session.token} token={session.token} onSessionExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
   }
   if (path === "/notifications" && session.user.userpris.includes("系统设置")) {
     return <NotificationsPage session={session} currentPath="/notifications" onNavigate={handleNavigate}
