@@ -27,22 +27,6 @@ class CONFIGFILTERRULES(Base):
     NOTE = Column(Text)
 
 
-class CONFIGSITE(Base):
-    __tablename__ = 'CONFIG_SITE'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    NAME = Column(Text)
-    PRI = Column(Text)
-    RSSURL = Column(Text)
-    SIGNURL = Column(Text)
-    COOKIE = Column(Text)
-    APIKEY = Column(Text)
-    INCLUDE = Column(Text)
-    EXCLUDE = Column(Text)
-    SIZE = Column(Text)
-    NOTE = Column(Text)
-
-
 class CONFIGUSERS(Base):
     __tablename__ = 'CONFIG_USERS'
 
@@ -153,62 +137,6 @@ class SITEBRUSHTORRENTS(Base):
 
     def as_dict(self):
         return {c.name: getattr(self, c.name) for c in self.__table__.columns}
-
-
-class SITESTATISTICSHISTORY(Base):
-    __tablename__ = 'SITE_STATISTICS_HISTORY'
-    __table_args__ = (
-        Index('INDX_SITE_STATISTICS_HISTORY_DS', 'DATE', 'URL'),
-        Index('UN_INDX_SITE_STATISTICS_HISTORY_DS', 'DATE', 'URL', unique=True)
-    )
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    SITE = Column(Text)
-    DATE = Column(Text)
-    USER_LEVEL = Column(Text)
-    UPLOAD = Column(Text)
-    DOWNLOAD = Column(Text)
-    RATIO = Column(Text)
-    SEEDING = Column(Integer, server_default=text("0"))
-    LEECHING = Column(Integer, server_default=text("0"))
-    SEEDING_SIZE = Column(Integer, server_default=text("0"))
-    BONUS = Column(Float, server_default=text("0.0"))
-    URL = Column(Text)
-
-
-class SITEUSERINFOSTATS(Base):
-    __tablename__ = 'SITE_USER_INFO_STATS'
-    __table_args__ = (
-        Index('INDX_SITE_USER_INFO_STATS_URL', 'URL'),
-    )
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    SITE = Column(Text, index=True)
-    USERNAME = Column(Text)
-    USER_LEVEL = Column(Text)
-    JOIN_AT = Column(Text)
-    LAST_SEEN = Column(Text)
-    UPDATE_AT = Column(Text)
-    UPLOAD = Column(Integer)
-    DOWNLOAD = Column(Integer)
-    RATIO = Column(Float)
-    SEEDING = Column(Integer)
-    LEECHING = Column(Integer)
-    SEEDING_SIZE = Column(Integer)
-    BONUS = Column(Float)
-    URL = Column(Text, unique=True)
-    MSG_UNREAD = Column(Integer)
-    EXT_INFO = Column(Text)
-
-
-class SITEUSERSEEDINGINFO(Base):
-    __tablename__ = 'SITE_USER_SEEDING_INFO'
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    SITE = Column(Text, index=True)
-    SEEDING_INFO = Column(Text, server_default=text("'[]'"))
-    UPDATE_AT = Column(Text)
-    URL = Column(Text, unique=True)
 
 
 class SYSTEMDICT(Base):

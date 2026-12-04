@@ -158,38 +158,39 @@ func (service siteService) upsert(response http.ResponseWriter, request *http.Re
 	ctx, cancel := context.WithTimeout(request.Context(), 30*time.Second)
 	defer cancel()
 	current := map[string]any{}
+	item := siteconfig.Site{}
 	if id != "" {
-		var status int
+		if service.store == nil {
+			writeAPIError(response, 503, 503, "native site store is unavailable")
+			return
+		}
+		numericID, _ := strconv.ParseInt(id, 10, 64)
 		var err error
-		current, status, err = service.siteRecord(ctx, id)
+		item, err = service.store.Get(ctx, numericID)
 		if err != nil {
-			writeAPIError(response, http.StatusServiceUnavailable, 503, "native site store is unavailable")
-			return
-		}
-		if status == 401 {
-			writeAPIError(response, http.StatusUnauthorized, 401, "authorization token is invalid or expired")
-			return
-		}
-		if status != 0 || text(current["id"]) == "" {
-			writeAPIError(response, http.StatusNotFound, 404, "site not found")
-			return
-		}
-	}
-
-	form, message := buildSiteForm(id, input, current)
-	if message != "" {
-		writeAPIError(response, http.StatusBadRequest, 400, message)
-		return
-	}
-	if service.store != nil {
-		if err := service.saveNativeSite(ctx, form); err != nil {
 			writeNativeSiteError(response, err)
 			return
 		}
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "message": "站点已保存"})
+		current, err = nativeSiteRecord(item)
+		if err != nil {
+			writeNativeSiteError(response, err)
+			return
+		}
+	}
+	form, message := buildSiteForm(id, input, current)
+	if message != "" {
+		writeAPIError(response, 400, 400, message)
 		return
 	}
-	writeAPIError(response, http.StatusServiceUnavailable, 503, "native site store is unavailable")
+	if service.store == nil {
+		writeAPIError(response, 503, 503, "native site store is unavailable")
+		return
+	}
+	if failure := service.saveSiteForm(ctx, form, item, false); failure != nil {
+		writeAPIError(response, failure.status, failure.status, failure.message)
+		return
+	}
+	writeJSON(response, 200, map[string]any{"code": 0, "success": true, "message": "站点已保存"})
 }
 
 func (service siteService) siteRecord(ctx context.Context, id string) (map[string]any, int, error) {

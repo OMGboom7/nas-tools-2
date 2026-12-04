@@ -779,6 +779,10 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("POST /api/v1/media/recommendations", mediaDetails.serveRelated)
 	mux.HandleFunc("POST /api/v1/discovery", discovery.serveHTTP)
 	sites := siteService{client: &http.Client{Transport: transport}, downloaders: nativeDownloaders, store: nativeSites, filters: nativeFilters, configStore: nativeConfig, catalogPath: cfg.SiteCatalogPath, siteLimits: siteLimits, browser: nativeBrowser}
+	if sites.browser == nil && cfg.BrowserBinary != "" {
+		sites.browser = browserruntime.New(cfg.BrowserBinary)
+	}
+
 	if nativeConfig != nil {
 		runDirectorySync := sites.manualDirectorySync(cfg.ApplicationConfigPath, mediaSync.manualJobs)
 		mux.HandleFunc("GET /api/v1/sync/directory/run", runDirectorySync)
@@ -865,13 +869,13 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("PUT /api/v1/sites/{id}", sites.update)
 	mux.HandleFunc("DELETE /api/v1/sites/{id}", sites.delete)
 	mux.HandleFunc("POST /api/v1/sites/{id}/test", sites.testConnection)
-	mux.HandleFunc("POST /api/v1/site/list", sites.serveCompatList)
+	mux.HandleFunc("POST /api/v1/site/list", sites.siteFormHandler("get_sites", nil))
 	mux.HandleFunc("POST /api/v1/site/favicon", nativeStats.siteDisplayForm)
 	mux.HandleFunc("POST /api/v1/site/check", nativeStats.siteDisplayForm)
-	mux.HandleFunc("POST /api/v1/site/info", sites.serveCompatInfo)
-	mux.HandleFunc("POST /api/v1/site/update", sites.serveCompatUpdate)
-	mux.HandleFunc("POST /api/v1/site/delete", sites.serveCompatDelete)
-	mux.HandleFunc("POST /api/v1/site/test", sites.serveCompatTest)
+	mux.HandleFunc("POST /api/v1/site/info", sites.siteFormHandler("get_site", nil))
+	mux.HandleFunc("POST /api/v1/site/update", sites.siteFormHandler("update_site", nil))
+	mux.HandleFunc("POST /api/v1/site/delete", sites.siteFormHandler("del_site", nil))
+	mux.HandleFunc("POST /api/v1/site/test", sites.siteFormHandler("test_site", nil))
 	mux.HandleFunc("POST /api/v1/site/cookie/update", sites.serveCompatCookieUpdate)
 	mux.HandleFunc("GET /api/v1/site/sites", sites.serveCompatAPISites)
 	services := serviceOverviewService{
@@ -1222,6 +1226,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		commandHandlers["mediasync_state"] = mediaSync.compatSyncStatus
 	}
 	if nativeAuth != nil {
+		for action := range siteFormActions {
+			commandHandlers[action] = sites.siteFormHandler(action, nativeAuth)
+		}
 		selected := manualServiceAPI{auth: nativeAuth, jobs: mediaSync.manualJobs, configPath: cfg.ApplicationConfigPath}
 		commandHandlers["run_directory_sync"] = selected.selectedDirectories
 		mux.HandleFunc("POST /api/v1/organization/sync/run", selected.selectedDirectories)

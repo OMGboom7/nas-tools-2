@@ -179,7 +179,7 @@ export function App() {
       <SiteStatisticsPanel key={session.token} session={session} onSessionExpired={handleSessionExpired} readOnly />
     </WorkspaceLayout>;
   }
-  if (path === "/sites" && session.user.userpris.includes("站点管理")) {
+  if ((path === "/site" || path === "/sites") && session.user.userpris.includes("站点管理")) {
     return <SitesPage session={session} currentPath="/sites" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
   }

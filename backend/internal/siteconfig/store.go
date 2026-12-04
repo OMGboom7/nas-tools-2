@@ -15,6 +15,7 @@ import (
 
 var (
 	ErrNotFound  = errors.New("site not found")
+	ErrChanged   = errors.New("site changed during update")
 	ErrDuplicate = errors.New("site name already exists")
 )
 
@@ -125,6 +126,11 @@ func GetIn(ctx context.Context, db interface {
 }
 
 func (store *Store) Upsert(ctx context.Context, item Site) (Site, error) {
+	return store.Save(ctx, item, nil)
+}
+
+// Save compares the version used to merge form fields inside the write transaction.
+func (store *Store) Save(ctx context.Context, item Site, previous *Site) (Site, error) {
 	transaction, err := store.database.BeginTx(ctx, nil)
 	if err != nil {
 		return Site{}, fmt.Errorf("begin site update: %w", err)
@@ -147,12 +153,14 @@ func (store *Store) Upsert(ctx context.Context, item Site) (Site, error) {
 			return Site{}, fmt.Errorf("read inserted site ID: %w", err)
 		}
 	} else {
-		var oldName string
-		if err := transaction.QueryRowContext(ctx, "SELECT NAME FROM CONFIG_SITE WHERE ID = ?", item.ID).Scan(&oldName); errors.Is(err, sql.ErrNoRows) {
-			return Site{}, ErrNotFound
-		} else if err != nil {
-			return Site{}, fmt.Errorf("read existing site: %w", err)
+		current, err := GetIn(ctx, transaction, item.ID)
+		if err != nil {
+			return Site{}, err
 		}
+		if previous != nil && *previous != current {
+			return Site{}, ErrChanged
+		}
+		oldName := current.Name
 		if _, err := transaction.ExecContext(ctx, "UPDATE CONFIG_SITE SET NAME=?, PRI=?, RSSURL=?, SIGNURL=?, COOKIE=?, APIKEY=?, INCLUDE=?, EXCLUDE=?, SIZE=?, NOTE=? WHERE ID=?", item.Name, item.Priority, item.RSSURL, item.SignURL, item.Cookie, item.APIKey, item.Include, item.Exclude, item.Size, item.Note, item.ID); err != nil {
 			return Site{}, fmt.Errorf("update site: %w", err)
 		}
@@ -166,9 +174,23 @@ func (store *Store) Upsert(ctx context.Context, item Site) (Site, error) {
 					if _, err := transaction.ExecContext(ctx, "UPDATE "+table+" SET SITE=? WHERE SITE=?", item.Name, oldName); err != nil {
 						return Site{}, fmt.Errorf("rename site history: %w", err)
 					}
+					var remaining bool
+					if err := transaction.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+table+" WHERE SITE=?)", oldName).Scan(&remaining); err != nil {
+						return Site{}, err
+					}
+					if remaining {
+						return Site{}, ErrChanged
+					}
 				}
 			}
 		}
+	}
+	saved, err := GetIn(ctx, transaction, item.ID)
+	if err != nil {
+		return Site{}, err
+	}
+	if saved != item {
+		return Site{}, ErrChanged
 	}
 	if err := transaction.Commit(); err != nil {
 		return Site{}, fmt.Errorf("commit site update: %w", err)
@@ -177,18 +199,29 @@ func (store *Store) Upsert(ctx context.Context, item Site) (Site, error) {
 }
 
 func (store *Store) Delete(ctx context.Context, id int64) error {
-	result, err := store.database.ExecContext(ctx, "DELETE FROM CONFIG_SITE WHERE ID = ?", id)
+	tx, err := store.database.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("delete site: %w", err)
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, "DELETE FROM CONFIG_SITE WHERE ID=?", id)
+	if err != nil {
+		return err
 	}
 	count, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("read deleted site count: %w", err)
+		return err
+	}
+	if _, err := GetIn(ctx, tx, id); !errors.Is(err, ErrNotFound) {
+		if err != nil {
+			return err
+		}
+		return ErrChanged
 	}
 	if count == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (store *Store) UpdateCookie(ctx context.Context, id int64, cookie, note string) error {

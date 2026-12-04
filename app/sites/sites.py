@@ -1,145 +1,40 @@
 import json
 import subprocess
-from datetime import datetime
 
 import log
-from app.helper import ChromeHelper, SiteHelper, DbHelper
 from app.sites.site_userinfo import read_site_statistics
-from app.message import Message
-from app.utils import RequestUtils, StringUtils
-from app.utils import RequestUtils, StringUtils, ExceptionUtils, MteamUtils
-from app.utils.commons import singleton
+from app.utils import StringUtils
 from config import Config, run_go_helper
 
 
-@singleton
+def site_management(action, data=None):
+    try:
+        raw = run_go_helper("site-management", Config().get_user_sites_bin_path(), action,
+                            payload=json.dumps(data or {}).encode(), timeout=40)
+        return json.loads(raw)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"code": -1, "msg": "站点管理服务不可用"}
+
+
 class Sites:
-    message = None
-    dbhelper = None
-
-    _sites = []
-    _siteByIds = {}
-    _siteByUrls = {}
-    _rss_sites = []
-    _brush_sites = []
-    _statistic_sites = []
-    _signin_sites = []
-
-    _MAX_CONCURRENCY = 10
-
-    def __init__(self):
-        self.init_config()
-
-    def init_config(self):
-        self.dbhelper = DbHelper()
-        self.message = Message()
-        # 原始站点列表
-        self._sites = []
-        # ID存储站点
-        self._siteByIds = {}
-        # URL存储站点
-        self._siteByUrls = {}
-        # 开启订阅功能站点
-        self._rss_sites = []
-        # 开启刷流功能站点：
-        self._brush_sites = []
-        # 开启统计功能站点：
-        self._statistic_sites = []
-        # 开启签到功能站点：
-        self._signin_sites = []
-        # 站点数据
-        self._sites = self.dbhelper.get_config_site()
-        for site in self._sites:
-            # 站点属性
-            site_note = self.__get_site_note_items(site.NOTE)
-            # 站点用途：Q签到、D订阅、S刷流
-            site_rssurl = site.RSSURL
-            site_signurl = site.SIGNURL
-            site_cookie = site.COOKIE
-            site_api_key = site.APIKEY
-            site_uses = site.INCLUDE or ''
-            uses = []
-            if site_uses:
-                rss_enable = True if "D" in site_uses and site_rssurl else False
-                brush_enable = True if "S" in site_uses and site_rssurl and site_cookie else False
-                address = site_signurl or site_rssurl
-                stats_credential = site_cookie or (address and MteamUtils.is_site(address) and site_api_key)
-                statistic_enable = bool("T" in site_uses and address and stats_credential)
-                uses.append("D") if rss_enable else None
-                uses.append("S") if brush_enable else None
-                uses.append("T") if statistic_enable else None
-            else:
-                rss_enable = False
-                brush_enable = False
-                statistic_enable = False
-            site_info = {
-                "id": site.ID,
-                "name": site.NAME,
-                "pri": site.PRI or 0,
-                "rssurl": site_rssurl,
-                "signurl": site_signurl,
-                "cookie": site_cookie,
-                "api_key": site_api_key,
-                "rule": site_note.get("rule"),
-                "download_setting": site_note.get("download_setting"),
-                "rss_enable": rss_enable,
-                "brush_enable": brush_enable,
-                "statistic_enable": statistic_enable,
-                "uses": uses,
-                "ua": site_note.get("ua"),
-                "parse": True if site_note.get("parse") == "Y" else False,
-                "unread_msg_notify": True if site_note.get("message") == "Y" else False,
-                "chrome": True if site_note.get("chrome") == "Y" else False,
-                "proxy": True if site_note.get("proxy") == "Y" else False,
-                "subtitle": True if site_note.get("subtitle") == "Y" else False,
-                "tags": site_note.get("tags"),
-                "limit_interval": site_note.get("limit_interval"),
-                "limit_count": site_note.get("limit_count"),
-                "limit_seconds": site_note.get("limit_seconds"),
-                "strict_url": StringUtils.get_base_url(site_signurl or site_rssurl)
-            }
-            # 以ID存储
-            self._siteByIds[site.ID] = site_info
-            # 以域名存储
-            site_strict_url = StringUtils.get_url_domain(site.SIGNURL or site.RSSURL)
-            if site_strict_url:
-                self._siteByUrls[site_strict_url] = site_info
-
-    def get_sites(self,
-                  siteid=None,
-                  siteurl=None,
-                  siteids=None,
-                  rss=False,
-                  brush=False,
-                  statistic=False):
-        """
-        获取站点配置
-        """
+    def get_sites(self, siteid=None, siteurl=None, siteids=None, rss=False, brush=False, statistic=False):
+        options = {} if siteid or siteurl else {"rss": rss, "brush": brush, "statistic": statistic}
+        rows = site_management("get_sites", options)["sites"]
         if siteid:
-            return self._siteByIds.get(int(siteid)) or {}
+            return next((row for row in rows if row["id"] == int(siteid)), {})
         if siteurl:
-            return self._siteByUrls.get(StringUtils.get_url_domain(siteurl)) or {}
+            return self._by_domain(rows).get(StringUtils.get_url_domain(siteurl), {})
+        if siteids:
+            return [row for row in rows if str(row["id"]) in siteids]
+        return rows
 
-        ret_sites = []
-        for site in self._siteByIds.values():
-            if rss and not site.get('rss_enable'):
-                continue
-            if brush and not site.get('brush_enable'):
-                continue
-            if statistic and not site.get('statistic_enable'):
-                continue
-            if siteids and str(site.get('id')) not in siteids:
-                continue
-            ret_sites.append(site)
-        if siteid or siteurl:
-            return {}
-        return ret_sites
+    @staticmethod
+    def _by_domain(rows):
+        return {StringUtils.get_url_domain(row["signurl"] or row["rssurl"]): row
+                for row in rows if row["signurl"] or row["rssurl"]}
 
     def get_sites_by_url_domain(self, url):
-        """
-        根据传入的url获取站点配置
-        """
-        return self._siteByUrls.get(StringUtils.get_url_domain(url))
+        return self._by_domain(self.get_sites()).get(StringUtils.get_url_domain(url))
 
     @staticmethod
     def check_ratelimit(site_id):
@@ -159,53 +54,19 @@ class Sites:
         return True
 
     def get_sites_by_suffix(self, suffix):
-        """
-        根据url的后缀获取站点配置
-        """
-        for key in self._siteByUrls:
-            # 使用.分割后再将最后两位(顶级域和二级域)拼起来
-            key_parts = key.split(".")
-            key_end = ".".join(key_parts[-2:])
-            # 将拼起来的结果与参数进行对比
-            if suffix == key_end:
-                return self._siteByUrls[key]
+        for domain, row in self._by_domain(self.get_sites()).items():
+            if ".".join(domain.split(".")[-2:]) == suffix:
+                return row
         return {}
 
     def get_sites_by_name(self, name):
-        """
-        根据站点名称获取站点配置
-        """
-        ret_sites = []
-        for site in self._siteByIds.values():
-            if site.get("name") == name:
-                ret_sites.append(site)
-        return ret_sites
+        return [row for row in self.get_sites() if row["name"] == name]
 
     def get_max_site_pri(self):
-        """
-        获取最大站点优先级
-        """
-        if not self._siteByIds:
-            return 0
-        return max([int(site.get("pri")) for site in self._siteByIds.values()])
+        return max((int(row["pri"] or 0) for row in self.get_sites()), default=0)
 
-    def get_site_dict(self,
-                      rss=False,
-                      brush=False,
-                      statistic=False):
-        """
-        获取站点字典
-        """
-        return [
-            {
-                "id": site.get("id"),
-                "name": site.get("name")
-            } for site in self.get_sites(
-                rss=rss,
-                brush=brush,
-                statistic=statistic
-            )
-        ]
+    def get_site_dict(self, rss=False, brush=False, statistic=False):
+        return site_management("get_sites", {"basic": True, "rss": rss, "brush": brush, "statistic": statistic})["sites"]
 
     def get_site_names(self,
                        rss=False,
@@ -228,148 +89,22 @@ class Sites:
         return result.get("icon", None if site_name else {})
 
     def get_site_download_setting(self, site_name=None):
-        """
-        获取站点下载设置
-        """
         if site_name:
-            for site in self._siteByIds.values():
-                if site.get("name") == site_name:
-                    return site.get("download_setting")
-        return None
+            return next((row["download_setting"] for row in self.get_sites_by_name(site_name)), None)
 
     def get_site_download_tags(self, site_name=None):
-        """
-        获取站点标签
-        """
         if site_name:
-            for site in self._siteByIds.values():
-                if site.get("name") == site_name:
-                    return site.get("tags")
-        return None
+            return next((row["tags"] for row in self.get_sites_by_name(site_name)), None)
 
     def test_connection(self, site_id):
-        """
-        测试站点连通性
-        :param site_id: 站点编号
-        :return: 是否连通、错误信息、耗时
-        """
-        site_info = self.get_sites(siteid=site_id)
-        if not site_info:
-            return False, "站点不存在", 0
-        if MteamUtils.is_site(site_info.get("signurl") or site_info.get("rssurl")):
-            return self.mteam_test_connection(site_info)
-        site_cookie = site_info.get("cookie")
-        if not site_cookie:
-            return False, "未配置站点Cookie", 0
-        ua = site_info.get("ua") or Config().get_ua()
-        site_url = StringUtils.get_base_url(site_info.get("signurl") or site_info.get("rssurl"))
-        if not site_url:
-            return False, "未配置站点地址", 0
-        # 站点特殊处理...
-        if '1ptba' in site_url:
-            site_url = site_url + '/index.php'
-        elif 'zmpt' in site_url:
-            site_url = site_url + '/index.php'
-        chrome = ChromeHelper()
-        if site_info.get("chrome") and chrome.get_status():
-            # 计时
-            start_time = datetime.now()
-            if not chrome.visit(url=site_url, ua=ua, cookie=site_cookie, proxy=site_info.get("proxy")):
-                return False, "Chrome模拟访问失败", 0
-            # 循环检测是否过cf
-            cloudflare = chrome.pass_cloudflare()
-            seconds = int((datetime.now() - start_time).microseconds / 1000)
-            if not cloudflare:
-                return False, "跳转站点失败", seconds
-            # 判断是否已签到
-            html_text = chrome.get_html()
-            if not html_text:
-                return False, "获取站点源码失败", 0
-            if SiteHelper.is_logged_in(html_text):
-                return True, "连接成功", seconds
-            else:
-                return False, "Cookie失效", seconds
-        else:
-            # 计时
-            start_time = datetime.now()
-            res = RequestUtils(cookies=site_cookie,
-                               headers=ua,
-                               proxies=Config().get_proxies() if site_info.get("proxy") else None
-                               ).get_res(url=site_url)
-            seconds = int((datetime.now() - start_time).microseconds / 1000)
-            if res and res.status_code == 200:
-                if not SiteHelper.is_logged_in(res.text):
-                    return False, "Cookie失效", seconds
-                else:
-                    return True, "连接成功", seconds
-            elif res is not None:
-                return False, f"连接失败，状态码：{res.status_code}", seconds
-            else:
-                return False, "无法打开网站", seconds
+        reply = site_management("test_site", {"id": site_id})
+        return reply["code"] == 0, reply.get("msg", ""), reply.get("time", 0)
 
-    def mteam_test_connection(self, site_info):
-        start_time = datetime.now()
-        result, reason = MteamUtils.test_connection(site_info)
-        elapsed_ms = int((datetime.now() - start_time).total_seconds() * 1000)
-        return result, reason, elapsed_ms
-
-    @staticmethod
-    def __get_site_note_items(note):
-        """
-        从note中提取站点信息
-        """
-        infos = {}
-        if note:
-            infos = json.loads(note)
-        return infos
-
-    def add_site(self, name, site_pri,
-                 rssurl=None, signurl=None, cookie=None, api_key=None, note=None, rss_uses=None):
-        """
-        添加站点
-        """
-        ret = self.dbhelper.insert_config_site(name=name,
-                                               site_pri=site_pri,
-                                               rssurl=rssurl,
-                                               signurl=signurl,
-                                               cookie=cookie,
-                                               api_key=api_key,
-                                               note=note,
-                                               rss_uses=rss_uses)
-        self.init_config()
-        return ret
-
-    def update_site(self, tid, name, site_pri,
-                    rssurl, signurl, cookie, api_key, note, rss_uses):
-        """
-        更新站点
-        """
-        ret = self.dbhelper.update_config_site(tid=tid,
-                                               name=name,
-                                               site_pri=site_pri,
-                                               rssurl=rssurl,
-                                               signurl=signurl,
-                                               cookie=cookie,
-                                               api_key=api_key,
-                                               note=note,
-                                               rss_uses=rss_uses)
-        self.init_config()
-        return ret
-
-    def delete_site(self, siteid):
-        """
-        删除站点
-        """
-        ret = self.dbhelper.delete_config_site(siteid)
-        self.init_config()
-        return ret
+    def add_site(self, name, site_pri, rssurl=None, signurl=None, cookie=None, api_key=None, note=None, rss_uses=None):
+        reply = site_management("update_site", {"site_name": name, "site_pri": site_pri,
+                                "site_rssurl": rssurl, "site_signurl": signurl, "site_cookie": cookie,
+                                "site_api_key": api_key, "site_note": note, "site_include": rss_uses})
+        return reply["code"] == "200"
 
     def update_site_cookie(self, siteid, cookie, ua=None):
-        """
-        更新站点Cookie和UA
-        """
-        ret = self.dbhelper.update_site_cookie_ua(tid=siteid,
-                                                  cookie=cookie,
-                                                  ua=ua)
-        self.init_config()
-        return ret
+        return site_management("set-cookie", {"id": siteid, "cookie": cookie, "ua": ua})["code"] == 0

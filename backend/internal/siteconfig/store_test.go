@@ -99,3 +99,39 @@ func TestLegacySchemaRenameIsAtomic(t *testing.T) {
 	}
 	assertHistory()
 }
+
+func TestSiteFormMergeAndIgnoredHistoryUpdate(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := t.Context()
+	first, err := store.Upsert(ctx, Site{Name: "before", Note: "{}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := first
+	edited.Name = "after"
+	if err := store.UpdateCookieAndAgent(ctx, first.ID, "new", "new-agent"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Save(ctx, edited, &first); !errors.Is(err, ErrChanged) {
+		t.Fatal(err)
+	}
+	fresh, err := store.Get(ctx, first.ID)
+	if err != nil || fresh.Cookie != "new" || fresh.Name != "before" {
+		t.Fatal(err)
+	}
+	if _, err := store.database.Exec("CREATE TABLE SITE_USER_INFO_STATS(SITE TEXT); INSERT INTO SITE_USER_INFO_STATS VALUES('before'); CREATE TRIGGER skip_history BEFORE UPDATE ON SITE_USER_INFO_STATS BEGIN SELECT RAISE(IGNORE); END"); err != nil {
+		t.Fatal(err)
+	}
+	edited = fresh
+	edited.Name = "after"
+	if _, err := store.Save(ctx, edited, &fresh); !errors.Is(err, ErrChanged) {
+		t.Fatal(err)
+	}
+	if row, err := store.Get(ctx, first.ID); err != nil || row != fresh {
+		t.Fatal(err)
+	}
+}

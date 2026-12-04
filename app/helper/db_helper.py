@@ -4,7 +4,7 @@ import json
 import subprocess
 from config import run_go_helper
 from types import SimpleNamespace
-from sqlalchemy import cast, func, and_, case
+from sqlalchemy import func, and_, case
 
 from app.db import MainDb, DbPersist
 from app.db.models import *
@@ -150,100 +150,6 @@ class DbHelper:
     def truncate_transfer_blacklist():
         _transfer_cache("clear")
 
-    def get_config_site(self):
-        """
-        查询所有站点信息
-        """
-        return self._db.query(CONFIGSITE).order_by(cast(CONFIGSITE.PRI, Integer).asc())
-
-    def get_site_by_id(self, tid):
-        """
-        查询1个站点信息
-        """
-        return self._db.query(CONFIGSITE).filter(CONFIGSITE.ID == int(tid)).all()
-
-    @DbPersist(_db)
-    def insert_config_site(self, name, site_pri,
-                           rssurl=None, signurl=None, cookie=None, api_key=None, note=None, rss_uses=None):
-        """
-        插入站点信息
-        """
-        if not name:
-            return
-        self._db.insert(CONFIGSITE(
-            NAME=name,
-            PRI=site_pri,
-            RSSURL=rssurl,
-            SIGNURL=signurl,
-            COOKIE=cookie,
-            APIKEY=api_key,
-            NOTE=note,
-            INCLUDE=rss_uses
-        ))
-
-    @DbPersist(_db)
-    def delete_config_site(self, tid):
-        """
-        删除站点信息
-        """
-        if not tid:
-            return
-        self._db.query(CONFIGSITE).filter(CONFIGSITE.ID == int(tid)).delete()
-
-    @DbPersist(_db)
-    def update_config_site(self, tid, name, site_pri, rssurl, signurl, cookie, api_key, note, rss_uses):
-        """
-        更新站点信息
-        """
-        if not tid:
-            return
-        self._db.query(CONFIGSITE).filter(CONFIGSITE.ID == int(tid)).update(
-            {
-                "NAME": name,
-                "PRI": site_pri,
-                "RSSURL": rssurl,
-                "SIGNURL": signurl,
-                "COOKIE": cookie,
-                "APIKEY": api_key,
-                "NOTE": note,
-                "INCLUDE": rss_uses
-            }
-        )
-
-    @DbPersist(_db)
-    def update_config_site_note(self, tid, note):
-        """
-        更新站点属性
-        """
-        if not tid:
-            return
-        self._db.query(CONFIGSITE).filter(CONFIGSITE.ID == int(tid)).update(
-            {
-                "NOTE": note
-            }
-        )
-
-    @DbPersist(_db)
-    def update_site_cookie_ua(self, tid, cookie, ua=None):
-        """
-        更新站点Cookie和ua
-        """
-        if not tid:
-            return
-        rec = self._db.query(CONFIGSITE).filter(CONFIGSITE.ID == int(tid)).first()
-        if rec.NOTE:
-            note = json.loads(rec.NOTE)
-            if ua:
-                note['ua'] = ua
-        else:
-            note = {}
-        self._db.query(CONFIGSITE).filter(CONFIGSITE.ID == int(tid)).update(
-            {
-                "COOKIE": cookie,
-                "NOTE": json.dumps(note)
-            }
-        )
-
     @staticmethod
     def save_rss_subscription(media, kind, *, state, rss_sites, search_sites, over_edition, filter_restype,
                               filter_pix, filter_team, filter_rule, filter_include, filter_exclude, save_path,
@@ -320,45 +226,6 @@ class DbHelper:
         删除用户
         """
         self._db.query(CONFIGUSERS).filter(CONFIGUSERS.NAME == name).delete()
-
-    @DbPersist(_db)
-    def update_site_user_statistics_site_name(self, new_name, old_name):
-        """
-        更新站点用户数据中站点名称
-        """
-        self._db.query(SITEUSERINFOSTATS).filter(SITEUSERINFOSTATS.SITE == old_name).update(
-            {
-                "SITE": new_name
-            }
-        )
-
-    @DbPersist(_db)
-    def update_site_seed_info_site_name(self, new_name, old_name):
-        """
-        更新站点做种数据中站点名称
-        :param new_name: 新的站点名称
-        :param old_name: 原始站点名称
-        :return:
-        """
-        self._db.query(SITEUSERSEEDINGINFO).filter(SITEUSERSEEDINGINFO.SITE == old_name).update(
-            {
-                "SITE": new_name
-            }
-        )
-
-    @DbPersist(_db)
-    def update_site_statistics_site_name(self, new_name, old_name):
-        """
-        更新站点做种数据中站点名称
-        :param new_name: 新站点名称
-        :param old_name: 原始站点名称
-        :return:
-        """
-        self._db.query(SITESTATISTICSHISTORY).filter(SITESTATISTICSHISTORY.SITE == old_name).update(
-            {
-                "SITE": new_name
-            }
-        )
 
     def is_exists_download_history(self, enclosure, downloader, download_id):
         return _download_history("exists", enclosure=enclosure,

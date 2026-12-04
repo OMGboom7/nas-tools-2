@@ -3,7 +3,6 @@ import subprocess
 from threading import Event, Lock, Thread
 
 import log
-from app.helper import DbHelper
 from app.utils.commons import singleton
 from config import Config, go_helper_path, run_go_helper
 
@@ -119,12 +118,3 @@ class SiteUserInfo(object):
                         raise ValueError("incomplete statistics refresh")
             except (OSError, ValueError, subprocess.SubprocessError):
                 log.error("【Sites】统计刷新或消息投递未完成，请查看任务回执")
-
-    def update_site_name(self, old_name, name):
-        """
-        更新站点数据中的站点名称
-        """
-        DbHelper().update_site_user_statistics_site_name(name, old_name)
-        DbHelper().update_site_seed_info_site_name(name, old_name)
-        DbHelper().update_site_statistics_site_name(name, old_name)
-        return True

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -156,5 +157,56 @@ func TestLegacySiteAPISitesRequiresAPIKeyAndReadsNativeStore(t *testing.T) {
 		if input.want == http.StatusOK && !strings.Contains(response.Body.String(), `"user_sites"`) {
 			t.Fatalf("native API site list is empty: %s", response.Body.String())
 		}
+	}
+}
+
+func TestClassicSiteManagementCommands(t *testing.T) {
+	handler, store, token := nativeSiteFixture(t, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "fixture.test" || r.Header.Get("Cookie") != "session=fixture" {
+			t.Fatalf("unexpected site request to %v", r.URL)
+		}
+		return jsonResponse(r, "<a href='/logout.php'>退出</a>"), nil
+	}))
+	call := func(cmd, fields, auth string, status int) map[string]any {
+		t.Helper()
+		w := nativeJSONRequest(handler, "POST", "/do", auth, `{"cmd":"`+cmd+`","data":`+fields+`}`)
+		var result map[string]any
+		if w.Code != status || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatalf("%s: %d %s", cmd, w.Code, w.Body)
+		}
+		return result
+	}
+	for key := range siteFormActions {
+		call(key, "{}", "", 401)
+	}
+	if r := call("update_site", `{"site_name":"Fixture","site_signurl":"https://fixture.test","site_cookie":"session=fixture","site_include":"T","site_note":{"count":9223372036854775807}}`, token, 200); r["code"] != "200" {
+		t.Fatal(r)
+	}
+	rows, err := store.List(t.Context())
+	if err != nil || len(rows) != 1 {
+		t.Fatal(err, len(rows))
+	}
+	id := strconv.FormatInt(rows[0].ID, 10)
+	if r := call("get_sites", `{"basic":true,"statistic":true}`, token, 200); len(r["sites"].([]any)) != 1 || len(r["sites"].([]any)[0].(map[string]any)) != 2 {
+		t.Fatal(r)
+	}
+	if r := call("get_site", `{"id":"`+id+`"}`, token, 200); r["site"].(map[string]any)["name"] != "Fixture" {
+		t.Fatal(r)
+	}
+	if r := call("test_site", `{"id":`+id+`}`, token, 200); r["code"] != float64(0) {
+		t.Fatal(r)
+	}
+	if r := call("update_site", `{"site_id":"`+id+`","site_name":"Renamed","site_note":{"ua":"test"}}`, token, 200); r["code"] != "200" {
+		t.Fatal(r)
+	}
+	row, err := store.Get(t.Context(), rows[0].ID)
+	if err != nil || row.Name != "Renamed" || !strings.Contains(row.Note, "9223372036854775807") || row.Cookie != "session=fixture" {
+		t.Fatal(err)
+	}
+	if r := call("del_site", `{"id":"`+id+`"}`, token, 200); r["code"] != true {
+		t.Fatal(r)
+	}
+	if r := call("get_sites", "{}", token, 200); len(r["sites"].([]any)) != 0 {
+		t.Fatal(r)
 	}
 }

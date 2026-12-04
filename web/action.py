@@ -39,6 +39,7 @@ from app.rss import Rss
 from app.rsschecker import RssChecker
 from app.scheduler import Scheduler
 from app.searcher import Searcher
+from app.sites.sites import site_management
 from app.sites import Sites, SiteUserInfo, SiteCookie, SiteConf
 from app.sites.site_userinfo import read_site_statistics
 from app.subscribe import Subscribe
@@ -71,6 +72,17 @@ def admin_download_client(action, data):
     if not allowed:
         return {"code": 403, "msg": "仅管理员可以管理下载器"}
     return download_settings(action, data)
+
+
+def site_action(action, data):
+    username = getattr(g, "api_username", None)
+    user = ProUser().get_user(username) if username else current_user
+    if not user or not user.is_authenticated:
+        return {"code": 401, "msg": "登录已过期"}
+    basic = action == "get_sites" and (data or {}).get("basic")
+    if not basic and not user.admin and "站点管理" not in (user.get_pris() or "").split(","):
+        return {"code": 403, "msg": "需要站点管理权限"}
+    return site_management(action, data)
 
 
 def library_artwork_key():
@@ -1079,109 +1091,19 @@ class WebAction:
 
     @staticmethod
     def __update_site(data):
-        """
-        维护站点信息
-        """
-
-        _sites = Sites()
-
-        def __is_site_duplicate(query_name, query_tid):
-            # 检查是否重名
-            for site in _sites.get_sites_by_name(name=query_name):
-                if str(site.get("id")) != str(query_tid):
-                    return True
-            return False
-
-        tid = data.get('site_id')
-        name = data.get('site_name')
-        site_pri = data.get('site_pri')
-        rssurl = data.get('site_rssurl')
-        signurl = data.get('site_signurl')
-        cookie = data.get('site_cookie')
-        api_key = data.get('site_api_key')
-        note = data.get('site_note')
-        if isinstance(note, dict):
-            note = json.dumps(note)
-        rss_uses = data.get('site_include')
-
-        if __is_site_duplicate(name, tid):
-            return {"code": 400, "msg": "站点名称重复"}
-
-        if tid:
-            sites = _sites.get_sites(siteid=tid)
-            # 站点不存在
-            if not sites:
-                return {"code": 400, "msg": "站点不存在"}
-            old_name = sites.get('name')
-            ret = _sites.update_site(tid=tid,
-                                     name=name,
-                                     site_pri=site_pri,
-                                     rssurl=rssurl,
-                                     signurl=signurl,
-                                     cookie=cookie,
-                                     api_key=api_key,
-                                     note=note,
-                                     rss_uses=rss_uses)
-            if ret and (name != old_name):
-                # 更新历史站点数据信息
-                SiteUserInfo().update_site_name(name, old_name)
-
-        else:
-            ret = _sites.add_site(name=name,
-                                  site_pri=site_pri,
-                                  rssurl=rssurl,
-                                  signurl=signurl,
-                                  cookie=cookie,
-                                  api_key=api_key,
-                                  note=note,
-                                  rss_uses=rss_uses)
-        if ret:
-            return {"code": "200"}
-        else:
-            return {"code": "400", "msg": "更新数据库失败，请重试"}
+        return site_action("update_site", data)
 
     @staticmethod
     def __get_site(data):
-        """
-        查询单个站点信息
-        """
-        tid = data.get("id")
-        site = Sites().get_sites(siteid=tid) if tid else []
-        flags = {"code": 0, "site_free": False, "site_2xfree": False, "site_hr": False}
-        if site and site.get("signurl"):
-            flags = read_site_statistics("check_site_attr", {"url": site["signurl"]})
-        return {**flags, "site": site}
+        return site_action("get_site", data)
 
     @staticmethod
     def __get_sites(data):
-        """
-        查询多个站点信息
-        """
-        rss = True if data.get("rss") else False
-        brush = True if data.get("brush") else False
-        statistic = True if data.get("statistic") else False
-        basic = True if data.get("basic") else False
-        if basic:
-            sites = Sites().get_site_dict(rss=rss,
-                                          brush=brush,
-                                          statistic=statistic)
-        else:
-            sites = Sites().get_sites(rss=rss,
-                                      brush=brush,
-                                      statistic=statistic)
-        return {"code": 0, "sites": sites}
+        return site_action("get_sites", data)
 
     @staticmethod
     def __del_site(data):
-        """
-        删除单个站点信息
-        """
-        tid = data.get("id")
-        if tid:
-            ret = Sites().delete_site(tid)
-            return {"code": ret}
-        else:
-            return {"code": 0}
+        return site_action("del_site", data)
 
     def __restart(self):
         """
@@ -1844,12 +1766,7 @@ class WebAction:
 
     @staticmethod
     def __test_site(data):
-        """
-        测试站点连通性
-        """
-        flag, msg, times = Sites().test_connection(data.get("id"))
-        code = 0 if flag else -1
-        return {"code": code, "msg": msg, "time": times}
+        return site_action("test_site", data)
 
     @staticmethod
     def __get_sub_path(data):
@@ -2057,8 +1974,9 @@ class WebAction:
         siteid = data.get("site_id")
         cookie = data.get("site_cookie")
         ua = data.get("site_ua")
-        Sites().update_site_cookie(siteid=siteid, cookie=cookie, ua=ua)
-        return {"code": 0, "messages": "请求发送成功"}
+        if Sites().update_site_cookie(siteid=siteid, cookie=cookie, ua=ua):
+            return {"code": 0, "messages": "请求发送成功"}
+        return {"code": 1, "msg": "站点 Cookie 未能保存"}
 
     @staticmethod
     def __set_site_captcha_code(data):

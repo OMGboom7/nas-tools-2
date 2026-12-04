@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/0xforee/nas-tools/backend/internal/builtinindexer"
@@ -70,49 +68,25 @@ func (service siteService) nativeSiteList(ctx context.Context, rssOnly bool) ([]
 	return values, nil
 }
 
-func (service siteService) saveNativeSite(ctx context.Context, form url.Values) error {
-	id, _ := strconv.ParseInt(form.Get("site_id"), 10, 64)
-	item := siteconfig.Site{}
-	if id != 0 {
-		current, err := service.store.Get(ctx, id)
-		if err != nil {
-			return err
-		}
-		item = current
-	}
-	// Retain unexposed attributes and legacy columns during a React edit.
-	note := map[string]any{}
-	if item.Note != "" && item.Note != "null" {
-		if err := json.Unmarshal([]byte(item.Note), &note); err != nil {
-			return err
-		}
-	}
-	changes := map[string]any{}
-	if err := json.Unmarshal([]byte(form.Get("site_note")), &changes); err != nil {
-		return err
-	}
-	for key, value := range changes {
-		note[key] = value
-	}
-	encoded, err := json.Marshal(note)
-	if err != nil {
-		return err
-	}
-	item.ID, item.Name, item.Priority = id, form.Get("site_name"), form.Get("site_pri")
-	item.RSSURL, item.SignURL = form.Get("site_rssurl"), form.Get("site_signurl")
-	item.Cookie, item.APIKey = form.Get("site_cookie"), form.Get("site_api_key")
-	item.Include, item.Note = form.Get("site_include"), string(encoded)
-	_, err = service.store.Upsert(ctx, item)
-	return err
+func writeNativeSiteError(response http.ResponseWriter, err error) {
+	failure := siteStoreFailure(err)
+	writeAPIError(response, failure.status, failure.status, failure.message)
 }
 
-func writeNativeSiteError(response http.ResponseWriter, err error) {
+type siteFailure struct {
+	status  int
+	message string
+}
+
+func siteStoreFailure(err error) *siteFailure {
 	switch {
 	case errors.Is(err, siteconfig.ErrNotFound):
-		writeAPIError(response, http.StatusNotFound, 404, "站点不存在")
+		return &siteFailure{404, "站点不存在"}
+	case errors.Is(err, siteconfig.ErrChanged):
+		return &siteFailure{409, "站点配置已变化，请刷新后重试"}
 	case errors.Is(err, siteconfig.ErrDuplicate):
-		writeAPIError(response, http.StatusConflict, 409, "站点名称重复")
+		return &siteFailure{409, "站点名称重复"}
 	default:
-		writeAPIError(response, http.StatusInternalServerError, 500, "站点数据库操作失败")
+		return &siteFailure{500, "站点数据库操作失败"}
 	}
 }
