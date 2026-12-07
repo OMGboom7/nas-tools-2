@@ -78,8 +78,15 @@ func (api systemPathAPI) entries(ctx context.Context, raw, filter string) ([]pat
 	if err != nil {
 		return nil, err
 	}
+	return systemPathEntries(ctx, paths, filter)
+}
+
+func systemPathEntries(ctx context.Context, paths []string, filter string) ([]pathEntry, error) {
 	result := make([]pathEntry, 0, len(paths))
 	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		info, err := os.Stat(path)
 		if err != nil {
 			continue
@@ -103,17 +110,21 @@ func (api systemPathAPI) entries(ctx context.Context, raw, filter string) ([]pat
 }
 
 func (api systemPathAPI) paths(ctx context.Context, raw string) ([]string, error) {
-	switch raw {
+	decoded, err := url.PathUnescape(raw)
+	if err != nil {
+		return nil, err
+	}
+	return api.decodedPaths(ctx, decoded)
+}
+
+func (api systemPathAPI) decodedPaths(ctx context.Context, decoded string) ([]string, error) {
+	switch decoded {
 	case "*SYNC-FOLDERS*":
 		return api.syncFolders(ctx)
 	case "*DOWNLOAD-FOLDERS*":
 		return api.downloadFolders(ctx)
 	case "*MEDIA-FOLDERS*":
 		return api.mediaFolders()
-	}
-	decoded, err := url.PathUnescape(raw)
-	if err != nil {
-		return nil, err
 	}
 	if decoded == "" || decoded == "/" {
 		if runtime.GOOS == "windows" {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, listMediaFiles, mediaFileRoots, renameMediaFile, type MediaFileEntry, type OrganizationRoot } from "../api/client";
 
+import { DirectoryTree } from "../components/DirectoryTree";
 import { SelectedMediaRemoval } from "./SelectedMediaRemoval";
 
 export function MediaFilesPage({ token, onExpired, initialDirectory, onNavigate }: { onNavigate:(path:string)=>void; initialDirectory: string | null; token: string; onExpired: () => void }) {
@@ -74,6 +75,7 @@ export function MediaFilesPage({ token, onExpired, initialDirectory, onNavigate 
 
   return <section className="service-card">
     <h1>文件管理</h1>
+    <DirectoryTree token={token} onExpired={onExpired} />
     {error && <p role="alert">{error} <button disabled={busy} onClick={() => { setError(""); setRevision(n => n + 1); }}>重新读取</button></p>}
     {notice && <p role="status">{notice}</p>}
     {roots?.length === 0 && <p>尚未配置媒体目录或下载目录。</p>}

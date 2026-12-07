@@ -2296,6 +2296,21 @@ export async function editWebCustomization(token: string, edit?: WebCustomizatio
   return result.data;
 }
 
+export type DirectoryTreeEntry = {
+  name: string; path: string; directory: boolean; rootType?: "media" | "download"; direction?: string; locating?: boolean;
+  exact?: boolean; peer?: string; label?: string;
+};
+
+export async function browseDirectoryTree(token: string, dir: string, foldersOnly: boolean, signal: AbortSignal) {
+  const response = await fetch("/dirlist", {
+    method: "POST", headers: { Authorization: token, Accept: "application/json" },
+    body: new URLSearchParams({ dir, onlyFolders: String(foldersOnly) }), signal,
+  });
+  const result = await readResponse<DirectoryTreeEntry[]>(response);
+  if (result.code !== 0 || !Array.isArray(result.data)) throw new ApiError(result.message || "加载路径失败", result.code);
+  return result.data;
+}
+
 const mediaFilesURL = "/api/v1/organization/files";
 export type MediaFileEntry = { name: string; path: string; directory: boolean };
 

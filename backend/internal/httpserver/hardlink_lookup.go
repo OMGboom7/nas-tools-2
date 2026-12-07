@@ -31,12 +31,16 @@ func hardlinkCommand(action string) bool {
 	return action == fileHardlinks || action == dirHardlink || action == findHardlinks
 }
 
-func hardlinkPairs(ctx context.Context, path string) ([]hardlinks.Pair, error) {
-	db, err := (subscriptionService{databasePath: (config.Application{Path: path}).UserDatabasePath()}).openNativeSubscriptionDatabase(ctx)
+func hardlinkPairs(ctx context.Context, databasePath string) ([]hardlinks.Pair, error) {
+	db, err := (subscriptionService{databasePath: databasePath}).openNativeSubscriptionDatabase(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
+	var exists bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='CONFIG_SYNC_PATHS')`).Scan(&exists); err != nil || !exists {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `SELECT COALESCE(SOURCE,''),COALESCE(DEST,''),COALESCE(LOCATING,0) FROM CONFIG_SYNC_PATHS WHERE UPPER(MODE)='LINK' ORDER BY SOURCE,ID`)
 	if err != nil {
 		return nil, err
@@ -77,7 +81,7 @@ func hardlinkLookup(ctx context.Context, path, action string, in hardlinkFields)
 		}
 		return map[string]any{"code": 0, "data": data}, nil
 	}
-	pairs, err := hardlinkPairs(ctx, path)
+	pairs, err := hardlinkPairs(ctx, (config.Application{Path: path}).UserDatabasePath())
 	if err != nil {
 		return nil, err
 	}

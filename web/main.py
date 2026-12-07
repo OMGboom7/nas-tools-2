@@ -8,14 +8,11 @@ import re
 import subprocess
 import time
 import traceback
-import urllib
 import xml.dom.minidom
 from functools import wraps
 from math import floor
 from pathlib import Path
 from threading import Lock
-from urllib import parse
-from urllib.parse import quote, unquote
 
 from dotenv import load_dotenv
 from flask import Flask, request, json, render_template, make_response, session, send_file, \
@@ -45,7 +42,7 @@ from app.torrentremover import TorrentRemover
 from app.utils import DomUtils, SystemUtils, ExceptionUtils, StringUtils
 from app.utils.types import *
 from config import PT_TRANSFER_INTERVAL, Config, TMDB_API_DOMAINS, run_go_helper, indexer_page
-from web.action import WebAction, library_directory, library_dashboard, library_artwork_key, hardlink_lookup, subscription_calendar
+from web.action import WebAction, library_directory, library_dashboard, library_artwork_key, subscription_calendar
 from web.apiv1 import apiv1_bp
 from web.backend.WXBizMsgCrypt3 import WXBizMsgCrypt
 from web.backend.pro_user import ProUser
@@ -1082,114 +1079,6 @@ def do():
     except Exception as e:
         ExceptionUtils.exception_traceback(e)
         return {"code": -1, "msg": str(e)}
-
-
-# 目录事件响应
-@App.route('/dirlist', methods=['POST'])
-@login_required
-def dirlist():
-    def get_hardlink_info(folder):
-        marker = link_markers.get(folder)
-        if not marker:
-            return "", "", ""
-        direction = marker["direction"]
-        side = "src" if direction == "→" else "dest"
-        sync_class = f"sync-{side}" + (" auto-locate" if marker["locating"] else "")
-        if not marker["exact"]:
-            return sync_class, "", ""
-        peer = marker["peer"]
-        target = escape_message_html(SystemUtils.shorten_path(peer) if peer else "未设置")
-        path = escape_message_html(peer, quote=True)
-        link_path = f'<span class="link-folder" data-bs-toggle="tooltip" title="{path}" data-jump="{path}">{target}</span>'
-        link_direction = f'<span class="link-direction" data-direction="{direction}">{direction}</span>'
-        return sync_class, link_path, link_direction
-
-    def add_paths_to_media_dirs(paths, media_dirs):
-        """
-        添加路径到媒体目录列表。
-
-        :param paths: 待添加的路径列表
-        :param media_dirs: 媒体目录列表
-        """
-        if not paths:
-            return
-
-        valid_paths = [pathElement.rstrip('/') for pathElement in paths if StringUtils.is_string_and_not_empty(pathElement)]
-        media_dirs.extend(valid_paths)
-
-    def get_media_dirs():
-        """
-        获取媒体库目录
-        """
-        media_dirs = []
-        movie_path = Config().get_config('media').get('movie_path')
-        tv_path = Config().get_config('media').get('tv_path')
-        anime_path = Config().get_config('media').get('anime_path')
-        unknown_path = Config().get_config('media').get('unknown_path')
-        add_paths_to_media_dirs(movie_path, media_dirs)
-        add_paths_to_media_dirs(tv_path, media_dirs)
-        add_paths_to_media_dirs(anime_path, media_dirs)
-        add_paths_to_media_dirs(unknown_path, media_dirs)  
-        return list(set(media_dirs))
-    
-    def get_download_dirs():
-        # 获取下载目录
-        return [path.rstrip('/') for path in Downloader().get_download_visit_dirs()]
-    
-    r = ['<ul class="jqueryFileTree" style="display: none;">']
-    try:
-        r = ['<ul class="jqueryFileTree" style="display: none;">']
-        in_dir = unquote(request.form.get('dir'))
-        only_folders = request.form.get("onlyFolders")
-        if not in_dir or in_dir == "/":
-            if SystemUtils.get_system() == OsType.WINDOWS:
-                partitions = SystemUtils.get_windows_drives()
-                if partitions:
-                    dirs = partitions
-                else:
-                    dirs = [os.path.join("C:/", f) for f in os.listdir("C:/")]
-            else:
-                dirs = [os.path.join("/", f) for f in os.listdir("/")]
-        elif in_dir == "*SYNC-FOLDERS*":
-            sync_dirs = []
-            for id, conf in WebAction.get_sync_path()["result"].items():
-                sync_dirs.append(conf["from"])
-                sync_dirs.append(conf["to"])
-            dirs = list(set(sync_dirs))
-        elif in_dir == "*DOWNLOAD-FOLDERS*":
-            dirs = get_download_dirs()
-        elif in_dir == "*MEDIA-FOLDERS*":
-            dirs = get_media_dirs()
-        else:
-            d = os.path.normpath(urllib.parse.unquote(in_dir))
-            if not os.path.isdir(d):
-                d = os.path.dirname(d)
-            dirs = [os.path.join(d, f) for f in os.listdir(d)]
-        link_markers = hardlink_lookup("folder-markers", {"folders": dirs})
-        dirs.sort()
-        for ff in dirs:
-            f = os.path.basename(ff)
-            if not f:
-                f = ff
-            if os.path.isdir(ff):
-                # 对硬链接同步目录进行标识处理
-                sync_class, link_path, link_direction = get_hardlink_info(ff)
-                # 获取文件夹路径的MD5存为id，用于前端选择后更新文件夹硬链接同步标识
-                folder_class = "media-folder" if ff in get_media_dirs() else "download-folder" if ff in get_download_dirs() else ""
-                path = ff.replace("\\", "/") + "/"
-                r.append('<li class="directory %s %s collapsed"><a rel="%s">%s%s%s</a></li>' % (
-                    folder_class, sync_class, path, f.replace("\\", "/"), link_direction, link_path))
-            else:
-                if not only_folders:
-                    e = os.path.splitext(f)[1][1:]
-                    r.append('<li class="file ext_%s"><a rel="%s">%s</a></li>' % (
-                        e, ff.replace("\\", "/"), f.replace("\\", "/")))
-        r.append('</ul>')
-    except Exception as e:
-        ExceptionUtils.exception_traceback(e)
-        r.append('加载路径失败: %s' % str(e))
-    r.append('</ul>')
-    return make_response(''.join(r), 200)
 
 
 # 响应企业微信消息

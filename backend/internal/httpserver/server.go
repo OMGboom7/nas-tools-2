@@ -409,6 +409,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("GET "+classicArtworkPath, dashboard.serveClassicArtwork)
 	paths := systemPathAPI{auth: nativeAuth, config: nativeConfig, downloaders: nativeDownloaders, database: nativeUserDatabasePath}
 	mux.HandleFunc("POST /api/v1/system/path", paths.serveHTTP)
+	mux.HandleFunc("POST /dirlist", paths.serveDirectoryTree)
 	systemTools := systemToolsAPI{config: nativeConfig, transport: transport}
 	mux.HandleFunc("POST /api/v1/system/version", systemTools.version)
 	mux.HandleFunc("POST /api/v1/service/network/test", systemTools.networkTest)
