@@ -52,7 +52,7 @@ func TestReservationReleaseHTTPCompleteReviewOfflineRootsAndNoLegacyNetworkOrFil
 		t.Fatal(err)
 	}
 	var rebuildErr error
-	f.handler, rebuildErr = buildHandler(config.Config{ApplicationConfigPath: f.path, DisableLegacy: true, LegacyBackendURL: old.URL}, roundTripFunc(func(*http.Request) (*http.Response, error) { network.Add(1); return nil, context.Canceled }), &f.runner)
+	f.handler, rebuildErr = buildHandler(config.Config{ApplicationConfigPath: f.path, DisableLegacy: true}, roundTripFunc(func(*http.Request) (*http.Response, error) { network.Add(1); return nil, context.Canceled }), &f.runner)
 	if rebuildErr != nil {
 		t.Fatal(rebuildErr)
 	}
@@ -199,7 +199,7 @@ func TestReservationReleaseHTTPMixedModeNeverFallsBackToPython(t *testing.T) {
 	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(200) }))
 	defer old.Close()
 	var rebuildErr error
-	f.handler, rebuildErr = buildHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: old.URL}, f.transport, &f.runner)
+	f.handler, rebuildErr = buildHandler(config.Config{ApplicationConfigPath: f.path}, f.transport, &f.runner)
 	if rebuildErr != nil {
 		t.Fatal(rebuildErr)
 	}

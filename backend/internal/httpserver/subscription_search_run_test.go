@@ -47,7 +47,7 @@ func TestCompatSubscriptionSearchPreservesPendingAndPureGoGuard(t *testing.T) {
 	if r.Code != 409 || f.adds != 1 || f.queries != 1 {
 		t.Fatal("compat search bypassed durable pending state", r.Code, f.adds, f.queries)
 	}
-	handler, err := newHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: "http://legacy:3000"}, f.transport)
+	handler, err := newHandler(config.Config{ApplicationConfigPath: f.path}, f.transport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestSubscriptionExecutionReactRouteAndPermissions(t *testing.T) {
 	if r := performFormRequest(f.handler, route, f.token, url.Values{}); r.Code != 200 || f.adds != 1 {
 		t.Fatal(r.Code, r.Body.String())
 	}
-	transition, err := newHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: "http://legacy.local"}, f.transport)
+	transition, err := newHandler(config.Config{ApplicationConfigPath: f.path}, f.transport)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -388,7 +388,7 @@ func TestOpenSubtitleHybridRoutesNeverForwardNativeCredentialsOrMutations(t *tes
 		http.Error(w, "unexpected old request", 500)
 	}))
 	defer old.Close()
-	h, e := newHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: old.URL}, f.transport)
+	h, e := newHandler(config.Config{ApplicationConfigPath: f.path}, f.transport)
 	if e != nil {
 		t.Fatal(e)
 	}

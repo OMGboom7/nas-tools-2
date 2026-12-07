@@ -582,7 +582,7 @@ func TestMediaRefreshMixedModeNamespaceCannotFallBackToPython(t *testing.T) {
 	var legacy atomic.Int32
 	fallback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { legacy.Add(1); http.Error(w, "Python must not run", 500) }))
 	defer fallback.Close()
-	handler, err := newHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: fallback.URL}, http.DefaultTransport)
+	handler, err := newHandler(config.Config{ApplicationConfigPath: f.path}, http.DefaultTransport)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ import (
 
 func TestManagedMediaArchiveRestoresInstalledSchedule(t *testing.T) {
 	_, token, path := nativeServicesFixture(t, "media:\n  media_server: emby\nemby:\n  host: http://archive.test\n  api_key: fixture\n", nil, nil)
-	cfg := config.Config{ApplicationConfigPath: filepath.Join(filepath.Dir(path), "config.yaml"), LegacyBackendURL: "http://127.0.0.1:3002", ManagedMediaArchive: true}
+	cfg := config.Config{ApplicationConfigPath: filepath.Join(filepath.Dir(path), "config.yaml"), ManagedMediaArchive: true}
 	store, err := systemconfig.Open(path)
 	if err != nil {
 		t.Fatal(err)

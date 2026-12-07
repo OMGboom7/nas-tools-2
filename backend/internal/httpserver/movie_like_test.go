@@ -454,7 +454,7 @@ func TestMovieLikeRootOnlyHybridRefusalAndNativeSearchRemainSeparate(t *testing.
 			t.Fatal(uri, w.Code)
 		}
 	}
-	hybrid, err := newHandler(config.Config{ApplicationConfigPath: f.x.f.path, LegacyBackendURL: "http://legacy:3000"}, f.x.f.transport)
+	hybrid, err := newHandler(config.Config{ApplicationConfigPath: f.x.f.path}, f.x.f.transport)
 	if err != nil {
 		t.Fatal(err)
 	}

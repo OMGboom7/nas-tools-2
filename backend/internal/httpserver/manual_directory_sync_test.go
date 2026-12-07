@@ -49,7 +49,7 @@ func TestManualDirectorySyncREST(t *testing.T) {
 		return jsonResponse(r, `{"legacy":true}`), nil
 	})
 	var mixedRuntime, pureRuntime *rssRunAPI
-	mixed, err := buildHandler(config.Config{ApplicationConfigPath: path, LegacyBackendURL: "http://legacy.invalid"}, transport, &mixedRuntime)
+	mixed, err := buildHandler(config.Config{ApplicationConfigPath: path}, transport, &mixedRuntime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -867,7 +867,7 @@ func TestSelectedDirectoriesRecognizedInMixedDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	var err error
-	f.handler, err = buildHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: "http://legacy.invalid"}, f.transport, &f.runner)
+	f.handler, err = buildHandler(config.Config{ApplicationConfigPath: f.path}, f.transport, &f.runner)
 	if err != nil {
 		t.Fatal(err)
 	}

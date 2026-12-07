@@ -354,7 +354,7 @@ func TestEventWebhookSaveIgnoredDatabaseWriteAndMixedModeNeverStartSender(t *tes
 	if err != nil || active {
 		t.Fatal(active, err)
 	}
-	mixed, err := newHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: "http://legacy.test:3000"}, f.transport)
+	mixed, err := newHandler(config.Config{ApplicationConfigPath: f.path}, f.transport)
 	if err != nil {
 		t.Fatal(err)
 	}

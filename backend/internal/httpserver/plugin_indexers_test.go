@@ -350,7 +350,7 @@ func TestNativeIndexerPluginPermissionAndMixedModeBoundary(t *testing.T) {
 	if w := performFormRequest(f.h, "/api/v1/plugin/config", viewer, url.Values{"id": {"Prowlarr"}, "config": {`{}`}}); w.Code != 403 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	h, err := newHandler(config.Config{ApplicationConfigPath: filepath.Join(filepath.Dir(f.path), "config.yaml"), LegacyBackendURL: "http://legacy:3000"}, f.manager.transport)
+	h, err := newHandler(config.Config{ApplicationConfigPath: filepath.Join(filepath.Dir(f.path), "config.yaml")}, f.manager.transport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +390,7 @@ func TestNativeIndexerPluginUninstallDoesNotRequireValidConfigOrDeleteSecrets(t 
 
 func TestPairedIndexerPluginLifecycle(t *testing.T) {
 	f := nativeIndexerPluginFixture(t)
-	cfg := config.Config{ApplicationConfigPath: filepath.Join(filepath.Dir(f.path), "config.yaml"), LegacyBackendURL: "http://unused.invalid", ManagedIndexerPlugins: true}
+	cfg := config.Config{ApplicationConfigPath: filepath.Join(filepath.Dir(f.path), "config.yaml"), ManagedIndexerPlugins: true}
 	var runner *rssRunAPI
 	var err error
 	f.h, err = buildHandler(cfg, f.manager.transport, &runner)

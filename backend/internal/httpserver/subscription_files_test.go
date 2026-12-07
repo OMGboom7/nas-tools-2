@@ -894,7 +894,7 @@ func TestSubscriptionFileReviewRejectsContradictoryPrivateFileSelectionProof(t *
 }
 func TestSubscriptionFileMixedNamespacesNeverInvokeLegacyBackend(t *testing.T) {
 	w := newSubscriptionFilesFixture(t, "qb5")
-	h, err := newHandler(config.Config{ApplicationConfigPath: w.path, LegacyBackendURL: "http://legacy.test"}, w.transport)
+	h, err := newHandler(config.Config{ApplicationConfigPath: w.path}, w.transport)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    build: { rollupOptions: { input: ["index.html", "api-docs.html"] } },
     server: {
       host: "0.0.0.0",
       port: 5173,
@@ -18,6 +19,9 @@ export default defineConfig(({ mode }) => {
         "^/(?:api(?:[/?]|$)|(?:do|ical)(?:[?]|$)|stream-progress(?:[?]|$))": {
           target: target.origin,
           changeOrigin: true,
+          bypass(request) {
+            if (request.method === "GET" && request.url?.split("?")[0] === "/api/v1/") return "/api-docs.html";
+          },
         },
       },
     },

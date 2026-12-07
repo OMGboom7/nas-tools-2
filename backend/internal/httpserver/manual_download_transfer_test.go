@@ -208,7 +208,7 @@ func TestManualDownloadLostPauseIsNotRepeated(t *testing.T) {
 }
 
 func TestManualDownloadTransferUIRequiresNativeExecutor(t *testing.T) {
-	mixed, err := newHandler(config.Config{LegacyBackendURL: "http://legacy.invalid"}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	mixed, err := newHandler(config.Config{}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		t.Fatalf("unexpected legacy request %s", r.URL)
 		return nil, nil
 	}))

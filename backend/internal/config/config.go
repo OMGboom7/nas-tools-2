@@ -9,7 +9,6 @@ import (
 
 type Config struct {
 	Address               string
-	LegacyBackendURL      string
 	FrontendDist          string
 	ApplicationConfigPath string
 	SiteCatalogPath       string
@@ -40,14 +39,15 @@ func FromEnv() (Config, error) {
 	default:
 		return Config{}, fmt.Errorf("NASTOOL_DISABLE_LEGACY must be true or false")
 	}
-	if native {
-		legacyURL = ""
-	} else if legacyURL == "" {
-		legacyURL = "http://127.0.0.1:3000"
+	// Existing paired deployments use this setting to select worker ownership.
+	// API requests are always handled locally.
+	if !native && legacyURL != "" {
+		if _, err := url.ParseRequestURI(legacyURL); err != nil {
+			return Config{}, fmt.Errorf("invalid NASTOOL_LEGACY_URL: %w", err)
+		}
 	}
 	cfg := Config{
 		Address:               os.Getenv("NASTOOL_GO_ADDRESS"),
-		LegacyBackendURL:      legacyURL,
 		FrontendDist:          os.Getenv("NASTOOL_FRONTEND_DIST"),
 		ApplicationConfigPath: ApplicationPath(),
 		SiteCatalogPath:       os.Getenv("NASTOOL_SITE_CATALOG"),
@@ -73,12 +73,6 @@ func FromEnv() (Config, error) {
 	}
 	if cfg.MinioConfigFile != "" && (!filepath.IsAbs(cfg.MinioConfigFile) || !cfg.DisableLegacy) || cfg.MinioCAFile != "" && (!filepath.IsAbs(cfg.MinioCAFile) || cfg.MinioConfigFile == "" || !cfg.DisableLegacy) {
 		return Config{}, fmt.Errorf("NASTOOL_MINIO_CONFIG and optional NASTOOL_MINIO_CA require absolute paths and NASTOOL_DISABLE_LEGACY=true")
-	}
-
-	if cfg.LegacyBackendURL != "" {
-		if _, err := url.ParseRequestURI(cfg.LegacyBackendURL); err != nil {
-			return Config{}, fmt.Errorf("NASTOOL_LEGACY_URL: %w", err)
-		}
 	}
 
 	return cfg, nil

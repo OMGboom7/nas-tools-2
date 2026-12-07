@@ -495,7 +495,7 @@ func TestMediaSyncDeletePlainHTTPRootSelectionAndCurrentRootOnly(t *testing.T) {
 			t.Fatal("non-root", uri, w.Code)
 		}
 	}
-	handler, err := newHandler(config.Config{ApplicationConfigPath: x.f.path, LegacyBackendURL: "http://legacy:3000"}, x.f.transport)
+	handler, err := newHandler(config.Config{ApplicationConfigPath: x.f.path}, x.f.transport)
 	if err != nil {
 		t.Fatal(err)
 	}

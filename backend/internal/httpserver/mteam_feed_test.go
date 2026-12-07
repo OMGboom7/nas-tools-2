@@ -61,7 +61,7 @@ func (f *mteamFixture) start(t *testing.T) {
 	cfg := config.Config{ApplicationConfigPath: f.path, DisableLegacy: !f.paired}
 	if f.paired {
 		cfg.ManagedMTeamFeed = true
-		cfg.LegacyBackendURL = "http://127.0.0.1:3002"
+
 	}
 	h, err := buildHandler(cfg, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		if r.URL.String() != "https://api.m-team.io/api/torrent/search" || r.UserAgent() != "Fixture Agent" || r.Header.Get("x-api-key") != "fixture-key" || r.Header.Get("cookie") != "" {

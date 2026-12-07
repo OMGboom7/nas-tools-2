@@ -115,7 +115,7 @@ func TestRSSPreviewWithoutNativeConfigurationNeverUsesPython(t *testing.T) {
 		t.Fatalf("RSS preview called Python: %s", request.URL)
 		return nil, http.ErrNotSupported
 	})
-	handler, err := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, transport)
+	handler, err := newHandler(config.Config{}, transport)
 	if err != nil {
 		t.Fatal(err)
 	}

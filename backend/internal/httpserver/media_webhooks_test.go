@@ -366,7 +366,7 @@ func TestMediaWebhookDefaultsStrictRoutesUnsupportedEventsAndMixedModeNeverUsePy
 	if n != 0 {
 		t.Fatal("ignored events created accepted receipt", n)
 	}
-	mixed, err := newHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: "http://legacy.test:3000"}, f.transport)
+	mixed, err := newHandler(config.Config{ApplicationConfigPath: f.path}, f.transport)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,7 @@ func noPluginUpstream(t *testing.T) http.RoundTripper {
 }
 
 func TestPluginRoutesRequireLocalStateWithoutContactingOldBackend(t *testing.T) {
-	h, err := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, noPluginUpstream(t))
+	h, err := newHandler(config.Config{}, noPluginUpstream(t))
 	if err != nil {
 		t.Fatal(err)
 	}

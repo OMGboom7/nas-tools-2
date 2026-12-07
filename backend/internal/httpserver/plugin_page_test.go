@@ -14,7 +14,7 @@ import (
 )
 
 func TestPluginPageRequiresLocalData(t *testing.T) {
-	h, err := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	h, err := newHandler(config.Config{}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		t.Fatalf("unexpected upstream %s", r.URL.Path)
 		return nil, nil
 	}))
@@ -39,7 +39,7 @@ func TestPluginPageRequiresLocalData(t *testing.T) {
 }
 
 func TestPluginRecordActionsRequireLocalStorageAndNeverForward(t *testing.T) {
-	h, err := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	h, err := newHandler(config.Config{}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		t.Fatalf("forwarded plugin mutation to %s", r.URL.Path)
 		return nil, nil
 	}))
@@ -144,7 +144,7 @@ func TestBundledPluginPagesAcrossDeployments(t *testing.T) {
 	if _, err := f.db.Exec("UPDATE SYSTEM_DICT SET VALUE=? WHERE TYPE='SystemConfig' AND KEY='UserInstalledPlugins'", string(list)); err != nil {
 		t.Fatal(err)
 	}
-	mixed, err := newHandler(config.Config{ApplicationConfigPath: f.config, LegacyBackendURL: "http://legacy:3000"}, roundTripFunc(f.upstream))
+	mixed, err := newHandler(config.Config{ApplicationConfigPath: f.config}, roundTripFunc(f.upstream))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestPluginPageRecordDeleteRejectsUnsupportedOrInvalidRecord(t *testing.T) {
 		requests++
 		return jsonResponse(request, `{"code":0}`), nil
 	})
-	handler, _ := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, transport)
+	handler, _ := newHandler(config.Config{}, transport)
 
 	unsupported := httptest.NewRequest(http.MethodDelete, "/api/v1/plugins/AutoSignin/page/records", strings.NewReader(`{"recordId":"12345"}`))
 	unsupported.Header.Set("Authorization", "test-token")

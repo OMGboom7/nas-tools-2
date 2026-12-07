@@ -507,7 +507,7 @@ func TestEditionInspectionsAreRootOnlyAndMixedNamespacesNeverReachPython(t *test
 		t.Fatalf("edition namespace fell back to Python: %s", r.URL.Path)
 	}))
 	defer python.Close()
-	h, err := newHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: python.URL}, f.transport)
+	h, err := newHandler(config.Config{ApplicationConfigPath: f.path}, f.transport)
 	if err != nil {
 		t.Fatal(err)
 	}

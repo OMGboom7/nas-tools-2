@@ -22,7 +22,7 @@ import (
 
 func TestManagedDiskSpaceConsumesOldRequestWithoutOtherNativeWorkers(t *testing.T) {
 	_, _, path := nativeServicesFixture(t, "", nil, nil)
-	cfg := config.Config{ApplicationConfigPath: filepath.Join(filepath.Dir(path), "config.yaml"), LegacyBackendURL: "http://127.0.0.1:3002", ManagedDiskSpace: true}
+	cfg := config.Config{ApplicationConfigPath: filepath.Join(filepath.Dir(path), "config.yaml"), ManagedDiskSpace: true}
 	noFlask := roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		t.Errorf("disk space operation reached Flask: %s", r.URL.Path)
 		return nil, fmt.Errorf("unexpected backend request")

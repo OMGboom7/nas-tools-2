@@ -17,7 +17,7 @@ func TestGoOnlyModeNeverContactsLegacyBackend(t *testing.T) {
 		t.Fatalf("Go-only mode contacted legacy backend: %s", request.URL)
 		return nil, errors.New("unexpected request")
 	})
-	handler, err := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000", DisableLegacy: true}, transport)
+	handler, err := newHandler(config.Config{DisableLegacy: true}, transport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestGoOnlyModeNeverContactsLegacyBackend(t *testing.T) {
 		status             int
 	}{
 		{http.MethodGet, "/api/v1/health", "", 200},
-		{http.MethodPost, "/api/v1/unmigrated/endpoint", "", http.StatusNotImplemented},
+		{http.MethodPost, "/api/v1/unmigrated/endpoint", "", http.StatusNotFound},
 		{http.MethodPost, "/api/v1/search/resources", `{"keyword":"movie"}`, http.StatusServiceUnavailable},
 		{http.MethodGet, "/api/v1/downloads", "", http.StatusServiceUnavailable},
 		{http.MethodPost, "/api/v1/downloads/task/stop", "", http.StatusServiceUnavailable},
@@ -51,7 +51,7 @@ func TestGoOnlyModeServesNativeAPIWithExistingConfig(t *testing.T) {
 		t.Fatalf("Go-only native API contacted legacy backend: %s", request.URL)
 		return nil, errors.New("unexpected request")
 	})
-	handler, err := newHandler(config.Config{ApplicationConfigPath: configPath, LegacyBackendURL: "http://legacy:3000", DisableLegacy: true}, transport)
+	handler, err := newHandler(config.Config{ApplicationConfigPath: configPath, DisableLegacy: true}, transport)
 	if err != nil {
 		t.Fatal(err)
 	}

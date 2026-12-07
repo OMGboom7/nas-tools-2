@@ -1,0 +1,5720 @@
+{
+  "swagger": "2.0",
+  "basePath": "/api/v1",
+  "paths": {
+    "/brushtask/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除刷流任务",
+        "operationId": "post_brush_task_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "刷流任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "brushtask"
+        ]
+      }
+    },
+    "/brushtask/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "刷流任务详情",
+        "operationId": "post_brush_task_info",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "刷流任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "brushtask"
+        ]
+      }
+    },
+    "/brushtask/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询所有刷流任务",
+        "operationId": "post_brush_task_list",
+        "tags": [
+          "brushtask"
+        ]
+      }
+    },
+    "/brushtask/run": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "立即运行刷流任务",
+        "operationId": "post_brush_task_run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "刷流任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "brushtask"
+        ]
+      }
+    },
+    "/brushtask/torrents": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询刷流任务种子明细",
+        "operationId": "post_brush_task_torrents",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "刷流任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "brushtask"
+        ]
+      }
+    },
+    "/brushtask/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/修改刷流任务",
+        "operationId": "post_brush_task_update",
+        "parameters": [
+          {
+            "name": "brushtask_id",
+            "in": "formData",
+            "type": "string",
+            "description": "刷流任务ID"
+          },
+          {
+            "name": "brushtask_name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "任务名称"
+          },
+          {
+            "name": "brushtask_site",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "站点"
+          },
+          {
+            "name": "brushtask_interval",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "刷新间隔(分钟)"
+          },
+          {
+            "name": "brushtask_downloader",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "下载器"
+          },
+          {
+            "name": "brushtask_totalsize",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "保种体积(GB)"
+          },
+          {
+            "name": "brushtask_savepath",
+            "in": "formData",
+            "type": "string",
+            "description": "保存目录"
+          },
+          {
+            "name": "brushtask_label",
+            "in": "formData",
+            "type": "string",
+            "description": "标签"
+          },
+          {
+            "name": "brushtask_rssurl",
+            "in": "formData",
+            "type": "string",
+            "description": "RSS地址"
+          },
+          {
+            "name": "brushtask_state",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "状态（Y/N）"
+          },
+          {
+            "name": "brushtask_transfer",
+            "in": "formData",
+            "type": "string",
+            "description": "转移到媒体库（Y/N）"
+          },
+          {
+            "name": "brushtask_free_limit_speed",
+            "in": "formData",
+            "type": "string",
+            "description": "限免到期限速（Y/N）"
+          },
+          {
+            "name": "brushtask_free_ddl_delete",
+            "in": "formData",
+            "type": "string",
+            "description": "限免到期删种（Y/N）"
+          },
+          {
+            "name": "brushtask_sendmessage",
+            "in": "formData",
+            "type": "string",
+            "description": "消息推送（Y/N）"
+          },
+          {
+            "name": "brushtask_free",
+            "in": "formData",
+            "type": "string",
+            "description": "促销（FREE/2XFREE）"
+          },
+          {
+            "name": "brushtask_hr",
+            "in": "formData",
+            "type": "string",
+            "description": "Hit&Run（HR）"
+          },
+          {
+            "name": "brushtask_torrent_size",
+            "in": "formData",
+            "type": "integer",
+            "description": "种子大小(GB)"
+          },
+          {
+            "name": "brushtask_include",
+            "in": "formData",
+            "type": "string",
+            "description": "包含"
+          },
+          {
+            "name": "brushtask_exclude",
+            "in": "formData",
+            "type": "string",
+            "description": "排除"
+          },
+          {
+            "name": "brushtask_dlcount",
+            "in": "formData",
+            "type": "integer",
+            "description": "同时下载任务数"
+          },
+          {
+            "name": "brushtask_current_site_count",
+            "in": "formData",
+            "type": "integer",
+            "description": "当前站点任务总数"
+          },
+          {
+            "name": "brushtask_current_site_dlcount",
+            "in": "formData",
+            "type": "integer",
+            "description": "当前站点下载任务数"
+          },
+          {
+            "name": "brushtask_peercount",
+            "in": "formData",
+            "type": "integer",
+            "description": "做种人数限制"
+          },
+          {
+            "name": "brushtask_seedtime",
+            "in": "formData",
+            "type": "number",
+            "description": "做种时间(小时)"
+          },
+          {
+            "name": "brushtask_seedratio",
+            "in": "formData",
+            "type": "number",
+            "description": "分享率"
+          },
+          {
+            "name": "brushtask_seedsize",
+            "in": "formData",
+            "type": "integer",
+            "description": "上传量(GB)"
+          },
+          {
+            "name": "brushtask_dltime",
+            "in": "formData",
+            "type": "number",
+            "description": "下载耗时(小时)"
+          },
+          {
+            "name": "brushtask_avg_upspeed",
+            "in": "formData",
+            "type": "integer",
+            "description": "平均上传速度(KB/S)"
+          },
+          {
+            "name": "brushtask_iatime",
+            "in": "formData",
+            "type": "number",
+            "description": "未活动时间(小时)"
+          },
+          {
+            "name": "brushtask_pubdate",
+            "in": "formData",
+            "type": "integer",
+            "description": "发布时间（小时）"
+          },
+          {
+            "name": "brushtask_upspeed",
+            "in": "formData",
+            "type": "integer",
+            "description": "上传限速（KB/S）"
+          },
+          {
+            "name": "brushtask_downspeed",
+            "in": "formData",
+            "type": "integer",
+            "description": "下载限速（KB/S）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "brushtask"
+        ]
+      }
+    },
+    "/config/directory": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "配置媒体库目录",
+        "operationId": "post_config_directory",
+        "parameters": [
+          {
+            "name": "oper",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "操作类型（add/sub/set）"
+          },
+          {
+            "name": "key",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "配置项"
+          },
+          {
+            "name": "value",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "配置值"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/config/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "获取所有配置文件信息",
+        "operationId": "post_config_info",
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/config/restore": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "恢复备份的配置",
+        "operationId": "post_config_restore",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "备份文件名"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/config/set": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "保存系统配置值",
+        "operationId": "post_config_set",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "配置项"
+          },
+          {
+            "name": "value",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "配置值"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/config/test": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "测试配置连通性",
+        "operationId": "post_config_test",
+        "parameters": [
+          {
+            "name": "command",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "测试命令"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/config/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/修改配置",
+        "operationId": "post_config_update",
+        "parameters": [
+          {
+            "name": "items",
+            "in": "formData",
+            "type": "string",
+            "description": "配置项（JSON）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/download/client/add": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/修改下载器",
+        "operationId": "post_download_client_add",
+        "parameters": [
+          {
+            "name": "did",
+            "in": "formData",
+            "type": "string",
+            "description": "下载器ID"
+          },
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "名称"
+          },
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（qbittorrent/transmission）"
+          },
+          {
+            "name": "enabled",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "状态（0-停用 1-启动）"
+          },
+          {
+            "name": "transfer",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "监控（0-停用 1-启动）"
+          },
+          {
+            "name": "only_nastool",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "隔离（0-停用 1-启动）"
+          },
+          {
+            "name": "match_path",
+            "in": "formData",
+            "type": "string",
+            "description": "目录隔离（0-停用 1-启动）"
+          },
+          {
+            "name": "rmt_mode",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "转移方式"
+          },
+          {
+            "name": "config",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "配置数据（JSON）"
+          },
+          {
+            "name": "download_dir",
+            "in": "formData",
+            "type": "string",
+            "description": "下载目录设置（JSON）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/client/check": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "设置下载器状态",
+        "operationId": "post_download_client_check",
+        "parameters": [
+          {
+            "name": "did",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "下载器ID"
+          },
+          {
+            "name": "checked",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "状态（0-关闭 1-开启）"
+          },
+          {
+            "name": "flag",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "标识（enabled transfer only_nastool）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/client/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除下载器",
+        "operationId": "post_download_client_delete",
+        "parameters": [
+          {
+            "name": "did",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "下载器ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/client/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询下载器",
+        "operationId": "post_download_client_list",
+        "parameters": [
+          {
+            "name": "did",
+            "in": "formData",
+            "type": "string",
+            "description": "下载器ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/client/test": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "测试下载器",
+        "operationId": "post_download_client_test",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（qbittorrent/transmission）"
+          },
+          {
+            "name": "config",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "配置数据（JSON）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/config/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除下载设置",
+        "operationId": "post_download_config_delete",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "下载设置ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/config/directory": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询下载保存目录",
+        "operationId": "post_download_config_directory",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "formData",
+            "type": "string",
+            "description": "下载设置ID"
+          },
+          {
+            "name": "site",
+            "in": "formData",
+            "type": "string",
+            "description": "站点名称"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/config/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询下载设置",
+        "operationId": "post_download_config_info",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "下载设置ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/config/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询下载设置",
+        "operationId": "post_download_config_list",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "formData",
+            "type": "string",
+            "description": "ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/config/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/修改下载设置",
+        "operationId": "post_download_config_update",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "下载设置ID"
+          },
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "名称"
+          },
+          {
+            "name": "category",
+            "in": "formData",
+            "type": "string",
+            "description": "分类"
+          },
+          {
+            "name": "tags",
+            "in": "formData",
+            "type": "string",
+            "description": "标签"
+          },
+          {
+            "name": "is_paused",
+            "in": "formData",
+            "type": "integer",
+            "description": "动作（0-添加后开始/1-添加后暂停）"
+          },
+          {
+            "name": "upload_limit",
+            "in": "formData",
+            "type": "integer",
+            "description": "上传速度限制"
+          },
+          {
+            "name": "download_limit",
+            "in": "formData",
+            "type": "integer",
+            "description": "下载速度限制"
+          },
+          {
+            "name": "ratio_limit",
+            "in": "formData",
+            "type": "number",
+            "description": "分享率限制"
+          },
+          {
+            "name": "seeding_time_limit",
+            "in": "formData",
+            "type": "integer",
+            "description": "做种时间限制"
+          },
+          {
+            "name": "downloader",
+            "in": "formData",
+            "type": "string",
+            "description": "下载器（Qbittorrent/Transmission）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/history": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询下载历史",
+        "operationId": "post_download_history",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "第几页"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询下载进度",
+        "operationId": "post_download_info",
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "任务IDS"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/item": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "下载链接",
+        "operationId": "post_download_item",
+        "parameters": [
+          {
+            "name": "enclosure",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "链接URL"
+          },
+          {
+            "name": "title",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "标题"
+          },
+          {
+            "name": "site",
+            "in": "formData",
+            "type": "string",
+            "description": "站点名称"
+          },
+          {
+            "name": "description",
+            "in": "formData",
+            "type": "string",
+            "description": "描述"
+          },
+          {
+            "name": "page_url",
+            "in": "formData",
+            "type": "string",
+            "description": "详情页面URL"
+          },
+          {
+            "name": "size",
+            "in": "formData",
+            "type": "string",
+            "description": "大小"
+          },
+          {
+            "name": "seeders",
+            "in": "formData",
+            "type": "string",
+            "description": "做种数"
+          },
+          {
+            "name": "uploadvolumefactor",
+            "in": "formData",
+            "type": "number",
+            "description": "上传因子"
+          },
+          {
+            "name": "downloadvolumefactor",
+            "in": "formData",
+            "type": "number",
+            "description": "下载因子"
+          },
+          {
+            "name": "dl_dir",
+            "in": "formData",
+            "type": "string",
+            "description": "保存目录"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/now": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询正在下载的任务",
+        "operationId": "post_download_now",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "description": "下载器 id"
+          },
+          {
+            "name": "force_list",
+            "in": "formData",
+            "type": "boolean",
+            "description": "强制列出所有下载任务"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/remove": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除下载任务",
+        "operationId": "post_download_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/search": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "下载搜索结果",
+        "operationId": "post_download_search",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "搜索结果ID"
+          },
+          {
+            "name": "dir",
+            "in": "formData",
+            "type": "string",
+            "description": "保存目录"
+          },
+          {
+            "name": "setting",
+            "in": "formData",
+            "type": "string",
+            "description": "下载设置"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/start": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "开始下载任务",
+        "operationId": "post_download_start",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/download/stop": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "暂停下载任务",
+        "operationId": "post_download_stop",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "download"
+        ]
+      }
+    },
+    "/filterrule/group/add": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增规则组",
+        "operationId": "post_filter_rule_group_add",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "名称"
+          },
+          {
+            "name": "default",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "默认（Y/N）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "filterrule"
+        ]
+      }
+    },
+    "/filterrule/group/default": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "设置默认规则组",
+        "operationId": "post_filter_rule_group_default",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "规则组ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "filterrule"
+        ]
+      }
+    },
+    "/filterrule/group/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除规则组",
+        "operationId": "post_filter_rule_group_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "规则组ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "filterrule"
+        ]
+      }
+    },
+    "/filterrule/group/restore": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "恢复默认规则组",
+        "operationId": "post_filter_rule_group_restore",
+        "parameters": [
+          {
+            "name": "groupids",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "规则组ID"
+          },
+          {
+            "name": "init_rulegroups",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "规则组脚本"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "filterrule"
+        ]
+      }
+    },
+    "/filterrule/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询所有过滤规则",
+        "operationId": "post_filter_rule_list",
+        "tags": [
+          "filterrule"
+        ]
+      }
+    },
+    "/filterrule/rule/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除规则",
+        "operationId": "post_filter_rule_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "规则ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "filterrule"
+        ]
+      }
+    },
+    "/filterrule/rule/import": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "导入规则组",
+        "operationId": "post_filter_rule_import",
+        "parameters": [
+          {
+            "name": "content",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "规则内容"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "filterrule"
+        ]
+      }
+    },
+    "/filterrule/rule/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "规则详情",
+        "operationId": "post_filter_rule_info",
+        "parameters": [
+          {
+            "name": "ruleid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "规则ID"
+          },
+          {
+            "name": "groupid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "规则组ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "filterrule"
+        ]
+      }
+    },
+    "/filterrule/rule/share": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "分享规则组",
+        "operationId": "post_filter_rule_share",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "规则组ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "filterrule"
+        ]
+      }
+    },
+    "/filterrule/rule/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/修改规则",
+        "operationId": "post_filter_rule_update",
+        "parameters": [
+          {
+            "name": "rule_id",
+            "in": "formData",
+            "type": "integer",
+            "description": "规则ID"
+          },
+          {
+            "name": "group_id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "规则组ID"
+          },
+          {
+            "name": "rule_name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "规则名称"
+          },
+          {
+            "name": "rule_pri",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "优先级"
+          },
+          {
+            "name": "rule_include",
+            "in": "formData",
+            "type": "string",
+            "description": "包含"
+          },
+          {
+            "name": "rule_exclude",
+            "in": "formData",
+            "type": "string",
+            "description": "排除"
+          },
+          {
+            "name": "rule_sizelimit",
+            "in": "formData",
+            "type": "string",
+            "description": "大小限制"
+          },
+          {
+            "name": "rule_free",
+            "in": "formData",
+            "type": "string",
+            "description": "促销（FREE/2XFREE）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "filterrule"
+        ]
+      }
+    },
+    "/library/mediaserver/latest": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询媒体库最近入库列表（React + Go 迁移兼容接口）",
+        "operationId": "post_library_latest",
+        "parameters": [
+          {
+            "name": "num",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "返回记录数"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/library/mediaserver/playhistory": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询媒体库播放历史",
+        "operationId": "post_library_play_history",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/library/mediaserver/resume": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询媒体库继续观看列表",
+        "operationId": "post_library_resume",
+        "parameters": [
+          {
+            "name": "num",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "返回记录数"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/library/mediaserver/statistics": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询媒体库统计数据",
+        "operationId": "post_library_statistics",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/library/space": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询媒体库存储空间",
+        "operationId": "post_library_space",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/library/sync/start": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "开始媒体库同步",
+        "operationId": "post_library_sync_start",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/library/sync/status": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询媒体库同步状态",
+        "operationId": "post_library_sync_status",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/media/cache/clear": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "清空TMDB缓存",
+        "operationId": "post_media_cache_clear",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/media/cache/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除TMDB缓存",
+        "operationId": "post_media_cache_delete",
+        "parameters": [
+          {
+            "name": "cache_key",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "缓存Key值"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/media/cache/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "修改TMDB缓存标题",
+        "operationId": "post_media_cache_update",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "缓存Key值"
+          },
+          {
+            "name": "title",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "标题"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/media/category/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询二级分类配置",
+        "operationId": "post_media_category_list",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（电影/电视剧/动漫）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/media/detail": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询TMDB媒体详情",
+        "operationId": "post_media_detail",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（MOV/TV）"
+          },
+          {
+            "name": "tmdbid",
+            "in": "formData",
+            "type": "string",
+            "description": "TMDBID/DB:豆瓣ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/media/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "识别媒体信息",
+        "operationId": "post_media_info",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（MOV/TV）"
+          },
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "description": "TMDBID/DB:豆瓣ID"
+          },
+          {
+            "name": "title",
+            "in": "formData",
+            "type": "string",
+            "description": "标题"
+          },
+          {
+            "name": "year",
+            "in": "formData",
+            "type": "string",
+            "description": "年份"
+          },
+          {
+            "name": "rssid",
+            "in": "formData",
+            "type": "string",
+            "description": "订阅ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/media/person": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询TMDB演员参演作品",
+        "operationId": "post_media_person_list",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（MOV/TV）"
+          },
+          {
+            "name": "personid",
+            "in": "formData",
+            "type": "string",
+            "description": "演员ID"
+          },
+          {
+            "name": "page",
+            "in": "formData",
+            "type": "integer",
+            "description": "页码"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/media/recommendations": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "根据TMDBID查询推荐媒体",
+        "operationId": "post_media_recommendations",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（MOV/TV）"
+          },
+          {
+            "name": "tmdbid",
+            "in": "formData",
+            "type": "string",
+            "description": "TMDBID"
+          },
+          {
+            "name": "page",
+            "in": "formData",
+            "type": "integer",
+            "description": "页码"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/media/search": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "搜索TMDB/豆瓣词条",
+        "operationId": "post_media_search",
+        "parameters": [
+          {
+            "name": "keyword",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "关键字"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/media/similar": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "根据TMDBID查询类似媒体",
+        "operationId": "post_media_similar",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（MOV/TV）"
+          },
+          {
+            "name": "tmdbid",
+            "in": "formData",
+            "type": "string",
+            "description": "TMDBID"
+          },
+          {
+            "name": "page",
+            "in": "formData",
+            "type": "integer",
+            "description": "页码"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/media/subtitle/download": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "下载单个文件字幕",
+        "operationId": "post_media_subtitle_download",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "文件路径（含文件名）"
+          },
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "名称（用于识别）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/media/tv/seasons": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询电视剧季列表",
+        "operationId": "post_media_tv_seasons",
+        "parameters": [
+          {
+            "name": "tmdbid",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "TMDBID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/message/client/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除通知消息服务渠道",
+        "operationId": "post_message_client_delete",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "message"
+        ]
+      }
+    },
+    "/message/client/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询通知消息服务渠道设置",
+        "operationId": "post_message_client_info",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "formData",
+            "type": "integer",
+            "description": "ID；不传时返回全部渠道"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "message"
+        ]
+      }
+    },
+    "/message/client/options": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询通知渠道类型、配置字段与事件选项",
+        "operationId": "post_message_client_options",
+        "tags": [
+          "message"
+        ]
+      }
+    },
+    "/message/client/status": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "设置通知消息服务渠道状态",
+        "operationId": "post_message_client_status",
+        "parameters": [
+          {
+            "name": "flag",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "操作类型（interactive/enable）"
+          },
+          {
+            "name": "cid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "ID"
+          },
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "description": "消息渠道类型"
+          },
+          {
+            "name": "checked",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "是否开启（0/1）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "message"
+        ]
+      }
+    },
+    "/message/client/test": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "测试通知消息服务配置正确性",
+        "operationId": "post_message_client_test",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（wechat/telegram/serverchan/bark/pushplus/iyuu/slack/gotify）"
+          },
+          {
+            "name": "config",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "配置（JSON）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "message"
+        ]
+      }
+    },
+    "/message/client/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/修改通知消息服务渠道",
+        "operationId": "post_message_client_update",
+        "parameters": [
+          {
+            "name": "cid",
+            "in": "formData",
+            "type": "integer",
+            "description": "ID"
+          },
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "名称"
+          },
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（wechat/telegram/serverchan/bark/pushplus/iyuu/slack/gotify）"
+          },
+          {
+            "name": "config",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "配置项（JSON）"
+          },
+          {
+            "name": "switchs",
+            "in": "formData",
+            "type": "array",
+            "description": "开关",
+            "items": {
+              "type": "string"
+            },
+            "collectionFormat": "multi"
+          },
+          {
+            "name": "interactive",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "是否开启交互（0/1）"
+          },
+          {
+            "name": "enabled",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "是否启用（0/1）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "message"
+        ]
+      }
+    },
+    "/message/custom/send": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "向指定已启用渠道发送自定义消息",
+        "operationId": "post_message_custom_send",
+        "parameters": [
+          {
+            "name": "title",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "消息标题"
+          },
+          {
+            "name": "text",
+            "in": "formData",
+            "type": "string",
+            "description": "消息内容"
+          },
+          {
+            "name": "image",
+            "in": "formData",
+            "type": "string",
+            "description": "图片地址"
+          },
+          {
+            "name": "message_clients",
+            "in": "formData",
+            "type": "array",
+            "required": true,
+            "description": "消息渠道ID",
+            "items": {
+              "type": "string"
+            },
+            "collectionFormat": "multi"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "message"
+        ]
+      }
+    },
+    "/organization/cache/empty": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "清空文件转移缓存",
+        "operationId": "post_transfer_cache_empty",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/organization/history/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除媒体整理历史记录",
+        "operationId": "post_transfer_history_delete",
+        "parameters": [
+          {
+            "name": "logids",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "记录IDS"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/organization/history/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询媒体整理历史记录",
+        "operationId": "post_transfer_history_list",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "页码"
+          },
+          {
+            "name": "pagenum",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "每页条数"
+          },
+          {
+            "name": "keyword",
+            "in": "formData",
+            "type": "string",
+            "description": "过滤关键字"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/organization/history/statistics": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询转移历史统计数据",
+        "operationId": "post_history_statistics",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/organization/unknown/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除未识别记录",
+        "operationId": "post_unknown_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "未识别记录ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/organization/unknown/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询所有未识别记录",
+        "operationId": "post_transfer_unknown_list",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/organization/unknown/redo": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "重新识别",
+        "operationId": "post_unknown_redo",
+        "parameters": [
+          {
+            "name": "flag",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（unknow/history）"
+          },
+          {
+            "name": "ids",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "记录ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/organization/unknown/rename": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "手动识别",
+        "operationId": "post_unknown_rename",
+        "parameters": [
+          {
+            "name": "logid",
+            "in": "formData",
+            "type": "string",
+            "description": "转移历史记录ID"
+          },
+          {
+            "name": "unknown_id",
+            "in": "formData",
+            "type": "string",
+            "description": "未识别记录ID"
+          },
+          {
+            "name": "syncmod",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "转移模式"
+          },
+          {
+            "name": "tmdb",
+            "in": "formData",
+            "type": "integer",
+            "description": "TMDB ID"
+          },
+          {
+            "name": "title",
+            "in": "formData",
+            "type": "string",
+            "description": "标题"
+          },
+          {
+            "name": "year",
+            "in": "formData",
+            "type": "string",
+            "description": "年份"
+          },
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "description": "类型（MOV/TV/ANIME）"
+          },
+          {
+            "name": "season",
+            "in": "formData",
+            "type": "integer",
+            "description": "季号"
+          },
+          {
+            "name": "episode_format",
+            "in": "formData",
+            "type": "string",
+            "description": "集数定位"
+          },
+          {
+            "name": "ignore_download_history",
+            "in": "formData",
+            "type": "string",
+            "description": "忽略下载历史识别（0/1）"
+          },
+          {
+            "name": "min_filesize",
+            "in": "formData",
+            "type": "integer",
+            "description": "最小文件大小"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/organization/unknown/renameudf": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "自定义识别",
+        "operationId": "post_unknown_rename_udf",
+        "parameters": [
+          {
+            "name": "inpath",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "源目录"
+          },
+          {
+            "name": "outpath",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "目的目录"
+          },
+          {
+            "name": "syncmod",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "转移模式"
+          },
+          {
+            "name": "tmdb",
+            "in": "formData",
+            "type": "integer",
+            "description": "TMDB ID"
+          },
+          {
+            "name": "title",
+            "in": "formData",
+            "type": "string",
+            "description": "标题"
+          },
+          {
+            "name": "year",
+            "in": "formData",
+            "type": "string",
+            "description": "年份"
+          },
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "description": "类型（MOV/TV/ANIME）"
+          },
+          {
+            "name": "season",
+            "in": "formData",
+            "type": "integer",
+            "description": "季号"
+          },
+          {
+            "name": "episode_format",
+            "in": "formData",
+            "type": "string",
+            "description": "集数定位"
+          },
+          {
+            "name": "episode_details",
+            "in": "formData",
+            "type": "string",
+            "description": "集数范围"
+          },
+          {
+            "name": "episode_offset",
+            "in": "formData",
+            "type": "string",
+            "description": "集数偏移"
+          },
+          {
+            "name": "ignore_download_history",
+            "in": "formData",
+            "type": "string",
+            "description": "忽略下载历史识别（0/1）"
+          },
+          {
+            "name": "min_filesize",
+            "in": "formData",
+            "type": "integer",
+            "description": "最小文件大小"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/plugin/apps": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "获取插件市场所有插件",
+        "operationId": "post_plugin_apps",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/plugin/config": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "保存插件配置（React + Go 迁移兼容接口）",
+        "operationId": "post_plugin_config",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "插件ID"
+          },
+          {
+            "name": "config",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "插件配置（JSON）"
+          },
+          {
+            "name": "config_revision",
+            "in": "formData",
+            "type": "string"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/plugin/install": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "安装插件",
+        "operationId": "post_plugin_install",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "插件ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/plugin/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "获取已安装插件",
+        "operationId": "post_plugin_list",
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/plugin/page": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "获取插件扩展页的安全结构化只读内容（React + Go 迁移兼容接口）",
+        "operationId": "post_plugin_page",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "插件ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/plugin/page/action": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "执行经过白名单限制的插件扩展页操作（React + Go 迁移兼容接口）",
+        "operationId": "post_plugin_page_action",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "插件ID"
+          },
+          {
+            "name": "action",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "操作类型"
+          },
+          {
+            "name": "record_id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "记录ID"
+          },
+          {
+            "name": "confirmation",
+            "in": "formData",
+            "type": "string",
+            "description": "高风险操作确认文本"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/plugin/status": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "获取插件运行状态",
+        "operationId": "post_plugin_status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "插件ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/plugin/uninstall": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "卸载插件",
+        "operationId": "post_plugin_uninstall",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "插件ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "plugin"
+        ]
+      }
+    },
+    "/recommend/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "推荐列表",
+        "operationId": "post_recommend_list",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型"
+          },
+          {
+            "name": "subtype",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "子类型"
+          },
+          {
+            "name": "page",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "页码"
+          },
+          {
+            "name": "keyword",
+            "in": "formData",
+            "type": "string",
+            "description": "关键字"
+          },
+          {
+            "name": "source",
+            "in": "formData",
+            "type": "string",
+            "description": "搜索站点"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "recommend"
+        ]
+      }
+    },
+    "/rss/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除自定义订阅任务",
+        "operationId": "post_rss_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/rss/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "自定义订阅任务详情",
+        "operationId": "post_rss_info",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/rss/item/download": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "自定义订阅任务条目下载",
+        "operationId": "post_rss_item_download",
+        "parameters": [
+          {
+            "name": "taskid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "任务ID"
+          },
+          {
+            "name": "articles",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "条目（{title/enclosure}）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/rss/item/history": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "自定义订阅任务条目处理记录",
+        "operationId": "post_rss_item_history",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/rss/item/set": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "自定义订阅任务条目状态调整",
+        "operationId": "post_rss_item_set",
+        "parameters": [
+          {
+            "name": "flag",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "操作类型（set_finished/set_unfinish）"
+          },
+          {
+            "name": "articles",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "条目（{title/enclosure}）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/rss/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询所有自定义订阅任务",
+        "operationId": "post_rss_list",
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/rss/name/test": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "自定义订阅名称测试",
+        "operationId": "post_rss_name_test",
+        "parameters": [
+          {
+            "name": "taskid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "任务ID"
+          },
+          {
+            "name": "title",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "名称"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/rss/parser/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除解析器",
+        "operationId": "post_rss_parser_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "解析器ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/rss/parser/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "解析器详情",
+        "operationId": "post_rss_parser_info",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "解析器ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/rss/parser/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询所有解析器",
+        "operationId": "post_rss_parser_list",
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/rss/parser/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/修改解析器",
+        "operationId": "post_rss_parser_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "解析器ID"
+          },
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "名称"
+          },
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（JSON/XML）"
+          },
+          {
+            "name": "format",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "解析格式"
+          },
+          {
+            "name": "params",
+            "in": "formData",
+            "type": "string",
+            "description": "附加参数"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/rss/preview": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "自定义订阅预览",
+        "operationId": "post_rss_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/rss/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/修改自定义订阅任务",
+        "operationId": "post_rss_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "description": "任务ID"
+          },
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "任务名称"
+          },
+          {
+            "name": "address",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "RSS地址"
+          },
+          {
+            "name": "parser",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "解析器ID"
+          },
+          {
+            "name": "interval",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "刷新间隔（分钟）"
+          },
+          {
+            "name": "uses",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "动作"
+          },
+          {
+            "name": "state",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "状态（Y/N）"
+          },
+          {
+            "name": "include",
+            "in": "formData",
+            "type": "string",
+            "description": "包含"
+          },
+          {
+            "name": "exclude",
+            "in": "formData",
+            "type": "string",
+            "description": "排除"
+          },
+          {
+            "name": "filterrule",
+            "in": "formData",
+            "type": "integer",
+            "description": "过滤规则"
+          },
+          {
+            "name": "note",
+            "in": "formData",
+            "type": "string",
+            "description": "备注"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "rss"
+        ]
+      }
+    },
+    "/search/keyword": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "根据关键字/TMDBID搜索",
+        "operationId": "post_search_keyword",
+        "parameters": [
+          {
+            "name": "search_word",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "搜索关键字"
+          },
+          {
+            "name": "unident",
+            "in": "formData",
+            "type": "integer",
+            "description": "快速模式（0-否/1-是）"
+          },
+          {
+            "name": "filters",
+            "in": "formData",
+            "type": "string",
+            "description": "过滤条件"
+          },
+          {
+            "name": "tmdbid",
+            "in": "formData",
+            "type": "string",
+            "description": "TMDBID"
+          },
+          {
+            "name": "media_type",
+            "in": "formData",
+            "type": "string",
+            "description": "类型（电影/电视剧）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "search"
+        ]
+      }
+    },
+    "/search/result": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询搜索结果",
+        "operationId": "post_search_result",
+        "tags": [
+          "search"
+        ]
+      }
+    },
+    "/service/mediainfo": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "识别媒体信息（密钥认证）",
+        "operationId": "get_service_media_info",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "type": "string",
+            "required": true,
+            "description": "名称"
+          }
+        ],
+        "tags": [
+          "service"
+        ]
+      }
+    },
+    "/service/name/test": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "名称识别测试",
+        "operationId": "post_service_name_test",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "名称"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "service"
+        ]
+      }
+    },
+    "/service/network/test": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "网络连接性测试",
+        "operationId": "post_service_network_test",
+        "parameters": [
+          {
+            "name": "url",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "URL地址"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "service"
+        ]
+      }
+    },
+    "/service/rule/test": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "过滤规则测试",
+        "operationId": "post_service_rule_test",
+        "parameters": [
+          {
+            "name": "title",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "名称"
+          },
+          {
+            "name": "subtitle",
+            "in": "formData",
+            "type": "string",
+            "description": "描述"
+          },
+          {
+            "name": "size",
+            "in": "formData",
+            "type": "number",
+            "description": "大小（GB）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "service"
+        ]
+      }
+    },
+    "/service/run": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "运行服务",
+        "operationId": "post_service_run",
+        "parameters": [
+          {
+            "name": "item",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "服务名称（pttransfer、sync、rssdownload、subscribe_search_all）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "service"
+        ]
+      }
+    },
+    "/site/check": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "检查站点是否支持FREE/HR检测",
+        "operationId": "post_site_check",
+        "parameters": [
+          {
+            "name": "url",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "站点地址"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/cookie/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "更新站点Cookie和Ua",
+        "operationId": "post_site_update_cookie",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "formData",
+            "type": "integer",
+            "description": "更新站点ID"
+          },
+          {
+            "name": "site_cookie",
+            "in": "formData",
+            "type": "string",
+            "description": "Cookie"
+          },
+          {
+            "name": "site_ua",
+            "in": "formData",
+            "type": "string",
+            "description": "Ua"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除站点",
+        "operationId": "post_site_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "站点ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/favicon": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "获取站点图标(Base64)",
+        "operationId": "post_site_favicon",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "站点名称"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/indexers": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询站点索引列表",
+        "operationId": "post_site_indexers",
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询单个站点详情",
+        "operationId": "post_site_info",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "站点ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询站点列表",
+        "operationId": "post_site_list",
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/resources": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询站点资源列表",
+        "operationId": "post_site_resources",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "站点索引ID"
+          },
+          {
+            "name": "page",
+            "in": "formData",
+            "type": "integer",
+            "description": "页码"
+          },
+          {
+            "name": "keyword",
+            "in": "formData",
+            "type": "string",
+            "description": "站点名称"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/sites": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "获取所有站点配置（密钥认证）",
+        "operationId": "get_site_sites",
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/statistics": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "获取站点数据明细（密钥认证）",
+        "operationId": "get_site_statistic",
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/statistics/activity": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询站点 上传/下载/做种数据",
+        "operationId": "post_site_statistics_activity",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "站点名称"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/statistics/history": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询所有站点历史数据",
+        "operationId": "post_site_statistics_history",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "时间范围（天）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/statistics/seedinfo": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询站点做种分布",
+        "operationId": "post_site_statistics_seedinfo",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "站点名称"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/test": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "测试站点连通性",
+        "operationId": "post_site_test",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "站点ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/site/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/删除站点",
+        "operationId": "post_site_update",
+        "parameters": [
+          {
+            "name": "site_name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "站点名称"
+          },
+          {
+            "name": "site_id",
+            "in": "formData",
+            "type": "integer",
+            "description": "更新站点ID"
+          },
+          {
+            "name": "site_pri",
+            "in": "formData",
+            "type": "string",
+            "description": "优先级"
+          },
+          {
+            "name": "site_rssurl",
+            "in": "formData",
+            "type": "string",
+            "description": "RSS地址"
+          },
+          {
+            "name": "site_signurl",
+            "in": "formData",
+            "type": "string",
+            "description": "站点地址"
+          },
+          {
+            "name": "site_cookie",
+            "in": "formData",
+            "type": "string",
+            "description": "Cookie"
+          },
+          {
+            "name": "site_api_key",
+            "in": "formData",
+            "type": "string",
+            "description": "Api Key"
+          },
+          {
+            "name": "site_note",
+            "in": "formData",
+            "type": "string",
+            "description": "站点属性"
+          },
+          {
+            "name": "site_include",
+            "in": "formData",
+            "type": "string",
+            "description": "站点用途"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/subscribe/add": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/修改订阅",
+        "operationId": "post_subscribe_add",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "名称"
+          },
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（MOV/TV）"
+          },
+          {
+            "name": "year",
+            "in": "formData",
+            "type": "string",
+            "description": "发行年份"
+          },
+          {
+            "name": "keyword",
+            "in": "formData",
+            "type": "string",
+            "description": "自定义搜索词"
+          },
+          {
+            "name": "season",
+            "in": "formData",
+            "type": "integer",
+            "description": "季号"
+          },
+          {
+            "name": "rssid",
+            "in": "formData",
+            "type": "integer",
+            "description": "已有订阅ID"
+          },
+          {
+            "name": "mediaid",
+            "in": "formData",
+            "type": "string",
+            "description": "TMDBID/DB:豆瓣ID"
+          },
+          {
+            "name": "fuzzy_match",
+            "in": "formData",
+            "type": "integer",
+            "description": "模糊匹配（0-否/1-是）"
+          },
+          {
+            "name": "rss_sites",
+            "in": "formData",
+            "type": "string",
+            "description": "RSS站点（,号分隔）"
+          },
+          {
+            "name": "search_sites",
+            "in": "formData",
+            "type": "string",
+            "description": "搜索站点（,号分隔）"
+          },
+          {
+            "name": "over_edition",
+            "in": "formData",
+            "type": "integer",
+            "description": "洗版（0-否/1-是）"
+          },
+          {
+            "name": "filter_restype",
+            "in": "formData",
+            "type": "string",
+            "description": "资源类型"
+          },
+          {
+            "name": "filter_pix",
+            "in": "formData",
+            "type": "string",
+            "description": "分辨率"
+          },
+          {
+            "name": "filter_team",
+            "in": "formData",
+            "type": "string",
+            "description": "字幕组/发布组"
+          },
+          {
+            "name": "filter_rule",
+            "in": "formData",
+            "type": "integer",
+            "description": "过滤规则"
+          },
+          {
+            "name": "filter_include",
+            "in": "formData",
+            "type": "string",
+            "description": "必须包含的关键字"
+          },
+          {
+            "name": "filter_exclude",
+            "in": "formData",
+            "type": "string",
+            "description": "必须排除的关键字"
+          },
+          {
+            "name": "download_setting",
+            "in": "formData",
+            "type": "integer",
+            "description": "下载设置"
+          },
+          {
+            "name": "save_path",
+            "in": "formData",
+            "type": "string",
+            "description": "保存路径"
+          },
+          {
+            "name": "total_ep",
+            "in": "formData",
+            "type": "integer",
+            "description": "总集数"
+          },
+          {
+            "name": "current_ep",
+            "in": "formData",
+            "type": "integer",
+            "description": "开始集数"
+          },
+          {
+            "name": "in_form",
+            "in": "formData",
+            "type": "string",
+            "description": "订阅来源"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "subscribe"
+        ]
+      }
+    },
+    "/subscribe/cache/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "清理订阅缓存",
+        "operationId": "post_subscribe_cache_delete",
+        "tags": [
+          "subscribe"
+        ]
+      }
+    },
+    "/subscribe/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除订阅",
+        "operationId": "post_subscribe_delete",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "description": "名称"
+          },
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "description": "类型（MOV/TV）"
+          },
+          {
+            "name": "year",
+            "in": "formData",
+            "type": "string",
+            "description": "发行年份"
+          },
+          {
+            "name": "season",
+            "in": "formData",
+            "type": "integer",
+            "description": "季号"
+          },
+          {
+            "name": "rssid",
+            "in": "formData",
+            "type": "integer",
+            "description": "已有订阅ID"
+          },
+          {
+            "name": "tmdbid",
+            "in": "formData",
+            "type": "string",
+            "description": "TMDBID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "subscribe"
+        ]
+      }
+    },
+    "/subscribe/history": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询订阅历史",
+        "operationId": "post_subscribe_history",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（MOV/TV）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "subscribe"
+        ]
+      }
+    },
+    "/subscribe/history/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除订阅历史",
+        "operationId": "post_subscribe_history_delete",
+        "parameters": [
+          {
+            "name": "rssid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "订阅ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "subscribe"
+        ]
+      }
+    },
+    "/subscribe/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "订阅详情",
+        "operationId": "post_subscribe_info",
+        "parameters": [
+          {
+            "name": "rssid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "订阅ID"
+          },
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "订阅类型（MOV/TV）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "subscribe"
+        ]
+      }
+    },
+    "/subscribe/movie/date": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "电影上映日期",
+        "operationId": "post_subscribe_movie_date",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "TMDBID/DB:豆瓣ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "subscribe"
+        ]
+      }
+    },
+    "/subscribe/movie/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询所有电影订阅",
+        "operationId": "post_subscribe_movie_list",
+        "tags": [
+          "subscribe"
+        ]
+      }
+    },
+    "/subscribe/redo": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "历史重新订阅",
+        "operationId": "post_subscribe_redo",
+        "parameters": [
+          {
+            "name": "rssid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "订阅历史ID"
+          },
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "订阅类型（MOV/TV）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "subscribe"
+        ]
+      }
+    },
+    "/subscribe/search": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "订阅刷新搜索",
+        "operationId": "post_subscribe_search",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（MOV/TV）"
+          },
+          {
+            "name": "rssid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "订阅ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "subscribe"
+        ]
+      }
+    },
+    "/subscribe/tv/date": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "电视剧上映日期",
+        "operationId": "post_subscribe_tv_date",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "TMDBID/DB:豆瓣ID"
+          },
+          {
+            "name": "season",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "季号"
+          },
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "description": "名称"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "subscribe"
+        ]
+      }
+    },
+    "/subscribe/tv/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询所有电视剧订阅",
+        "operationId": "post_subscribe_tv_list",
+        "tags": [
+          "subscribe"
+        ]
+      }
+    },
+    "/sync/directory/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除同步目录",
+        "operationId": "post_sync_directory_delete",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "同步目录ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/sync/directory/hardlink": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询目录的硬链接",
+        "operationId": "post_system_directory_hardlink",
+        "parameters": [
+          {
+            "name": "dirpath",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "路径"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/sync/directory/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "同步目录详情",
+        "operationId": "post_sync_directory_info",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "同步目录ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/sync/directory/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询所有同步目录",
+        "operationId": "post_sync_directory_list",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/sync/directory/run": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "立即运行单个目录同步服务（密钥认证）",
+        "operationId": "get_sync_directory_run",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "query",
+            "type": "integer",
+            "required": true,
+            "description": "同步目录ID"
+          }
+        ],
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/sync/directory/status": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "设置同步目录状态",
+        "operationId": "post_sync_directory_status",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "同步目录ID"
+          },
+          {
+            "name": "flag",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "操作（rename/enable）"
+          },
+          {
+            "name": "checked",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "状态（0-否/1-是）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/sync/directory/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/修改同步目录",
+        "operationId": "post_sync_directory_update",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "formData",
+            "type": "integer",
+            "description": "同步目录ID"
+          },
+          {
+            "name": "from",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "源目录"
+          },
+          {
+            "name": "to",
+            "in": "formData",
+            "type": "string",
+            "description": "目的目录"
+          },
+          {
+            "name": "unknown",
+            "in": "formData",
+            "type": "string",
+            "description": "未知目录"
+          },
+          {
+            "name": "syncmod",
+            "in": "formData",
+            "type": "string",
+            "description": "同步模式"
+          },
+          {
+            "name": "compatibility",
+            "in": "formData",
+            "type": "string",
+            "description": "兼容模式"
+          },
+          {
+            "name": "rename",
+            "in": "formData",
+            "type": "string",
+            "description": "重命名"
+          },
+          {
+            "name": "enabled",
+            "in": "formData",
+            "type": "string",
+            "description": "开启"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/sync/file/hardlinks": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询文件的硬链接",
+        "operationId": "post_system_file_hardlinks",
+        "parameters": [
+          {
+            "name": "filepath",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "路径"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/sync/run": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "立即运行所有目录同步服务（密钥认证）",
+        "operationId": "get_sync_run",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/system/logout": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "注销",
+        "operationId": "post_system_update",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/path": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询目录的子目录/文件",
+        "operationId": "post_system_path",
+        "parameters": [
+          {
+            "name": "dir",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "路径"
+          },
+          {
+            "name": "filter",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "过滤器（ONLYFILE/ONLYDIR/MEDIAFILE/SUBFILE/AUDIOTRACKFILE/ALL）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/progress": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询搜索/媒体同步等进度",
+        "operationId": "post_system_progress",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（ProgressKey）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/restart": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "重启",
+        "operationId": "post_system_restart",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "升级",
+        "operationId": "post_system_update",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/system/version": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询最新版本号",
+        "operationId": "post_system_version",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/torrentremover/task/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除自动删种任务",
+        "operationId": "post_torrent_remover_task_delete",
+        "parameters": [
+          {
+            "name": "tid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "torrentremover"
+        ]
+      }
+    },
+    "/torrentremover/task/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询自动删种任务详情",
+        "operationId": "post_torrent_remover_task_info",
+        "parameters": [
+          {
+            "name": "tid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "任务ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "torrentremover"
+        ]
+      }
+    },
+    "/torrentremover/task/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询所有自动删种任务",
+        "operationId": "post_torrent_remover_task_list",
+        "tags": [
+          "torrentremover"
+        ]
+      }
+    },
+    "/torrentremover/task/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/修改自动删种任务",
+        "operationId": "post_torrent_remover_task_update",
+        "parameters": [
+          {
+            "name": "tid",
+            "in": "formData",
+            "type": "integer",
+            "description": "任务ID"
+          },
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "名称"
+          },
+          {
+            "name": "action",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "动作(1-暂停/2-删除种子/3-删除种子及文件)"
+          },
+          {
+            "name": "interval",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "运行间隔（分钟）"
+          },
+          {
+            "name": "enabled",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "状态（0-停用/1-启用）"
+          },
+          {
+            "name": "samedata",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "处理辅种（0-否/1-是）"
+          },
+          {
+            "name": "onlynastool",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "只管理NAStool添加的下载（0-否/1-是）"
+          },
+          {
+            "name": "ratio",
+            "in": "formData",
+            "type": "number",
+            "description": "分享率"
+          },
+          {
+            "name": "seeding_time",
+            "in": "formData",
+            "type": "integer",
+            "description": "做种时间（小时）"
+          },
+          {
+            "name": "upload_avs",
+            "in": "formData",
+            "type": "integer",
+            "description": "平均上传速度（KB/S）"
+          },
+          {
+            "name": "size",
+            "in": "formData",
+            "type": "string",
+            "description": "种子大小（GB）"
+          },
+          {
+            "name": "savepath_key",
+            "in": "formData",
+            "type": "string",
+            "description": "保存路径关键词"
+          },
+          {
+            "name": "tracker_key",
+            "in": "formData",
+            "type": "string",
+            "description": "tracker关键词"
+          },
+          {
+            "name": "downloader",
+            "in": "formData",
+            "type": "string",
+            "description": "下载器（Qb/Tr）"
+          },
+          {
+            "name": "qb_state",
+            "in": "formData",
+            "type": "string",
+            "description": "Qb种子状态（多个用;分隔）"
+          },
+          {
+            "name": "qb_category",
+            "in": "formData",
+            "type": "string",
+            "description": "Qb分类（多个用;分隔）"
+          },
+          {
+            "name": "tr_state",
+            "in": "formData",
+            "type": "string",
+            "description": "Tr种子状态（多个用;分隔）"
+          },
+          {
+            "name": "tr_error_key",
+            "in": "formData",
+            "type": "string",
+            "description": "Tr错误信息关键词"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "torrentremover"
+        ]
+      }
+    },
+    "/user/auth": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "用户认证",
+        "operationId": "post_user_auth",
+        "parameters": [
+          {
+            "name": "site",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "合作站点"
+          },
+          {
+            "name": "params",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "认证参数"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "获取用户信息",
+        "operationId": "post_user_info",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "用户名"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询所有用户",
+        "operationId": "post_user_list",
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/login": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "用户登录",
+        "operationId": "post_user_login",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "用户名"
+          },
+          {
+            "name": "password",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "密码"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/user/manage": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "用户管理",
+        "operationId": "post_user_manage",
+        "parameters": [
+          {
+            "name": "oper",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "操作类型（add 新增/del删除）"
+          },
+          {
+            "name": "name",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "用户名"
+          },
+          {
+            "name": "password",
+            "in": "formData",
+            "type": "string"
+          },
+          {
+            "name": "pris",
+            "in": "formData",
+            "type": "string",
+            "description": "权限"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "user"
+        ]
+      }
+    },
+    "/words/group/add": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增识别词组",
+        "operationId": "post_words_group_add",
+        "parameters": [
+          {
+            "name": "tmdb_id",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "TMDBID"
+          },
+          {
+            "name": "tmdb_type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "类型（movie/tv）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "words"
+        ]
+      }
+    },
+    "/words/group/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除识别词组",
+        "operationId": "post_words_group_delete",
+        "parameters": [
+          {
+            "name": "gid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "识别词组ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "words"
+        ]
+      }
+    },
+    "/words/item/analyse": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "分析识别词",
+        "operationId": "post_word_item_analyse",
+        "parameters": [
+          {
+            "name": "import_code",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "识别词代码"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "words"
+        ]
+      }
+    },
+    "/words/item/delete": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "删除识别词",
+        "operationId": "post_word_item_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "识别词ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "words"
+        ]
+      }
+    },
+    "/words/item/export": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "导出识别词",
+        "operationId": "post_word_item_export",
+        "parameters": [
+          {
+            "name": "note",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "备注"
+          },
+          {
+            "name": "ids_info",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "识别词IDS（@_）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "words"
+        ]
+      }
+    },
+    "/words/item/import": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "导入识别词",
+        "operationId": "post_word_item_import",
+        "parameters": [
+          {
+            "name": "import_code",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "识别词代码"
+          },
+          {
+            "name": "ids_info",
+            "in": "formData",
+            "type": "array",
+            "required": true,
+            "description": "识别词IDS",
+            "items": {
+              "type": "string"
+            },
+            "collectionFormat": "multi"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "words"
+        ]
+      }
+    },
+    "/words/item/info": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "识别词详情",
+        "operationId": "post_word_item_info",
+        "parameters": [
+          {
+            "name": "wid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "识别词ID"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "words"
+        ]
+      }
+    },
+    "/words/item/status": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "设置识别词状态",
+        "operationId": "post_word_item_status",
+        "parameters": [
+          {
+            "name": "ids_info",
+            "in": "formData",
+            "type": "array",
+            "required": true,
+            "description": "识别词IDS",
+            "items": {
+              "type": "string"
+            },
+            "collectionFormat": "multi"
+          },
+          {
+            "name": "flag",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "状态（1/0）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "words"
+        ]
+      }
+    },
+    "/words/item/update": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "新增/修改识别词",
+        "operationId": "post_word_item_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "识别词ID"
+          },
+          {
+            "name": "gid",
+            "in": "formData",
+            "type": "integer",
+            "required": true,
+            "description": "识别词组ID"
+          },
+          {
+            "name": "group_type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "媒体类型（1-电影/2-电视剧）"
+          },
+          {
+            "name": "new_replaced",
+            "in": "formData",
+            "type": "string",
+            "description": "被替换词"
+          },
+          {
+            "name": "new_replace",
+            "in": "formData",
+            "type": "string",
+            "description": "替换词"
+          },
+          {
+            "name": "new_front",
+            "in": "formData",
+            "type": "string",
+            "description": "前定位词"
+          },
+          {
+            "name": "new_back",
+            "in": "formData",
+            "type": "string",
+            "description": "后定位词"
+          },
+          {
+            "name": "new_offset",
+            "in": "formData",
+            "type": "string",
+            "description": "偏移集数"
+          },
+          {
+            "name": "new_help",
+            "in": "formData",
+            "type": "string",
+            "description": "备注"
+          },
+          {
+            "name": "type",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "识别词类型（1-屏蔽/2-替换/3-替换+集偏移/4-集偏移）"
+          },
+          {
+            "name": "season",
+            "in": "formData",
+            "type": "string",
+            "description": "季"
+          },
+          {
+            "name": "enabled",
+            "in": "formData",
+            "type": "string",
+            "required": true,
+            "description": "状态（1-启用/0-停用）"
+          },
+          {
+            "name": "regex",
+            "in": "formData",
+            "type": "string",
+            "description": "正则表达式（1-使用/0-不使用）"
+          }
+        ],
+        "consumes": [
+          "application/x-www-form-urlencoded",
+          "multipart/form-data"
+        ],
+        "tags": [
+          "words"
+        ]
+      }
+    },
+    "/words/list": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "查询所有自定义识别词",
+        "operationId": "post_word_list",
+        "tags": [
+          "words"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "NAStool Api",
+    "version": "1.0",
+    "description": "POST接口调用 /user/login 获取Token，GET接口使用 基础设置->安全->Api Key 调用"
+  },
+  "produces": [
+    "application/json"
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "securityDefinitions": {
+    "Bearer Auth": {
+      "type": "apiKey",
+      "name": "Authorization",
+      "in": "header"
+    }
+  },
+  "security": [
+    {
+      "Bearer Auth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "user",
+      "description": "用户"
+    },
+    {
+      "name": "system",
+      "description": "系统"
+    },
+    {
+      "name": "config",
+      "description": "设置"
+    },
+    {
+      "name": "site",
+      "description": "站点"
+    },
+    {
+      "name": "service",
+      "description": "服务"
+    },
+    {
+      "name": "subscribe",
+      "description": "订阅"
+    },
+    {
+      "name": "rss",
+      "description": "自定义RSS"
+    },
+    {
+      "name": "recommend",
+      "description": "推荐"
+    },
+    {
+      "name": "search",
+      "description": "搜索"
+    },
+    {
+      "name": "download",
+      "description": "下载"
+    },
+    {
+      "name": "organization",
+      "description": "整理"
+    },
+    {
+      "name": "torrentremover",
+      "description": "自动删种"
+    },
+    {
+      "name": "library",
+      "description": "媒体库"
+    },
+    {
+      "name": "brushtask",
+      "description": "刷流"
+    },
+    {
+      "name": "media",
+      "description": "媒体"
+    },
+    {
+      "name": "sync",
+      "description": "目录同步"
+    },
+    {
+      "name": "filterrule",
+      "description": "过滤规则"
+    },
+    {
+      "name": "words",
+      "description": "识别词"
+    },
+    {
+      "name": "message",
+      "description": "消息通知"
+    },
+    {
+      "name": "plugin",
+      "description": "插件"
+    }
+  ],
+  "responses": {
+    "ParseError": {
+      "description": "When a mask can't be parsed"
+    },
+    "MaskError": {
+      "description": "When any error occurs on mask"
+    }
+  }
+}

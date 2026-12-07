@@ -360,7 +360,7 @@ func TestManualSubtitleHybridEntryPointsNeverForwardToPython(t *testing.T) {
 		http.Error(w, "unexpected old request", 500)
 	}))
 	defer old.Close()
-	hybrid, e := newHandler(config.Config{ApplicationConfigPath: x.library.f.path, DisableLegacy: false, LegacyBackendURL: old.URL}, x.library.f.transport)
+	hybrid, e := newHandler(config.Config{ApplicationConfigPath: x.library.f.path, DisableLegacy: false}, x.library.f.transport)
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -244,7 +244,7 @@ func TestSubscriptionRSSScopeAndPermissionsNeverWiden(t *testing.T) {
 			t.Fatal(scope, r.Body.String(), calls.Load())
 		}
 	}
-	transition, err := newHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: "http://legacy.local"}, f.transport)
+	transition, err := newHandler(config.Config{ApplicationConfigPath: f.path}, f.transport)
 	if err != nil {
 		t.Fatal(err)
 	}

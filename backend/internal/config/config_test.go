@@ -4,16 +4,19 @@ import "testing"
 
 func TestStandaloneServerModes(t *testing.T) {
 	t.Setenv("NASTOOL_CONFIG", "")
-	for _, tt := range []struct{ flag, target, want string }{
-		{"", "", ""},
-		{"", "http://localhost:3002", "http://localhost:3002"},
-		{"true", "http://localhost:3002", ""},
-		{"false", "", "http://127.0.0.1:3000"},
+	for _, tt := range []struct {
+		flag, target string
+		standalone   bool
+	}{
+		{"", "", true},
+		{"", "http://localhost:3002", false},
+		{"true", "http://localhost:3002", true},
+		{"false", "", false},
 	} {
 		t.Setenv("NASTOOL_DISABLE_LEGACY", tt.flag)
 		t.Setenv("NASTOOL_LEGACY_URL", tt.target)
 		cfg, err := FromEnv()
-		if err != nil || cfg.LegacyBackendURL != tt.want || cfg.DisableLegacy != (tt.want == "") || cfg.ApplicationConfigPath != "/config/config.yaml" {
+		if err != nil || cfg.DisableLegacy != tt.standalone || cfg.ApplicationConfigPath != "/config/config.yaml" {
 			t.Fatal("unexpected service mode", tt, err)
 		}
 	}
@@ -67,7 +70,7 @@ func TestDisableLegacyAllowsGoOnlyMode(t *testing.T) {
 	t.Setenv("NASTOOL_DISABLE_LEGACY", "true")
 	t.Setenv("NASTOOL_LEGACY_URL", "://invalid")
 	cfg, err := FromEnv()
-	if err != nil || !cfg.DisableLegacy || cfg.LegacyBackendURL != "" {
+	if err != nil || !cfg.DisableLegacy {
 		t.Fatalf("config=%+v err=%v", cfg, err)
 	}
 }

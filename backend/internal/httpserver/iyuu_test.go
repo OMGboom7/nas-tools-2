@@ -302,7 +302,7 @@ func TestIYUUMixedPagesAndBindingUseGoWithLegacyScheduler(t *testing.T) {
 	start := func() {
 		t.Helper()
 		var err error
-		f.handler, err = newHandler(config.Config{ApplicationConfigPath: f.config, LegacyBackendURL: "http://flask.invalid"}, roundTripFunc(f.upstream))
+		f.handler, err = newHandler(config.Config{ApplicationConfigPath: f.config}, roundTripFunc(f.upstream))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -378,7 +378,7 @@ func TestIYUUMixedPageRechecksInstallationAndToken(t *testing.T) {
 	f := newIyuuFixture(t)
 	calls := 0
 	var err error
-	f.handler, err = newHandler(config.Config{ApplicationConfigPath: f.config, LegacyBackendURL: "http://flask.invalid"}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	f.handler, err = newHandler(config.Config{ApplicationConfigPath: f.config}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls++
 		res, err := f.upstream(r)
 		if _, e := f.db.Exec("UPDATE SYSTEM_DICT SET VALUE='{}' WHERE KEY=?", iyuu.ConfigKey); e != nil {

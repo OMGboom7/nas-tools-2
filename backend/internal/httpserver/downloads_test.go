@@ -15,7 +15,7 @@ import (
 
 func TestDownloadsMissingNativeRuntimeNeverUsesConfiguredLegacy(t *testing.T) {
 	calls := 0
-	h, err := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+	h, err := newHandler(config.Config{}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls++
 		return nil, fmt.Errorf("Python must not receive a task mutation or account token")
 	}))

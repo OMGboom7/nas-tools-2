@@ -159,7 +159,7 @@ func TestRSSRunDownloadsFiltersAndPersistsWithoutPython(t *testing.T) {
 	if response := performFormRequest(handler, "/api/v1/rss/run", viewer, url.Values{"id": {"7"}}); response.Code != 403 || feeds != before {
 		t.Fatal(response.Code, response.Body.String())
 	}
-	transition, err := newHandler(config.Config{ApplicationConfigPath: path, LegacyBackendURL: "http://legacy.local"}, transport)
+	transition, err := newHandler(config.Config{ApplicationConfigPath: path}, transport)
 	if err != nil {
 		t.Fatal(err)
 	}

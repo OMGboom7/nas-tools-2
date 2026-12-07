@@ -1111,7 +1111,7 @@ func TestNotificationTestWithoutNativeStorageDoesNotUseLegacy(t *testing.T) {
 		t.Errorf("unexpected legacy request: %s", request.URL.Path)
 		return nil, nil
 	})
-	handler, _ := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, transport)
+	handler, _ := newHandler(config.Config{}, transport)
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/notifications/12/test", nil)
 	request.Header.Set("Authorization", "test-token")
 	response := httptest.NewRecorder()
@@ -1276,7 +1276,7 @@ func TestCustomMessageWithoutNativeStorageDoesNotUseLegacy(t *testing.T) {
 		t.Errorf("unexpected legacy request: %s", request.URL.Path)
 		return nil, nil
 	})
-	handler, _ := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, transport)
+	handler, _ := newHandler(config.Config{}, transport)
 	body := `{"title":" 今晚入库 ","text":"两部影片已完成","image":"https://img.example/poster.jpg","channelIds":["12","12"]}`
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/notifications/custom-message", strings.NewReader(body))
 	request.Header.Set("Authorization", "test-token")
@@ -1310,7 +1310,7 @@ func TestCustomMessageRejectsUnavailableChannel(t *testing.T) {
 
 func TestCustomMessageRejectsInvalidImageURL(t *testing.T) {
 	t.Parallel()
-	handler, _ := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, roundTripFunc(func(request *http.Request) (*http.Response, error) {
+	handler, _ := newHandler(config.Config{}, roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		t.Fatalf("invalid request should not reach legacy service")
 		return nil, nil
 	}))

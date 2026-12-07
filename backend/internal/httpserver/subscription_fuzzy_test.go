@@ -542,7 +542,7 @@ func TestFuzzySubscriptionNativeNamespaceCannotFallBackToPython(t *testing.T) {
 		t.Fatalf("native fuzzy namespace reached Python: %s", r.URL.Path)
 	}))
 	defer fallback.Close()
-	handler, err := newHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: fallback.URL}, f.transport)
+	handler, err := newHandler(config.Config{ApplicationConfigPath: f.path}, f.transport)
 	if err != nil {
 		t.Fatal(err)
 	}

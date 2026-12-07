@@ -8,8 +8,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -215,25 +213,6 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	}
 	if cfg.HostsPath != "" && (!filepath.IsAbs(cfg.HostsPath) || !cfg.DisableLegacy) {
 		return nil, fmt.Errorf("native hosts restoration requires an absolute path and disabled legacy backend")
-	}
-	if cfg.DisableLegacy {
-		cfg.LegacyBackendURL = ""
-	}
-	var legacyFallback http.Handler = http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		writeAPIError(response, http.StatusNotImplemented, 501, "endpoint has not been migrated to Go")
-	})
-	if cfg.LegacyBackendURL != "" {
-		legacyURL, err := url.Parse(cfg.LegacyBackendURL)
-		if err != nil {
-			return nil, fmt.Errorf("parse legacy backend URL: %w", err)
-		}
-		legacyProxy := httputil.NewSingleHostReverseProxy(legacyURL)
-		legacyProxy.Transport = transport
-		legacyProxy.ErrorHandler = func(response http.ResponseWriter, request *http.Request, proxyErr error) {
-			slog.Error("legacy backend request failed", "path", request.URL.Path, "error", proxyErr)
-			writeJSON(response, http.StatusBadGateway, map[string]string{"error": "legacy backend is unavailable"})
-		}
-		legacyFallback = legacyProxy
 	}
 	images, err := newMediaImageProxy(transport)
 	if err != nil {
@@ -1345,7 +1324,10 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("GET /api/v1/plugins/{id}", plugins.serveConfig)
 	mux.HandleFunc("PUT /api/v1/plugins/{id}", plugins.updateConfig)
 	mux.HandleFunc("DELETE /api/v1/plugins/{id}", plugins.uninstall)
-	mux.Handle("/api/", legacyFallback)
+	registerAPIDocumentation(mux, cfg.FrontendDist)
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeAPIError(w, 404, 404, "API 路径或请求方法不存在")
+	})
 
 	if cfg.FrontendDist != "" {
 		staticHandler, err := spaHandler(cfg.FrontendDist)

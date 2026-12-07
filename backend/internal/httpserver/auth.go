@@ -169,8 +169,7 @@ func (authentication nativeAuthentication) protectAPI(next http.Handler) http.Ha
 			}
 		} else if strings.Count(token, ".") == 2 {
 			// Unknown routes can still be public webhooks or API-key endpoints, so
-			// only validate them when the caller actually supplied a JWT. This also
-			// prevents a revoked Go token from continuing through the Flask proxy.
+			// only validate them when the caller actually supplied a JWT.
 			if _, err := authentication.service.VerifyToken(token); err != nil {
 				writeAPIError(response, http.StatusUnauthorized, 401, "登录状态无效或已过期")
 				return

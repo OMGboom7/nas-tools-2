@@ -375,7 +375,7 @@ func TestSpeedLimiterInstallationDoesNotBlockNativeSubscriptionSearch(t *testing
 }
 func TestSpeedLimiterHybridAndUnsupportedRoutesNeverFallThrough(t *testing.T) {
 	f := newLimiterWireFixture(t, "emby")
-	handler, err := newHandler(config.Config{ApplicationConfigPath: f.path, LegacyBackendURL: "http://legacy:3000"}, f.transport)
+	handler, err := newHandler(config.Config{ApplicationConfigPath: f.path}, f.transport)
 	if err != nil {
 		t.Fatal(err)
 	}

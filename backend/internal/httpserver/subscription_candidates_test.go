@@ -235,7 +235,7 @@ func TestNativeSubscriptionSearchPlanIsReadOnlyAndIdentityVerified(t *testing.T)
 	if response.Code != 403 || queries != before {
 		t.Fatal(response.Code, queries)
 	}
-	transition, err := newHandler(config.Config{ApplicationConfigPath: path, LegacyBackendURL: "http://legacy.local"}, transport)
+	transition, err := newHandler(config.Config{ApplicationConfigPath: path}, transport)
 	if err != nil {
 		t.Fatal(err)
 	}

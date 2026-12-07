@@ -118,7 +118,7 @@ func TestSiteProxyTransportUsesConfiguredSchemeWithoutChangingSharedClient(t *te
 
 func TestSiteConnectionTestRejectsInvalidID(t *testing.T) {
 	t.Parallel()
-	handler, err := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, roundTripFunc(func(request *http.Request) (*http.Response, error) {
+	handler, err := newHandler(config.Config{}, roundTripFunc(func(request *http.Request) (*http.Response, error) {
 		t.Fatal("legacy backend should not be called")
 		return nil, nil
 	}))

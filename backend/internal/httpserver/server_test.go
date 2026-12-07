@@ -2,7 +2,6 @@ package httpserver
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,7 +17,7 @@ import (
 func TestHealth(t *testing.T) {
 	t.Parallel()
 
-	handler, err := New(config.Config{LegacyBackendURL: "http://127.0.0.1:3000"})
+	handler, err := New(config.Config{})
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -40,35 +39,21 @@ func TestHealth(t *testing.T) {
 	}
 }
 
-func TestLegacyAPIProxy(t *testing.T) {
-	t.Parallel()
-
-	transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
-		if request.URL.Path != "/api/v1/existing" {
-			t.Errorf("path = %q, want /api/v1/existing", request.URL.Path)
+func TestUnknownAPIRequestStaysOnDataHost(t *testing.T) {
+	for _, standalone := range []bool{false, true} {
+		h, err := newHandler(config.Config{DisableLegacy: standalone}, roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			t.Fatalf("unexpected outgoing request %s", r.URL)
+			return nil, nil
+		}))
+		if err != nil {
+			t.Fatal(err)
 		}
-		return &http.Response{
-			StatusCode: http.StatusAccepted,
-			Header:     http.Header{"X-Legacy": []string{"true"}},
-			Body:       io.NopCloser(strings.NewReader("accepted")),
-			Request:    request,
-		}, nil
-	})
-
-	handler, err := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, transport)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-
-	request := httptest.NewRequest(http.MethodGet, "/api/v1/existing", nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-
-	if response.Code != http.StatusAccepted {
-		t.Fatalf("status = %d, want %d", response.Code, http.StatusAccepted)
-	}
-	if response.Header().Get("X-Legacy") != "true" {
-		t.Fatal("legacy response header was not preserved")
+		for _, method := range []string{"GET", "POST", "DELETE"} {
+			w := nativeJSONRequest(h, method, "/api/v1/unknown-route", "fixture-token", "{}")
+			if w.Code != 404 || !strings.Contains(w.Header().Get("Content-Type"), "application/json") {
+				t.Fatal(method, w.Code, w.Body.String())
+			}
+		}
 	}
 }
 
@@ -97,7 +82,6 @@ func TestNativeLoginProtectsMigratedRoutesAndLogoutRevokesToken(t *testing.T) {
 		return jsonResponse(request, body), nil
 	})
 	handler, err := newHandler(config.Config{
-		LegacyBackendURL:      "http://legacy:3000",
 		ApplicationConfigPath: configPath,
 	}, transport)
 	if err != nil {
@@ -200,7 +184,7 @@ func TestDashboardWithoutNativeConfigurationDoesNotContactLegacy(t *testing.T) {
 		return nil, nil
 	})
 
-	handler, err := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, transport)
+	handler, err := newHandler(config.Config{}, transport)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -423,7 +407,7 @@ func TestNativeLatestDashboardUsesProtectedImage(t *testing.T) {
 func TestDashboardRequiresAuthorization(t *testing.T) {
 	t.Parallel()
 
-	handler, err := New(config.Config{LegacyBackendURL: "http://127.0.0.1:3000"})
+	handler, err := New(config.Config{})
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -459,8 +443,7 @@ func TestServesFrontendAndSPAFallback(t *testing.T) {
 	}
 
 	handler, err := New(config.Config{
-		LegacyBackendURL: "http://127.0.0.1:3000",
-		FrontendDist:     frontend,
+		FrontendDist: frontend,
 	})
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
@@ -482,4 +465,27 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (function roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
 	return function(request)
+}
+
+func TestPublicAPIDocumentation(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "api-docs.html"), []byte("<title>API documentation fixture</title>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := newHandler(config.Config{FrontendDist: dir, DisableLegacy: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := nativeJSONRequest(h, "GET", "/api/v1/", "", "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "API documentation fixture") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	w = nativeJSONRequest(h, "GET", "/api/v1/swagger.json", "", "")
+	var spec struct {
+		Swagger, BasePath string
+		Paths             map[string]map[string]json.RawMessage
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &spec); err != nil || w.Code != 200 || spec.Swagger != "2.0" || spec.BasePath != "/api/v1" || len(spec.Paths) != 165 || spec.Paths["/user/login"]["post"] == nil {
+		t.Fatal("classic REST specification", err, w.Code, spec.BasePath, len(spec.Paths))
+	}
 }

@@ -807,7 +807,7 @@ func TestSubscriptionMutationsNeverFallbackWithoutNativeStorage(t *testing.T) {
 		t.Fatalf("unconfigured native subscriptions reached external service: %s", request.URL)
 		return nil, nil
 	})
-	handler, err := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, transport)
+	handler, err := newHandler(config.Config{}, transport)
 	if err != nil {
 		t.Fatalf("newHandler: %v", err)
 	}
@@ -842,7 +842,7 @@ func TestSubscriptionUpsertRequiresNativeStorage(t *testing.T) {
 		t.Fatalf("missing storage used a legacy or metadata request: %s", request.URL)
 		return nil, nil
 	})
-	handler, err := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, transport)
+	handler, err := newHandler(config.Config{}, transport)
 	if err != nil {
 		t.Fatalf("newHandler: %v", err)
 	}

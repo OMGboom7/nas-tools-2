@@ -231,7 +231,7 @@ func TestChineseSubFinderInvalidConfigDoesNotUndoIntakeAndLegacyReadsHideSecrets
 	if err := c.f.runner.subtitles.tick(t.Context()); err != nil || c.calls != 0 {
 		t.Fatal("repaired config replayed blocked event", err, c.calls)
 	}
-	h, err := newHandler(config.Config{ApplicationConfigPath: c.f.path, LegacyBackendURL: "http://legacy:3000"}, c.f.transport)
+	h, err := newHandler(config.Config{ApplicationConfigPath: c.f.path}, c.f.transport)
 	if err != nil {
 		t.Fatal(err)
 	}

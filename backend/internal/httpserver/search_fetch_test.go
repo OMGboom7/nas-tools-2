@@ -128,7 +128,7 @@ func TestScopedSearchDoesNotDropSelectionIntoLegacy(t *testing.T) {
 		t.Error("scoped request must not reach the old backend")
 		return nil, context.Canceled
 	})
-	handler, err := newHandler(config.Config{LegacyBackendURL: "http://legacy.local"}, transport)
+	handler, err := newHandler(config.Config{}, transport)
 	if err != nil {
 		t.Fatal(err)
 	}

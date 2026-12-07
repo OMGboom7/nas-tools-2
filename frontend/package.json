@@ -1,6 +1,7 @@
 {
   "name": "nas-tools-frontend",
   "private": true,
+  "scarfSettings": { "enabled": false },
   "version": "0.1.0",
   "type": "module",
   "scripts": {
@@ -12,7 +13,8 @@
   },
   "dependencies": {
     "react": "^19.1.1",
-    "react-dom": "^19.1.1"
+    "react-dom": "^19.1.1",
+    "swagger-ui-dist": "5.32.6"
   },
   "devDependencies": {
     "@types/react": "^19.1.10",

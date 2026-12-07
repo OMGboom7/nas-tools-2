@@ -383,7 +383,7 @@ func TestIntakeScraperSettingsPermissionsUnknownPreservationAndNoImplicitEnable(
 			t.Fatal("viewer scraper access", w.Code, w.Body.String())
 		}
 	}
-	h, err := newHandler(config.Config{ApplicationConfigPath: x.f.path, LegacyBackendURL: "http://legacy:3000"}, x.f.transport)
+	h, err := newHandler(config.Config{ApplicationConfigPath: x.f.path}, x.f.transport)
 	if err != nil {
 		t.Fatal(err)
 	}

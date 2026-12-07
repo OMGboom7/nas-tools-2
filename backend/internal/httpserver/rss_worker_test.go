@@ -162,7 +162,7 @@ func TestRSSRuntimeWorkersOnlyStartInPureGoMode(t *testing.T) {
 	if _, _, err := newRuntimeHandler(ctx, config.Config{ApplicationConfigPath: path, DisableLegacy: true}, transport); err == nil || strings.Contains(err.Error(), "private") {
 		t.Fatal("invalid timezone not rejected safely", err)
 	}
-	_, wait, err := newRuntimeHandler(ctx, config.Config{ApplicationConfigPath: path, LegacyBackendURL: "http://legacy.local"}, transport)
+	_, wait, err := newRuntimeHandler(ctx, config.Config{ApplicationConfigPath: path}, transport)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -84,7 +84,7 @@ func TestNativeSystemPathWithoutConfigurationDoesNotUsePython(t *testing.T) {
 		t.Fatalf("system path used Python: %s", request.URL)
 		return nil, fmt.Errorf("legacy backend disabled")
 	})
-	handler, err := newHandler(config.Config{LegacyBackendURL: "http://legacy:3000"}, transport)
+	handler, err := newHandler(config.Config{}, transport)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,7 +43,7 @@ func nativeSiteFixtureAt(t *testing.T, directory string, transport http.RoundTri
 			t.Fatal(err)
 		}
 	}
-	cfg := config.Config{ApplicationConfigPath: path, LegacyBackendURL: "http://legacy:3000"}
+	cfg := config.Config{ApplicationConfigPath: path}
 	if len(catalogPaths) != 0 {
 		cfg.SiteCatalogPath = catalogPaths[0]
 	}

@@ -21,7 +21,6 @@ func TestNativeConfigurationUpdateIsAtomicAndReloadsAuthentication(t *testing.T)
 		t.Fatalf("write config fixture: %v", err)
 	}
 	handler, err := New(config.Config{
-		LegacyBackendURL:      "http://127.0.0.1:1",
 		ApplicationConfigPath: configPath,
 	})
 	if err != nil {
@@ -71,7 +70,7 @@ func TestNativeConfigurationInfoRequiresAdministrator(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte(contents), 0o600); err != nil {
 		t.Fatalf("write config fixture: %v", err)
 	}
-	handler, err := New(config.Config{LegacyBackendURL: "http://127.0.0.1:1", ApplicationConfigPath: configPath})
+	handler, err := New(config.Config{ApplicationConfigPath: configPath})
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -103,7 +102,7 @@ func TestNativeDownloaderConfigurationLifecycle(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte(contents), 0o600); err != nil {
 		t.Fatalf("write config fixture: %v", err)
 	}
-	handler, err := New(config.Config{LegacyBackendURL: "http://127.0.0.1:1", ApplicationConfigPath: configPath})
+	handler, err := New(config.Config{ApplicationConfigPath: configPath})
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
