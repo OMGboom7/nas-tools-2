@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"context"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -22,14 +23,19 @@ import (
 const maxMediaImageSize = 12 << 20
 
 type mediaImageProxy struct {
-	classic bool
-	plex    dashboardPlexSession
-	secret  []byte
-	client  *http.Client
-	config  *config.Store
+	artworkCookies cipher.AEAD
+	classic        bool
+	plex           dashboardPlexSession
+	secret         []byte
+	client         *http.Client
+	config         *config.Store
 }
 
 func (proxy *mediaImageProxy) rewriteProtected(kind, raw string) string {
+	return proxy.protectedArtwork(kind, raw, "")
+}
+
+func (proxy *mediaImageProxy) protectedArtwork(kind, raw, session string) string {
 	if proxy == nil || proxy.config == nil || kind != "emby" && kind != "jellyfin" && kind != "plex" {
 		return ""
 	}
@@ -38,11 +44,14 @@ func (proxy *mediaImageProxy) rewriteProtected(kind, raw string) string {
 		return ""
 	}
 	encoded := base64.RawURLEncoding.EncodeToString([]byte(source))
-	query := url.Values{"source": {encoded}, "kind": {kind}, "signature": {proxy.sign(kind + ":" + encoded)}}
-	if proxy.classic {
-		return "/library-artwork?" + query.Encode()
+	path, scope := "/api/v1/dashboard/image", ""
+	if session != "" {
+		path, scope = classicArtworkPath, artworkSessionScope(session)
+	} else if proxy.classic {
+		path = classicArtworkPath
 	}
-	return "/api/v1/dashboard/image?" + query.Encode()
+	query := url.Values{"source": {encoded}, "kind": {kind}, "signature": {proxy.sign(scope + kind + ":" + encoded)}}
+	return path + "?" + query.Encode()
 }
 
 func newMediaImageProxy(transport http.RoundTripper) (*mediaImageProxy, error) {
@@ -51,8 +60,13 @@ func newMediaImageProxy(transport http.RoundTripper) (*mediaImageProxy, error) {
 		return nil, fmt.Errorf("create media image signing key: %w", err)
 	}
 
+	cookieCipher, err := newArtworkCookieCipher()
+	if err != nil {
+		return nil, err
+	}
 	return &mediaImageProxy{
-		secret: secret,
+		artworkCookies: cookieCipher,
+		secret:         secret,
 		client: &http.Client{
 			Transport: transport,
 			Timeout:   15 * time.Second,
@@ -83,6 +97,10 @@ func (proxy *mediaImageProxy) rewrite(raw string) string {
 }
 
 func (proxy *mediaImageProxy) serveHTTP(response http.ResponseWriter, request *http.Request) {
+	proxy.serveSigned(response, request, "")
+}
+
+func (proxy *mediaImageProxy) serveSigned(response http.ResponseWriter, request *http.Request, scope string) {
 	encoded := request.URL.Query().Get("source")
 	kind := request.URL.Query().Get("kind")
 	signature := request.URL.Query().Get("signature")
@@ -90,7 +108,7 @@ func (proxy *mediaImageProxy) serveHTTP(response http.ResponseWriter, request *h
 	if kind != "" {
 		signedValue = kind + ":" + encoded
 	}
-	if encoded == "" || !proxy.valid(signedValue, signature) {
+	if encoded == "" || !proxy.valid(scope+signedValue, signature) {
 		http.Error(response, "invalid image signature", http.StatusForbidden)
 		return
 	}
@@ -106,7 +124,13 @@ func (proxy *mediaImageProxy) serveHTTP(response http.ResponseWriter, request *h
 		return
 	}
 
+	if kind != "" {
+		response.Header().Set("Cache-Control", "private, no-cache")
+	} else {
+		response.Header().Set("Cache-Control", "public, max-age=86400")
+	}
 	etag := `"` + signature + `"`
+	response.Header().Set("ETag", etag)
 	if request.Header.Get("If-None-Match") == etag {
 		response.WriteHeader(http.StatusNotModified)
 		return
@@ -119,8 +143,6 @@ func (proxy *mediaImageProxy) serveHTTP(response http.ResponseWriter, request *h
 	}
 
 	response.Header().Set("Content-Type", contentType)
-	response.Header().Set("Cache-Control", "public, max-age=86400")
-	response.Header().Set("ETag", etag)
 	response.WriteHeader(http.StatusOK)
 	_, _ = response.Write(content)
 }

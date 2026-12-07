@@ -179,10 +179,19 @@ func (s dashboardService) commandHandler(op string) http.HandlerFunc {
 			writeAPIError(w, 400, 400, "媒体库请求无效")
 			return
 		}
-		result, err := s.classicDashboard(r.Context(), op, claims.Username, fields)
+		dashboard := s
+		// Browser image elements can use a path-scoped cookie. Existing standalone
+		// API clients consume the signed native image without a cookie jar.
+		if op == "get_library_resume" && r.Header.Get("Sec-Fetch-Site") == "same-origin" {
+			dashboard.artworkSession = r.Header.Get("Authorization")
+		}
+		result, err := dashboard.classicDashboard(r.Context(), op, claims.Username, fields)
 		if err != nil {
 			writeAPIError(w, 503, 503, "媒体库操作暂不可用")
 			return
+		}
+		if dashboard.artworkSession != "" && s.images != nil {
+			s.images.setArtworkCookie(w, r, dashboard.artworkSession)
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
 		writeJSON(w, 200, result)

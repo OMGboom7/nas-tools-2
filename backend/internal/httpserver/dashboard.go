@@ -16,6 +16,8 @@ import (
 )
 
 type dashboardService struct {
+	artworkSession string // Only populated on the request-local classic resume view.
+
 	plex   *dashboardPlexSession
 	system *systemconfig.Store
 	client *http.Client
@@ -145,7 +147,7 @@ func (service dashboardService) nativeResume(ctx context.Context, snapshot map[s
 	for _, item := range items {
 		image := ""
 		if service.images != nil {
-			image = service.images.rewriteProtected(kind, item.Image)
+			image = service.images.protectedArtwork(kind, item.Image, service.artworkSession)
 		}
 		result = append(result, map[string]any{"id": item.ID, "name": item.Name, "type": item.Type, "image": image, "link": item.Link, "percent": item.Percent})
 	}
