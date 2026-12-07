@@ -34,14 +34,12 @@ from app.downloader import Downloader
 from app.filter import Filter
 from app.helper import SecurityHelper, MetaHelper, ChromeHelper, ThreadHelper
 from app.indexer import Indexer
-from app.media.meta import MetaInfo
 from app.mediaserver import MediaServer
 from app.message import Message
 from app.message.client.telegram import dispatch_telegram
 from app.plugins import EventManager
 from app.rsschecker import RssChecker
 from app.sites import Sites, SiteUserInfo
-from app.subscribe import Subscribe
 from app.sync import Sync
 from app.torrentremover import TorrentRemover
 from app.utils import DomUtils, SystemUtils, ExceptionUtils, StringUtils
@@ -1566,92 +1564,6 @@ def slack():
                                        user_id=userid,
                                        user_name=username)
     return "Ok"
-
-
-# Jellyseerr Overseerr订阅接口
-@App.route('/subscribe', methods=['POST'])
-@require_auth
-def subscribe():
-    """
-    {
-        "notification_type": "{{notification_type}}",
-        "event": "{{event}}",
-        "subject": "{{subject}}",
-        "message": "{{message}}",
-        "image": "{{image}}",
-        "{{media}}": {
-            "media_type": "{{media_type}}",
-            "tmdbId": "{{media_tmdbid}}",
-            "tvdbId": "{{media_tvdbid}}",
-            "status": "{{media_status}}",
-            "status4k": "{{media_status4k}}"
-        },
-        "{{request}}": {
-            "request_id": "{{request_id}}",
-            "requestedBy_email": "{{requestedBy_email}}",
-            "requestedBy_username": "{{requestedBy_username}}",
-            "requestedBy_avatar": "{{requestedBy_avatar}}"
-        },
-        "{{issue}}": {
-            "issue_id": "{{issue_id}}",
-            "issue_type": "{{issue_type}}",
-            "issue_status": "{{issue_status}}",
-            "reportedBy_email": "{{reportedBy_email}}",
-            "reportedBy_username": "{{reportedBy_username}}",
-            "reportedBy_avatar": "{{reportedBy_avatar}}"
-        },
-        "{{comment}}": {
-            "comment_message": "{{comment_message}}",
-            "commentedBy_email": "{{commentedBy_email}}",
-            "commentedBy_username": "{{commentedBy_username}}",
-            "commentedBy_avatar": "{{commentedBy_avatar}}"
-        },
-        "{{extra}}": []
-    }
-    """
-    req_json = request.get_json()
-    if not req_json:
-        return make_response("非法请求！", 400)
-    notification_type = req_json.get("notification_type")
-    if notification_type not in ["MEDIA_APPROVED", "MEDIA_AUTO_APPROVED"]:
-        return make_response("ok", 200)
-    subject = req_json.get("subject")
-    media_type = MediaType.MOVIE if req_json.get("media", {}).get("media_type") == "movie" else MediaType.TV
-    tmdbId = req_json.get("media", {}).get("tmdbId")
-    if not media_type or not tmdbId or not subject:
-        return make_response("请求参数不正确！", 500)
-    # 添加订阅
-    code = 0
-    msg = "ok"
-    meta_info = MetaInfo(title=subject, mtype=media_type)
-    user_name = req_json.get("request", {}).get("requestedBy_username")
-    if media_type == MediaType.MOVIE:
-        code, msg, _ = Subscribe().add_rss_subscribe(mtype=media_type,
-                                                     name=meta_info.get_name(),
-                                                     year=meta_info.year,
-                                                     channel=RssType.Auto,
-                                                     mediaid=tmdbId,
-                                                     in_from=SearchType.API,
-                                                     user_name=user_name)
-    else:
-        seasons = []
-        for extra in req_json.get("extra", []):
-            if extra.get("name") == "Requested Seasons":
-                seasons = [int(str(sea).strip()) for sea in extra.get("value").split(", ") if str(sea).isdigit()]
-                break
-        for season in seasons:
-            code, msg, _ = Subscribe().add_rss_subscribe(mtype=media_type,
-                                                         name=meta_info.get_name(),
-                                                         year=meta_info.year,
-                                                         channel=RssType.Auto,
-                                                         mediaid=tmdbId,
-                                                         season=season,
-                                                         in_from=SearchType.API,
-                                                         user_name=user_name)
-    if code == 0:
-        return make_response("ok", 200)
-    else:
-        return make_response(msg, 500)
 
 
 # 备份配置文件

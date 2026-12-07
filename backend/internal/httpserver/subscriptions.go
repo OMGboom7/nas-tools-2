@@ -106,6 +106,8 @@ type subscriptionUpsertRequest struct {
 	DownloadSetting string   `json:"downloadSetting"`
 	TotalEpisodes   *int     `json:"totalEpisodes"`
 	CurrentEpisode  *int     `json:"currentEpisode"`
+
+	approval *seerrApproval // Set only by the authenticated Seerr webhook.
 }
 
 func (service subscriptionService) serveList(response http.ResponseWriter, request *http.Request) {

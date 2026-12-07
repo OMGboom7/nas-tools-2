@@ -150,6 +150,15 @@ func (s subscriptionService) saveSubscriptionSeasons(ctx context.Context, base s
 		var event map[string]any
 		id, event, err = writeNativeSubscription(ctx, tx, item.input, item.metadata)
 		if errors.Is(err, errSubscriptionAlreadyExists) {
+			if base.approval != nil {
+				same, lookupErr := existingApproval(ctx, tx, item.input.Type, item.metadata)
+				if lookupErr != nil {
+					return subscriptionBatch{}, &recognitionFailure{502, "订阅读取失败"}
+				}
+				if same {
+					continue
+				}
+			}
 			return subscriptionBatch{}, &recognitionFailure{409, "订阅已存在"}
 		}
 		if errors.Is(err, sql.ErrNoRows) {
@@ -164,6 +173,8 @@ func (s subscriptionService) saveSubscriptionSeasons(ctx context.Context, base s
 		if classicCatalog != nil {
 			event["media"] = item.classicMedia
 			events = append(events, event)
+		} else if base.approval != nil {
+			err = base.approval.publish(ctx, tx, item.input.Type, id, item.metadata, event)
 		} else if item.input.ID == "" {
 			err = publishSubscriptionAdded(ctx, tx, item.input.Type, id, event)
 		} else {

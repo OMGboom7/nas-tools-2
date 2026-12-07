@@ -210,6 +210,10 @@ func (service siteService) requireSiteAPIKey(response http.ResponseWriter, reque
 		writeAPIError(response, http.StatusInternalServerError, 500, "site configuration could not be loaded")
 		return false
 	}
+	return requireConfiguredAPIKey(response, request, configuration)
+}
+
+func requireConfiguredAPIKey(response http.ResponseWriter, request *http.Request, configuration map[string]any) bool {
 	secret := strings.TrimSpace(text(objectValue(configuration["security"])["api_key"]))
 	provided := strings.TrimSpace(request.Header.Get("Authorization"))
 	if parts := strings.Fields(provided); len(parts) != 0 {

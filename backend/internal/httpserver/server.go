@@ -712,6 +712,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		response.Header().Set("Allow", "GET, HEAD")
 		writeAPIError(response, http.StatusMethodNotAllowed, 405, "method not allowed")
 	})
+	mux.HandleFunc("POST /subscribe", subscriptions.serveSeerrApproval)
 	if nativeAuth != nil {
 		mux.HandleFunc("POST /api/v1/subscribe/movie/date", subscriptions.calendarForm(movieDates))
 		mux.HandleFunc("POST /api/v1/subscribe/tv/date", subscriptions.calendarForm(tvDates))
