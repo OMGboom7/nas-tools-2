@@ -142,7 +142,7 @@ func localMediaInventory(ctx context.Context, media map[string]any, meta mediame
 		"year": identity.Year, "tmdbid": identity.TMDBID,
 		"original_title": localLibraryName(text(detail.Attributes["original_title"]), media),
 		"videoFormat":    meta.Resolution, "releaseGroup": meta.Team, "customization": meta.Customization,
-		"effect": meta.Effect, "videoCodec": meta.VideoCodec, "audioCodec": meta.AudioCodec,
+		"effect": meta.Effect, "videoCodec": meta.ClassicVideoCodec(), "audioCodec": meta.AudioCodec,
 	}
 	// TV details do not include IMDb identity without an external-IDs request.
 	// Missing metadata must not silently change a configured IMDb directory.

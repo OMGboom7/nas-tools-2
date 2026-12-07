@@ -74,7 +74,7 @@ func classicLocalTitle(title string, processed wordconfig.ProcessResult, meta me
 		"cn_name": brushOptionalText(cn), "en_name": brushOptionalText(en),
 		"total_seasons": seasonCount, "total_episodes": ep.Count, "part": brushOptionalText(meta.Part),
 		"resource_type": brushOptionalText(meta.Source), "resource_effect": brushOptionalText(meta.Effect), "resource_pix": brushOptionalText(meta.Resolution),
-		"resource_team": brushOptionalText(meta.Team), "customization": brushOptionalText(meta.Customization), "video_encode": brushOptionalText(meta.VideoCodec), "audio_encode": brushOptionalText(meta.AudioCodec),
+		"resource_team": brushOptionalText(meta.Team), "customization": brushOptionalText(meta.Customization), "video_encode": brushOptionalText(meta.ClassicVideoCodec()), "audio_encode": brushOptionalText(meta.AudioCodec),
 		"category": "", "douban_id": 0, "keyword": nil, "original_language": nil, "original_title": nil, "release_date": nil, "networks": nil, "runtime": 0,
 		"fav": "0", "rss_sites": []string{}, "search_sites": []string{}, "site": nil, "site_order": 0, "user_name": nil, "enclosure": nil,
 		"res_order": 0, "filter_rule": nil, "over_edition": nil, "size": 0, "seeders": 0, "peers": 0, "page_url": nil, "upload_volume_factor": nil,

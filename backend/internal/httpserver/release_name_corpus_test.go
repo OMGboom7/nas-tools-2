@@ -67,3 +67,7 @@ func TestReleaseNameEpisodeParity(t *testing.T) {
 func TestReleaseNameAudioParity(t *testing.T) {
 	checkReleaseNameFields(t, "audio_codec")
 }
+
+func TestReleaseNameVideoParity(t *testing.T) {
+	checkReleaseNameFields(t, "video_codec")
+}

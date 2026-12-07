@@ -45,7 +45,7 @@ func TestNativeMediaNameRecognitionCombinesWordsMetadataIdentityAndCategory(t *t
 	if response := performFormRequest(handler, "/api/v1/words/item/update", token, offset); response.Code != 200 {
 		t.Fatal(response.Body.String())
 	}
-	response := performFormRequest(handler, "/api/v1/service/name/test", token, url.Values{"name": {"[WiKi] A.2025.1080p.WEB-DL.H264.DD5.1.S02E01-E03"}})
+	response := performFormRequest(handler, "/api/v1/service/name/test", token, url.Values{"name": {"[WiKi] A.2025.1080p.WEB-DL.H.264.DD5.1.S02E01-E03"}})
 	var payload struct {
 		Code int
 		Data map[string]any
@@ -53,7 +53,7 @@ func TestNativeMediaNameRecognitionCombinesWordsMetadataIdentityAndCategory(t *t
 	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil || response.Code != 200 || payload.Code != 0 {
 		t.Fatalf("recognition=%d %s err=%v", response.Code, response.Body.String(), err)
 	}
-	for key, want := range map[string]string{"name": "AA", "title": "AA", "type": "动漫", "category": "国漫", "season_episode": "S02E02-E04", "pix": "1080p", "audio_codec": "DD 5.1", "team": "WiKi", "restype": "WEB-DL", "tmdb_S_E_link": "https://www.themoviedb.org/tv/100/season/2/episode/2"} {
+	for key, want := range map[string]string{"name": "AA", "title": "AA", "type": "动漫", "category": "国漫", "season_episode": "S02E02-E04", "pix": "1080p", "audio_codec": "DD 5.1", "video_codec": "H264", "team": "WiKi", "restype": "WEB-DL", "tmdb_S_E_link": "https://www.themoviedb.org/tv/100/season/2/episode/2"} {
 		if payload.Data[key] != want {
 			t.Errorf("%s=%v want=%q", key, payload.Data[key], want)
 		}
@@ -64,7 +64,7 @@ func TestNativeMediaNameRecognitionCombinesWordsMetadataIdentityAndCategory(t *t
 	if values, ok := payload.Data["offset_words"].([]any); !ok || len(values) != 1 {
 		t.Fatalf("offset diagnostics=%v", payload.Data["offset_words"])
 	}
-	classic := nativeJSONRequest(handler, "POST", "/do", token, `{"cmd":"name_test","data":{"name":"[WiKi] A.2025.1080p.WEB-DL.H264.DD5.1.S02E01-E03"}}`)
+	classic := nativeJSONRequest(handler, "POST", "/do", token, `{"cmd":"name_test","data":{"name":"[WiKi] A.2025.1080p.WEB-DL.H.264.DD5.1.S02E01-E03"}}`)
 	if classic.Code != response.Code || classic.Body.String() != response.Body.String() {
 		t.Fatalf("classic recognition differs from REST: %d %s", classic.Code, classic.Body.String())
 	}

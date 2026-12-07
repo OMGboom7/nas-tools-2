@@ -206,7 +206,7 @@ func (b *classicSearchBatch) candidate(ctx context.Context, r externalindexer.Re
 		Seeders: classicScalar(r.Seeders), Peers: classicScalar(r.Peers),
 		UploadFactor: classicScalar(r.UploadFactor), DownloadFactor: classicScalar(r.DownloadFactor),
 		Quality: brushOptionalText(m.Source), Pixels: brushOptionalText(m.Resolution), Effect: brushOptionalText(m.Effect),
-		Video: brushOptionalText(m.VideoCodec), Team: brushOptionalText(m.Team), Poster: "", Image: "",
+		Video: brushOptionalText(m.ClassicVideoCodec()), Team: brushOptionalText(m.Team), Poster: "", Image: "",
 	}
 	if v := b.target; v != nil {
 		row.Title, row.Year, row.TMDBID, row.Vote, row.Overview = v.Title, v.Year, v.TMDB["id"], math.RoundToEven(number(v.TMDB["vote_average"])*10)/10, v.TMDB["overview"]

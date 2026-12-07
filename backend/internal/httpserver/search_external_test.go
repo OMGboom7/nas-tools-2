@@ -36,7 +36,7 @@ func TestQuickExternalSearchAndDownloadEndToEndWithoutPython(t *testing.T) {
 				t.Fatalf("bad search %s", r.URL)
 			}
 			searchCalls++
-			return jsonResponse(r, `[{"indexerId":42,"title":"Movie.2026.1080p.WEB-DL","size":1234567,"seeders":null,"guid":"https://tracker.local/details?private=secret","downloadUrl":"`+testMagnet+`"}]`), nil
+			return jsonResponse(r, `[{"indexerId":42,"title":"[Group] Show - 03 [1080p WEB-DL HEVC-10bit]","size":1234567,"seeders":null,"guid":"https://tracker.local/details?private=secret","downloadUrl":"`+testMagnet+`"}]`), nil
 		case "client.local":
 			if strings.HasSuffix(r.URL.Path, "/auth/login") {
 				return jsonResponse(r, "Ok."), nil
@@ -72,7 +72,7 @@ func TestQuickExternalSearchAndDownloadEndToEndWithoutPython(t *testing.T) {
 		t.Fatal("search leaked private links")
 	}
 	resource := payload.Data.Items[0].Resources[0]
-	if !strings.HasPrefix(resource.ID, searchcache.Prefix) || resource.PromotionKnown == nil || *resource.PromotionKnown || resource.SeedersKnown == nil || *resource.SeedersKnown || resource.Resolution != "1080p" {
+	if !strings.HasPrefix(resource.ID, searchcache.Prefix) || resource.PromotionKnown == nil || *resource.PromotionKnown || resource.SeedersKnown == nil || *resource.SeedersKnown || resource.Resolution != "1080p" || resource.VideoCodec != "HEVC 10bit" {
 		t.Fatalf("resource=%+v", resource)
 	}
 	body := `{"resourceId":"` + resource.ID + `"}`

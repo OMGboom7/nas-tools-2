@@ -18,6 +18,7 @@ type Metadata struct {
 	Episodes                                           EpisodeInfo
 	Team, Customization                                string
 	Part                                               string
+	animeVideoTerm                                     *string
 }
 
 var (
@@ -26,7 +27,6 @@ var (
 	yearToken       = regexp.MustCompile(`(?:^|[ ._\[(])((?:19|20)[0-9]{2})(?:-(?:19|20)[0-9]{2})?`)
 	resolutionToken = regexp.MustCompile(`(?i)(?:\[|【)(4k|1080)(?:\]|】)|(?:^|[^a-z0-9])([0-9]{3,4}x[0-9]{3,4}[pi]?|[0-9]{3,4}[pi]|[248]k)(?:[^a-z0-9]|$)`)
 	sourceToken     = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(BluRay|Blu-Ray|WEB[ ._-]?DL|WEBRip|HDTV|UHDTV|HDDVD|DVDRip|BDRip|HDRip|WEB|BD)(?:[^a-z0-9]|$)`)
-	videoToken      = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])([hx][ .]?26[45]|AVC|HEVC|AV1|VC[ .]?1|MPEG[ .]?[24]|Xvid|DivX)(?:[^a-z0-9]|$)`)
 	effectToken     = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(REMUX|UHD|SDR|HDR10\+?|HDR|DOVI|DV|3D|REPACK)(?:[^a-z0-9]|$)`)
 	nameSeasonToken = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:S[0-9]{1,2}(?:E|[^a-z0-9]|$)|EP?[0-9]{1,4}(?:[^a-z0-9]|$)|Season\s+[0-9]{1,2}\b)|(?:第|全|共)\s*[0-9零〇一二两三四五六七八九十百千]+(?:\s*-\s*[0-9零〇一二两三四五六七八九十百千]+)?\s*[季集话話期]|[0-9零〇一二两三四五六七八九十百千]+\s*集\s*全`)
 	nameSpaces      = regexp.MustCompile(`[ ._]+`)
@@ -80,17 +80,22 @@ func ParseWithOptionsAndPart(ctx context.Context, title, subtitle string, option
 	if audioStart > 0 {
 		cutoff = min(cutoff, audioStart)
 	}
-	for _, field := range []struct {
-		pattern *regexp.Regexp
-		target  *string
-	}{
-		{sourceToken, &metadata.Source}, {videoToken, &metadata.VideoCodec},
-	} {
-		if match := field.pattern.FindStringSubmatchIndex(clean); match != nil {
-			*field.target = clean[match[2]:match[3]]
-			if match[2] > 0 && match[2] < cutoff {
-				cutoff = match[2]
-			}
+	video, videoStart := releaseVideo(clean)
+	metadata.VideoCodec = video
+	if videoStart > 0 {
+		cutoff = min(cutoff, videoStart)
+	}
+	if animeRelease(title) {
+		term := ""
+		if match := animeVideoTerm.FindStringSubmatch(clean); match != nil {
+			term = match[1]
+		}
+		metadata.animeVideoTerm = &term
+	}
+	if match := sourceToken.FindStringSubmatchIndex(clean); match != nil {
+		metadata.Source = clean[match[2]:match[3]]
+		if match[2] > 0 {
+			cutoff = min(cutoff, match[2])
 		}
 	}
 	var yearMatch []int

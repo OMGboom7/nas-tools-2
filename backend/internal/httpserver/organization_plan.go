@@ -819,7 +819,7 @@ func (api organizationAPI) targetName(ctx context.Context, media map[string]any,
 			format = format[:i]
 		}
 	}
-	values := map[string]string{"title": localLibraryName(text(r.data["title"]), media), "name": localLibraryName(r.meta.Title, media), "year": text(r.data["year"]), "tmdbid": text(r.data["tmdbid"]), "original_title": localLibraryName(text(r.detail.Attributes["original_title"]), media), "part": r.meta.Part, "videoFormat": r.meta.Resolution, "videoCodec": r.meta.VideoCodec, "audioCodec": r.meta.AudioCodec, "resourceType": r.meta.Source, "resolution": r.meta.Resolution, "effect": r.meta.Effect, "season_episode": text(r.data["season_episode"]), "releaseGroup": localLibraryName(r.meta.Team, media), "customization": localLibraryName(r.meta.Customization, media)}
+	values := map[string]string{"title": localLibraryName(text(r.data["title"]), media), "name": localLibraryName(r.meta.Title, media), "year": text(r.data["year"]), "tmdbid": text(r.data["tmdbid"]), "original_title": localLibraryName(text(r.detail.Attributes["original_title"]), media), "part": r.meta.Part, "videoFormat": r.meta.Resolution, "videoCodec": r.meta.ClassicVideoCodec(), "audioCodec": r.meta.AudioCodec, "resourceType": r.meta.Source, "resolution": r.meta.Resolution, "effect": r.meta.Effect, "season_episode": text(r.data["season_episode"]), "releaseGroup": localLibraryName(r.meta.Team, media), "customization": localLibraryName(r.meta.Customization, media)}
 	year, _ := strconv.Atoi(values["year"])
 	decade := year / 10 * 10
 	values["decade_short"] = strconv.Itoa(decade) + "s"

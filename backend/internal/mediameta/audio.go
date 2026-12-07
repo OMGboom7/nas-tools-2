@@ -7,14 +7,14 @@ import (
 
 // Match release-name token boundaries. Characters in a release group's name
 // (for example the pound sign) don't separate that name into codec tokens.
-const audioDelimiter = `[\s.()\[\]+【】/～;&|#_「」~-]`
+const releaseDelimiter = `[\s.()\[\]+【】/～;&|#_「」~-]`
 const audioChannels = `[1-9][0-9]?\.[0-9](?:\.[0-9])?`
 
 var (
-	audioFormat = regexp.MustCompile(`(?i)(?:^|` + audioDelimiter + `)` +
+	audioFormat = regexp.MustCompile(`(?i)(?:^|` + releaseDelimiter + `)` +
 		`(DTS(?:[ ._-]?HD(?:[ ._-]?MA)?)?|Atmos[ ._-]+TrueHD|TrueHD[ ._-]+Atmos|TrueHD|Atmos|E-?AC-?3|AC-?3|DDP|DD|LPCM|AAC|FLAC)` +
 		`(?:[ ._+-]*(` + audioChannels + `|[0-9][⁰¹²³⁴⁵⁶⁷⁸⁹]+)(?:ch)?)?` +
-		`(?:[ ._-]+(Atmos))?(?:$|` + audioDelimiter + `)`)
+		`(?:[ ._-]+(Atmos))?(?:$|` + releaseDelimiter + `)`)
 	bracketedChannels   = regexp.MustCompile(`(?i)[\[【](` + audioChannels + `)(?:ch)?[\]】]`)
 	audioLabelSeparator = regexp.MustCompile(`[ ._-]+`)
 )
