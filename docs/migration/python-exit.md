@@ -37,6 +37,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-07 自定义网页样式和脚本 `save_user_script` 已迁入 Go。管理员可从 React 基础设置打开独立编辑页，查看旧库 `CustomScript` 中的 CSS 和 JavaScript。旧版保存入口只校验登录状态，因此升级时保留原文，管理员核对并保存后才向已登录用户加载对应版本。内容和发布版本在同一个 SQLite 事务内写入，过期编辑返回冲突。Go 和过渡部署的旧网页共用这套读写逻辑。[Go 读写与权限](../../backend/internal/httpserver/web_customization.go) · [React 编辑页](../../frontend/src/pages/WebCustomizationPage.tsx)
+
+本机独立 Chrome、临时数据库和空 PATH 的 Go 服务验证了旧数据读回、发布、管理员和普通用户加载、切换页面只执行一次、退出清理、重启读回及清空。两个发行入口与旧动作、模板片段完成联测。相关 Go 竞态回归、静态检查、368 项前端测试、生产构建和 Linux AMD64 程序构建通过。183 个旧网页操作中 176 个由 Go 接管，1 个改用离线恢复，覆盖 96.7%。逐项调用核对剩余 6 个文件操作，即手动整理、自定义识别、重新识别、删除整理历史及关联文件、重命名文件和删除文件。仓库仍跟踪 211 个 Python 文件，混合部署仍有 4 处插件调用 Flask。内置插件部署验收、AMD64 容器及真实 NAS 升级回滚仍待完成。
+
 2026-12-07 应用配置更新 `update_config` 已接入 Go。React「基础设置」提供系统、媒体、服务、安全、OCR 和实验室六组设置。旧网页命令、REST 表单和两个本地发行程序共用校验及写入逻辑。预检和无效修改均保留现有文件与备份，保存时保留未编辑字段、YAML 注释、共享配置及整数精度。页面仅显示密码和密钥的配置状态。旧媒体服务器页面使用表单中的地址和凭据测试连接。过渡部署的 Python 配置类通过 Go 读取首次初始化和后续保存的配置，已移除原 YAML 写入实现及 ruamel.yaml 依赖。[配置更新](../../backend/internal/httpserver/application_config.go) · [React 基础设置](../../frontend/src/pages/BasicConfigPage.tsx) · [配置回归](../../backend/internal/httpserver/application_config_test.go)
 
 独立 Chrome 和空 PATH 的 Go 服务完成了预检、密码变更、无效分类名拦截、保存及重启读回。两个本地发行程序轮换密钥后，运行中的服务均拒绝了旧会话。配置、认证、初始化包及相关 HTTP 竞态回归、Go 静态检查、368 项前端测试、生产构建和 Linux AMD64 程序构建通过。183 个旧网页操作中 175 个由 Go 接管，1 个改用离线恢复，覆盖 96.2%。逐项调用确认剩余 7 个，包括文件整理与管理 6 个及保存自定义网页脚本。仓库仍跟踪 211 个 Python 文件，混合部署仍有 4 处插件 Flask 调用。30 个内置插件的部署验收、AMD64 容器运行及真实 NAS 升级回滚仍待完成。

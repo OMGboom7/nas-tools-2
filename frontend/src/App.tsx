@@ -5,6 +5,8 @@ import { clearSession, loadSession, saveSession } from "./auth/storage";
 import { PeoplePage } from "./pages/PeoplePage";
 import { PersonCreditsPage } from "./pages/PersonCreditsPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { useWebCustomization } from "./utils/webCustomization";
+import { WebCustomizationPage } from "./pages/WebCustomizationPage";
 import { BasicConfigPage } from "./pages/BasicConfigPage";
 import { SystemPreferences } from "./components/SystemPreferences";
 import { LibraryDirectoriesPage } from "./pages/LibraryDirectoriesPage";
@@ -50,6 +52,7 @@ function currentRoute() {
 export function App() {
   const [session, setSession] = useState<AuthSession | null>(() => loadSession());
   const [path, setPath] = useState(currentRoute);
+  const customScriptLoaded = useWebCustomization(session?.token);
 
   useEffect(() => {
     const handlePopState = () => setPath(currentRoute());
@@ -69,17 +72,21 @@ export function App() {
     } catch {
       // Local sign-out must still succeed if the legacy service is unavailable.
     } finally {
-      clearSession();
-      setSession(null);
+      handleSessionExpired();
     }
   }
 
   function handleSessionExpired() {
     clearSession();
-    setSession(null);
+    if (customScriptLoaded.current) window.location.reload();
+    else setSession(null);
   }
 
   function handleNavigate(nextPath: string) {
+    if (path === "/web-customization" || nextPath === "/web-customization") {
+      window.location.assign(nextPath);
+      return;
+    }
     if (currentRoute() !== nextPath) {
       window.history.pushState({}, "", nextPath);
     }
@@ -117,6 +124,11 @@ export function App() {
   }
   const mediaDetail = parseMediaDetailPath(path);
   if (mediaDetail) return <Suspense fallback={<p role="status">正在加载媒体详情界面…</p>}><MediaDetailPage key={`${session.user.userid}:${mediaDetail.kind}:${mediaDetail.id}`} session={session} kind={mediaDetail.kind} id={mediaDetail.id} onNavigate={handleNavigate} onLogout={handleLogout} onSessionExpired={handleSessionExpired} /></Suspense>;
+  if (path === "/web-customization" && String(session.user.userid) === "0") {
+    return <WorkspaceLayout user={session.user} currentPath="/services" section="系统设置" page="网页定制" onNavigate={handleNavigate} onLogout={handleLogout}>
+      <WebCustomizationPage key={session.token} token={session.token} onExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
+  }
   if (path === "/basic" && String(session.user.userid) === "0") {
     return <WorkspaceLayout user={session.user} currentPath="/services" section="系统设置" page="基础设置" onNavigate={handleNavigate} onLogout={handleLogout}>
       <BasicConfigPage key={session.token} token={session.token} onExpired={handleSessionExpired} />

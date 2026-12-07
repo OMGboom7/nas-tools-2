@@ -47,6 +47,7 @@ export function BasicConfigPage({token, onExpired}: {token: string; onExpired: (
   const count = Object.keys(draft).length;
   return <section className="service-card"><h1>基础设置</h1>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+    {group === "系统" && <a href="/web-customization">自定义 CSS 和 JavaScript</a>}
     {fields.length > 0 && <form onSubmit={e => { e.preventDefault(); void submit(false); }}>
       <fieldset disabled={busy}>
         <label>设置分类<select value={group} onChange={e => setGroup(e.target.value)}>

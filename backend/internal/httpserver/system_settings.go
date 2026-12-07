@@ -68,6 +68,9 @@ func saveSystemSetting(ctx context.Context, store *systemconfig.Store, key strin
 	if strings.HasPrefix(key, "Go") || strings.HasPrefix(key, "go.") || strings.HasPrefix(key, "plugin.") || key == "UserInstalledPlugins" {
 		return &filterFailure{400, "请通过相应的插件或任务设置修改此配置"}
 	}
+	if key == webScriptKey {
+		return saveWebSettingValue(ctx, store, value)
+	}
 	raw, err := settingText(value)
 	if err != nil || raw == "" || len(raw) > 1<<20 {
 		return &filterFailure{400, "系统配置值无效"}
@@ -204,17 +207,13 @@ func (api configurationAPI) preference(w http.ResponseWriter, r *http.Request) {
 }
 
 func SystemSettingCommand(ctx context.Context, path, action string, in io.Reader, out io.Writer) error {
-	fields, err := decodeBrushFields(in)
-	if err != nil {
-		return err
-	}
 	release, err := backuprestore.HoldStartup(path)
 	if err != nil {
 		return err
 	}
 	defer release()
 	open := systemconfig.Open
-	if action == "read" || action == "list" {
+	if action == "read" || action == "list" || action == "web-active" || action == "web-edit" {
 		open = systemconfig.OpenReader
 	}
 	store, err := open((config.Application{Path: path}).UserDatabasePath())
@@ -222,8 +221,33 @@ func SystemSettingCommand(ctx context.Context, path, action string, in io.Reader
 		return err
 	}
 	defer store.Close()
-	key, _ := fields["key"].(string)
 	reply := json.NewEncoder(out)
+	switch action {
+	case "web-edit", "web-active":
+		state, err := readWebCustomization(ctx, store, action == "web-edit")
+		if err != nil {
+			return err
+		}
+		if action == "web-edit" {
+			return reply.Encode(state)
+		}
+		return reply.Encode(state.webCustomization)
+	case "web-save":
+		edit, err := decodeWebScript(in)
+		if err != nil {
+			return err
+		}
+		_, failure := saveWebCustomization(ctx, store, edit)
+		if failure != nil {
+			return reply.Encode(map[string]any{"code": failure.status, "msg": failure.message})
+		}
+		return reply.Encode(map[string]any{"code": 0, "msg": "保存成功"})
+	}
+	fields, err := decodeBrushFields(in)
+	if err != nil {
+		return err
+	}
+	key, _ := fields["key"].(string)
 	switch action {
 	case "list":
 		values, err := store.LegacyValues(ctx)

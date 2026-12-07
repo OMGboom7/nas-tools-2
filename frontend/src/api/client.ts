@@ -2253,3 +2253,35 @@ export async function updateApplicationConfig(token: string, changes: Record<str
   }));
   if (!result.success) throw new ApiError(result.message || "配置更新失败", result.code);
 }
+
+export interface WebCustomization {
+  css: string;
+  javascript: string;
+}
+
+export interface WebCustomizationState extends WebCustomization {
+  revision: string;
+  active: boolean;
+}
+
+const customizationURL = "/api/v1/config/web-customization";
+
+export async function activeWebCustomization(token: string, signal: AbortSignal): Promise<WebCustomization> {
+  const response = await fetch(customizationURL + "/active", {headers: {Authorization: token}, cache: "no-store", signal});
+  const result = await readResponse<WebCustomization>(response);
+  if (!result.success || typeof result.data?.css !== "string" || typeof result.data.javascript !== "string")
+    throw new ApiError(result.message || "网页定制读取失败", result.code);
+  return result.data;
+}
+
+export async function editWebCustomization(token: string, edit?: WebCustomization & {revision: string}, signal?: AbortSignal) {
+  const response = await fetch(customizationURL, {
+    method: edit ? "PUT" : "GET", headers: {Authorization: token, "Content-Type": "application/json"},
+    body: edit ? JSON.stringify(edit) : undefined, cache: "no-store", signal,
+  });
+  const result = await readResponse<WebCustomizationState>(response);
+  if (!result.success || !result.data || typeof result.data.revision !== "string" ||
+    typeof result.data.css !== "string" || typeof result.data.javascript !== "string" || typeof result.data.active !== "boolean")
+    throw new ApiError(result.message || "网页定制读写失败", result.code);
+  return result.data;
+}

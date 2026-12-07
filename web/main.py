@@ -233,7 +233,10 @@ def web():
     SiteFavicons = Sites().get_site_favicon()
     Indexers = Indexer().get_indexers()
     SearchSource = "douban" if Config().get_config("laboratory").get("use_douban_titles") else "tmdb"
-    CustomScriptCfg = SystemConfig().get(SystemConfigKey.CustomScript)
+    try:
+        CustomScriptCfg = SystemConfig().web_customization("active")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        CustomScriptCfg = {}
     Menus = WebAction().get_user_menus().get("menus") or []
     Commands = WebAction().get_commands()
     return render_template('navigation.html',
@@ -870,11 +873,13 @@ def mediafile():
 @App.route('/basic', methods=['POST', 'GET'])
 @login_required
 def basic():
+    if not current_user.admin:
+        return "仅管理员可以管理基础设置", 403
     proxy = Config().get_config('app').get("proxies", {}).get("http")
     if proxy:
         proxy = proxy.replace("http://", "")
     RmtModeDict = WebAction().get_rmt_modes()
-    CustomScriptCfg = SystemConfig().get(SystemConfigKey.CustomScript)
+    CustomScriptCfg = SystemConfig().web_customization("edit")
     ScraperConf = SystemConfig().get(SystemConfigKey.UserScraperConf) or {}
     return render_template("setting/basic.html",
                            Config=Config().get_config(),

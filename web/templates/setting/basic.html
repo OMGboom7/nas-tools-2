@@ -1390,10 +1390,11 @@
     let css_text = css_editor.getValue();
     let javascript_text = javascript_editor.getValue();
     $("#user_script_save_btn").text("保存中...").attr("disabled", true);
-    ajax_post("save_user_script", {css: css_text, javascript: javascript_text}, function (ret) {
+    ajax_post("save_user_script", {css: css_text, javascript: javascript_text, revision: {{ CustomScriptCfg.revision | tojson }}}, function (ret) {
       $("#user_script_save_btn").text("保存").attr("disabled", false);
+      if (ret.code !== 0) return show_fail_modal(ret.message || ret.msg || "网页定制保存失败");
+      window.location.reload();
     });
-    $("#modal-user-script").modal("hide");
   }
 
   // 选中电视剧-集图片thumb，显示ffmpeg

@@ -1235,15 +1235,22 @@
   ];
 </script>
 
-<!-- 用户自定义CSS -->
-<style>
-  {{ CustomScriptCfg.css|safe or "" }}
-</style>
-
-<!-- 用户自定义JavaScript -->
-<script type="text/javascript">
-  {{ CustomScriptCfg.javascript|safe or "" }}
+{% if CustomScriptCfg.css or CustomScriptCfg.javascript %}
+<script>
+  (() => {
+    const custom = {{ CustomScriptCfg | tojson }};
+    if (custom.css) {
+      const style = document.createElement("style");
+      style.textContent = custom.css;
+      document.head.appendChild(style);
+    }
+    if (custom.javascript) {
+      const script = document.createElement("script");
+      script.textContent = custom.javascript;
+      document.body.appendChild(script);
+    }
+  })();
 </script>
-
+{% endif %}
 </body>
 </html>

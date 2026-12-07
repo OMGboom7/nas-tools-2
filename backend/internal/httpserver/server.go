@@ -391,6 +391,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/config/info", configuration.info)
 		mux.HandleFunc("POST /api/v1/config/update", configuration.update)
 		mux.HandleFunc("GET /api/v1/config/basic", configuration.basic)
+		mux.HandleFunc("GET /api/v1/config/web-customization", configuration.webCustomization)
+		mux.HandleFunc("PUT /api/v1/config/web-customization", configuration.webCustomization)
+		mux.HandleFunc("GET /api/v1/config/web-customization/active", configuration.webCustomization)
 		mux.HandleFunc("GET /api/v1/config/directory", configuration.listDirectories)
 		mux.HandleFunc("POST /api/v1/config/directory", configuration.updateDirectory)
 		mux.HandleFunc("POST /api/v1/config/set", configuration.setSystem)
@@ -1179,6 +1182,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		commandHandlers["update_config"] = directoryConfig.update
 		systemSettings := configurationAPI{authentication: nativeAuth, system: nativeSystemConfig}
 		commandHandlers["set_system_config"] = systemSettings.setSystem
+		commandHandlers["save_user_script"] = systemSettings.webCustomization
 		commandHandlers["get_sub_path"] = paths.serveHTTP
 		categories := mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}
 		for _, op := range []string{"get_categories", "get_category_config", "update_category_config"} {

@@ -1823,17 +1823,12 @@ class WebAction:
 
     @staticmethod
     def __save_user_script(data):
-        """
-        保存用户自定义脚本
-        """
-        script = data.get("javascript") or ""
-        css = data.get("css") or ""
-        SystemConfig().set(key=SystemConfigKey.CustomScript,
-                           value={
-                               "css": css,
-                               "javascript": script
-                           })
-        return {"code": 0, "msg": "保存成功"}
+        if not is_config_administrator():
+            return {"code": 403, "msg": "仅管理员可以保存网页定制"}
+        try:
+            return SystemConfig().web_customization("save", data)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return {"code": 1, "msg": "网页定制保存失败"}
 
     @staticmethod
     def __run_directory_sync(data):

@@ -31,6 +31,9 @@ class SystemConfig:
         except (ValueError, OSError, subprocess.SubprocessError):
             return {"code": 1, "msg": "系统配置保存失败"}
 
+    def web_customization(self, action, fields=None):
+        return self._request("web-" + action, fields or {})
+
     def set(self, key, value):
         if isinstance(key, SystemConfigKey):
             key = key.value
