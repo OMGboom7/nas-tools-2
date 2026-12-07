@@ -77,7 +77,8 @@ export class PageMediainfo extends CustomElement {
     }
     var regex = /qnmob3/i;
     var fixedUrl = url.replace(regex, 'img1');
-    return fixedUrl;
+    if (fixedUrl.startsWith('/api/v1/dashboard/image?') || fixedUrl.startsWith('/library-artwork?')) return fixedUrl;
+    return '/img?url=' + encodeURIComponent(fixedUrl);
   }
 
   render() {
@@ -251,7 +252,7 @@ export class PageMediainfo extends CustomElement {
                 card-tmdbid=${item.id}
                 card-mediatype=${item.type}
                 card-showsub=1
-                card-image=${'/img?url='+this._fix_card_image_url(item.image)}
+                card-image=${this._fix_card_image_url(item.image)}
                 card-fav=${item.fav}
                 card-vote=${item.vote}
                 card-year=${item.year}
@@ -280,7 +281,7 @@ export class PageMediainfo extends CustomElement {
                 card-tmdbid=${item.id}
                 card-mediatype=${item.type}
                 card-showsub=1
-                card-image=${'/img?url='+this._fix_card_image_url(item.image)}
+                card-image=${this._fix_card_image_url(item.image)}
                 card-fav=${item.fav}
                 card-vote=${item.vote}
                 card-year=${item.year}

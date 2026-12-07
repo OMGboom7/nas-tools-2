@@ -23,6 +23,8 @@ import (
 const maxMediaImageSize = 12 << 20
 
 type mediaImageProxy struct {
+	classicCache   *classicImageCache
+	publicImages   http.RoundTripper
 	artworkCookies cipher.AEAD
 	classic        bool
 	plex           dashboardPlexSession
@@ -66,6 +68,8 @@ func newMediaImageProxy(transport http.RoundTripper) (*mediaImageProxy, error) {
 	}
 	return &mediaImageProxy{
 		artworkCookies: cookieCipher,
+		classicCache:   new(classicImageCache),
+		publicImages:   newPublicMediaTransport(),
 		secret:         secret,
 		client: &http.Client{
 			Transport: transport,

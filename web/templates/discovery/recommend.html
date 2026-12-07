@@ -90,7 +90,8 @@
     }
     var regex = /qnmob3/i;
     var fixedUrl = url.replace(regex, 'img1');
-    return fixedUrl;
+    if (fixedUrl.startsWith('/api/v1/dashboard/image?') || fixedUrl.startsWith('/library-artwork?')) return fixedUrl;
+    return '/img?url=' + encodeURIComponent(fixedUrl);
   }
 
   //状态标记
@@ -131,7 +132,7 @@
                       card-tmdbId="${item.id}"
                       card-mediatype="${item.type}"
                       card-showSub="1"
-                      card-image=${'/img?url='+this.fix_card_image_url(item.image)}
+                      card-image=${this.fix_card_image_url(item.image)}
                       card-weekday="${item.weekday}"
                       card-fav="${item.fav}"
                       card-vote="${item.vote}"

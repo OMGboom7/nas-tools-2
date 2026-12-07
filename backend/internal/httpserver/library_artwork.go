@@ -28,19 +28,19 @@ func newArtworkCookieCipher() (cipher.AEAD, error) {
 
 func artworkSessionScope(token string) string { return classicArtworkPath + "\x00" + token + "\x00" }
 
-func (p *mediaImageProxy) setArtworkCookie(w http.ResponseWriter, r *http.Request, token string) {
-	sealed := p.artworkCookies.Seal(nil, nil, []byte(token), nil)
+func (p *mediaImageProxy) setImageCookie(w http.ResponseWriter, r *http.Request, token, name, path string) {
+	sealed := p.artworkCookies.Seal(nil, nil, []byte(token), []byte(path))
 	http.SetCookie(w, &http.Cookie{
-		Name: classicArtworkCookie, Value: base64.RawURLEncoding.EncodeToString(sealed), Path: classicArtworkPath,
+		Name: name, Value: base64.RawURLEncoding.EncodeToString(sealed), Path: path,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
 	})
 }
 
-func (p *mediaImageProxy) artworkToken(r *http.Request) string {
+func (p *mediaImageProxy) imageToken(r *http.Request, name, path string) string {
 	if token := r.Header.Get("Authorization"); token != "" {
 		return token
 	}
-	c, err := r.Cookie(classicArtworkCookie)
+	c, err := r.Cookie(name)
 	if err != nil {
 		return ""
 	}
@@ -48,7 +48,7 @@ func (p *mediaImageProxy) artworkToken(r *http.Request) string {
 	if err != nil {
 		return ""
 	}
-	token, err := p.artworkCookies.Open(nil, nil, sealed, nil)
+	token, err := p.artworkCookies.Open(nil, nil, sealed, []byte(path))
 	if err != nil {
 		return ""
 	}
@@ -61,7 +61,7 @@ func (s dashboardService) serveClassicArtwork(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, 503, 503, "媒体库服务不可用")
 		return
 	}
-	token := s.images.artworkToken(r)
+	token := s.images.imageToken(r, classicArtworkCookie, classicArtworkPath)
 	if _, err := s.auth.service.VerifyToken(token); err != nil {
 		writeAPIError(w, 401, 401, "登录已失效")
 		return

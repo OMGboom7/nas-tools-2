@@ -37,6 +37,8 @@ make python-exit-status
 
 ## 当前基线
 
+旧网页图片中转 `GET /img?url=…` 已由 Go 接管，已删除 Flask 处理函数和对应的 Python 缓存。登录或读取当前用户信息后，浏览器通过限定在 `/img` 的 HttpOnly Cookie 取图。每次读取都重新校验会话。已配置的媒体服务可按图片路径访问内网，公网图片使用经过地址检查的连接。独立 Chrome 在空 PATH 的 Go 服务上显示了本机模拟 Emby 的 PNG，验证了带多个参数的源地址、缓存命中、条件读取及注销后拒绝访问。已识别的独立网页入口还剩消息中心 WebSocket `/message`；165 个 REST 接口及 183 个旧网页操作另行计数。退出检查仍有 202 个 Python 文件和 3 处旧运行设置引用。
+
 [发布名测试集](../../backend/internal/mediameta/testdata/release_names.json)保留旧版的 59 条输入及全部期望值。常规 Go 测试通过实际搜索解析链逐条核对中英文片名、影片类型、年份、季、集、分段、发行版本、分辨率及音视频编码，59 条的 11 个字段均一致。在 `backend/` 执行 `go test -count=1 ./internal/httpserver -run '^TestReleaseNameParity$' -v` 可复核 649 项比对。已删除这组样例的 Python 测试及运行入口，仓库仍跟踪 202 个 Python 文件。
 
 片名识别覆盖括号内外的双语别名、字幕组和新番前缀、连字符、前置发行日期和繁简转换。识别接口已用模拟 TMDB 验证双语查询的实际片名，并能读取已有的双语组合键缓存。整理预览验证了带前置日期的文件名，以及 `{name}`、`{edition}`、音视频编码和保留大小写的 `{part}`。这些测试覆盖发布名识别；实验性规则、真实媒体服务及 NAS 部署验收另行核对。

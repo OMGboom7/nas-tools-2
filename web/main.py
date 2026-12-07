@@ -1,7 +1,6 @@
 from html import escape as escape_message_html
 import base64
 import datetime
-import hashlib
 import mimetypes
 import os.path
 import re
@@ -1507,35 +1506,6 @@ def library_artwork():
     except (OSError, ValueError, subprocess.SubprocessError):
         return make_response("图片不可用", 404)
 
-
-@App.route('/img')
-@login_required
-def Img():
-    """
-    图片中换服务
-    """
-    url = request.args.get('url')
-    if not url:
-        return make_response("参数错误", 400)
-    # 计算Etag
-    etag = hashlib.sha256(url.encode('utf-8')).hexdigest()
-    # 检查协商缓存
-    if_none_match = request.headers.get('If-None-Match')
-    if if_none_match and if_none_match == etag:
-        return make_response('', 304)
-    
-    # 获取图片数据
-    try:
-      img = WebUtils.request_cache(url)
-      response = Response(
-          img,
-          mimetype='image/jpeg'
-      )
-      response.headers.set('Cache-Control', 'max-age=604800')
-      response.headers.set('Etag', etag)
-      return response
-    except:
-      return make_response("图片加载失败", 400)
 
 @App.route('/stream-logging')
 @login_required

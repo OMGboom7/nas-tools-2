@@ -191,7 +191,7 @@ func (s dashboardService) commandHandler(op string) http.HandlerFunc {
 			return
 		}
 		if dashboard.artworkSession != "" && s.images != nil {
-			s.images.setArtworkCookie(w, r, dashboard.artworkSession)
+			s.images.setImageCookie(w, r, dashboard.artworkSession, classicArtworkCookie, classicArtworkPath)
 		}
 		w.Header().Set("Cache-Control", "private, no-store")
 		writeJSON(w, 200, result)

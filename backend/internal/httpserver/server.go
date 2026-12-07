@@ -260,7 +260,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 			return nil, fmt.Errorf("create native authentication: %w", err)
 		}
 		authService.WatchConfiguration(cfg.ApplicationConfigPath)
-		authentication := nativeAuthentication{service: authService}
+		authentication := nativeAuthentication{service: authService, images: images}
 		nativeAuth = &authentication
 		nativeSystemConfig, err = systemconfig.Open(application.UserDatabasePath())
 		if err != nil {
@@ -407,6 +407,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	}
 	mux.HandleFunc("GET /api/v1/dashboard/image", images.serveHTTP)
 	mux.HandleFunc("GET "+classicArtworkPath, dashboard.serveClassicArtwork)
+	mux.HandleFunc("GET "+classicImagePath, dashboard.serveClassicImage)
 	paths := systemPathAPI{auth: nativeAuth, config: nativeConfig, downloaders: nativeDownloaders, database: nativeUserDatabasePath}
 	mux.HandleFunc("POST /api/v1/system/path", paths.serveHTTP)
 	mux.HandleFunc("POST /dirlist", paths.serveDirectoryTree)

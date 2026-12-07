@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
       host: "0.0.0.0",
       port: 5173,
       proxy: {
-        "^/(?:api(?:[/?]|$)|(?:do|dirlist|ical|subscribe|library-artwork|robots[.]txt)(?:[?]|$)|stream-(?:progress|logging)(?:[?]|$))": {
+        "^/(?:api(?:[/?]|$)|(?:do|dirlist|img|ical|subscribe|library-artwork|robots[.]txt)(?:[?]|$)|stream-(?:progress|logging)(?:[?]|$))": {
           target: target.origin,
           changeOrigin: true,
           bypass(request) {

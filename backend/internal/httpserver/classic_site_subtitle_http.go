@@ -27,11 +27,15 @@ func newSubtitleSiteSession(page *url.URL, cookie, agent string, site http.Round
 	}
 	// A detail page may point at a public subtitle host. Resolve and connect
 	// to the same checked address, without the tracker proxy or credentials.
-	external := &http.Transport{DialContext: subtitlePublicDial, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: 30 * time.Second, ForceAttemptHTTP2: true}
+	external := newPublicMediaTransport()
 	return &subtitleSiteSession{page: page, cookie: cookie, agent: agent, site: site, external: external}
 }
 
 func (s *subtitleSiteSession) close() { s.external.CloseIdleConnections() }
+
+func newPublicMediaTransport() *http.Transport {
+	return &http.Transport{DialContext: subtitlePublicDial, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: 30 * time.Second, ForceAttemptHTTP2: true}
+}
 
 func subtitlePublicDial(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)

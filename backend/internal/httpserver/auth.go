@@ -11,6 +11,7 @@ import (
 
 type nativeAuthentication struct {
 	service *auth.Service
+	images  *mediaImageProxy
 }
 
 func (authentication nativeAuthentication) login(response http.ResponseWriter, request *http.Request) {
@@ -33,6 +34,9 @@ func (authentication nativeAuthentication) login(response http.ResponseWriter, r
 		}
 		writeAPIError(response, http.StatusInternalServerError, 1, "用户数据读取失败")
 		return
+	}
+	if authentication.images != nil {
+		authentication.images.setImageCookie(response, request, token, classicImageCookie, classicImagePath)
 	}
 	writeJSON(response, http.StatusOK, map[string]any{
 		"code": 0, "success": true,
@@ -85,6 +89,9 @@ func (authentication nativeAuthentication) userInfo(response http.ResponseWriter
 		}
 		writeAPIError(response, http.StatusInternalServerError, 1, "用户数据读取失败")
 		return
+	}
+	if authentication.images != nil {
+		authentication.images.setImageCookie(response, request, request.Header.Get("Authorization"), classicImageCookie, classicImagePath)
 	}
 	writeJSON(response, http.StatusOK, map[string]any{
 		"code": 0, "success": true,
