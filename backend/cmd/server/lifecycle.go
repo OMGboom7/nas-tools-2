@@ -107,6 +107,8 @@ func serveApplication(ctx context.Context, cfg config.Config, control *lifecycle
 		shutdown <- server.Shutdown(drain)
 	}()
 	slog.Info("Go server started", "address", listener.Addr(), "https", web.CertFile != "", "native", cfg.DisableLegacy)
+	closeDesktop := startDesktop(cfg.ApplicationConfigPath, listener.Addr().String(), web.CertFile != "", cancel)
+	defer closeDesktop()
 	var serveErr error
 	if web.CertFile != "" {
 		serveErr = server.ServeTLS(listener, "", "")

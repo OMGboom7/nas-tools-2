@@ -5,18 +5,23 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileS
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const binary = resolve(process.argv[2]);
 const fixture = mkdtempSync(join(tmpdir(), 'nas-tools-package-'));
-const executable = join(fixture, 'nas-tools');
+const windows = process.platform === 'win32';
+const executable = join(fixture, windows ? 'nas-tools.exe' : 'nas-tools');
 const scratch = join(fixture, 'temp');
 const cwd = join(fixture, 'empty-working-directory');
 const env = {
   PATH: cwd, HOME: fixture, TMPDIR: scratch,
   NASTOOL_DISABLE_LEGACY: 'false', NASTOOL_LEGACY_URL: 'http://127.0.0.1:1',
 };
+if (windows) Object.assign(env, {
+  SystemRoot: process.env.SystemRoot, TEMP: scratch, TMP: scratch, USERPROFILE: fixture,
+});
 
 function command(arg) {
   return spawnSync(executable, [arg], { cwd, env, encoding: 'utf8', timeout: 30000 });
@@ -59,9 +64,23 @@ async function verifyServer(username, password) {
     });
     assert.ok((await response.json()).data?.token, 'login using persisted credentials');
   } finally {
-    if (child.exitCode === null) child.kill('SIGTERM');
-    const [code] = await ended;
-    assert.equal(code, 0, 'graceful shutdown');
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 20000);
+    try {
+      if (child.exitCode === null && windows) {
+        const close = spawnSync(join(env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+          ['-NoProfile', '-NonInteractive', '-File', fileURLToPath(new URL('close-tray.ps1', import.meta.url)), String(child.pid)],
+          { encoding: 'utf8', timeout: 10000 });
+        if (close.status !== 0) child.kill('SIGKILL');
+        await ended;
+        assert.equal(close.status, 0, close.stderr);
+      } else if (child.exitCode === null) {
+        child.kill('SIGTERM');
+      }
+      const [code] = await ended;
+      assert.equal(code, 0, 'graceful shutdown');
+    } finally {
+      clearTimeout(timeout);
+    }
   }
   assert.deepEqual(readdirSync(scratch).filter(name => name.startsWith('nas-tools-release-')), []);
 }
@@ -81,6 +100,7 @@ try {
   const password = readFileSync(join(fresh, 'config.yaml.initial-password'), 'utf8').trim();
   await verifyServer('admin', password);
   await verifyServer('admin', password);
+  if (windows) assert.match(readFileSync(join(fresh, 'logs/nas-tools.log'), 'utf8'), /Go server started/);
 
   const old = join(fixture, 'existing installation');
   mkdirSync(old);

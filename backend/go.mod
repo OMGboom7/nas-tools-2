@@ -3,6 +3,7 @@ module github.com/0xforee/nas-tools/backend
 go 1.24.4
 
 require (
+	github.com/akavel/rsrc v0.10.2
 	github.com/andybalholm/cascadia v1.3.3
 	github.com/antchfx/xmlquery v1.5.1
 	github.com/antchfx/xpath v1.3.6
@@ -12,6 +13,7 @@ require (
 	github.com/gobwas/ws v1.4.0
 	github.com/google/uuid v1.6.0
 	github.com/longbridgeapp/opencc v0.3.13
+	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
 	github.com/minio/minio-go/v7 v7.0.98
 	github.com/nikolalohinski/gonja/v2 v2.9.1
 	github.com/oliveagle/jsonpath v0.1.0
@@ -65,3 +67,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 )
+
+tool github.com/akavel/rsrc

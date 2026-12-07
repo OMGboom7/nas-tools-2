@@ -20,4 +20,11 @@ cp web/backend/user.sites.bin config/default-category.yaml "$assets/"
 cp -R scripts/sqls "$assets/"
 mkdir -p "$(dirname -- "$output")"
 cd "$stage"
-CGO_ENABLED=0 go build -tags portable -trimpath -ldflags='-s -w' -o "$output" ./cmd/server
+flags='-s -w'
+if [ "$(go env GOOS)" = windows ]; then
+    arch=$(go env GOARCH)
+    GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" go tool rsrc \
+        -arch "$arch" -ico "$root/package/nas-tools.ico" -o "cmd/server/icon_windows_$arch.syso"
+    flags="$flags -H=windowsgui"
+fi
+CGO_ENABLED=0 go build -tags portable -trimpath -ldflags="$flags" -o "$output" ./cmd/server

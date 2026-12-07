@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - VERSION
+      - package/**
+      - .github/workflows/build-package.yml
+      - backend/cmd/server/**
   pull_request:
     paths:
       - .github/workflows/build-package.yml
@@ -11,84 +14,37 @@ on:
       - backend/cmd/server/**
 
 jobs:
-  native:
-    strategy:
-      matrix:
-        include:
-          - runner: windows-latest
-            artifact: windows
-            binary: nas-tools.exe
-    runs-on: ${{ matrix.runner }}
+  windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
         with:
-          python-version: '3.10.11'
-      - name: Build server and test platform storage
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Test platform storage
         working-directory: backend
         shell: bash
         run: |
-          mkdir -p bin
-          go build -trimpath ./cmd/server
-          go build -trimpath -ldflags="-s -w" -o bin/ ./cmd/nas-tools-db
           go test ./cmd/server ./internal/dbinit ./internal/diskusage
           go test ./internal/database -run '^Test(SharedPluginInstallation|PluginInstallationRequires|PluginConfigStorage)'
-      - name: Install package dependencies
+          go test -tags portable ./cmd/server/desktop_windows.go ./cmd/server/desktop_windows_test.go
+      - name: Build and verify desktop release
         shell: bash
         run: |
-          python -m pip install --upgrade pip
-          pip install wheel cython pyinstaller==5.7.0
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            pip install numpy==1.23.5 pyparsing==3.0.9 wxpython==4.2.0
-          fi
-          pip install -r package/requirements.txt
-      - name: Build single-file package
-        working-directory: package
-        shell: bash
-        run: |
-          export NASTOOL_CONFIG="$GITHUB_WORKSPACE/config/config.yaml"
-          vendor=$(python -c "from pathlib import Path; import setuptools; print(Path(setuptools.__file__).parent / '_vendor/pyparsing/diagram')")
-          mkdir -p "$vendor"
-          cp rely/template.jinja2 "$vendor/"
-          if [[ "$RUNNER_OS" == "Windows" ]]; then export PATH="$PWD/rely:$PATH"; fi
-          pyinstaller nas-tools.spec
-          python - 'dist/${{ matrix.binary }}' <<'PY'
-          from pathlib import Path
-          import sqlite3
-          import subprocess
-          import sys
-
-          from ruamel.yaml import YAML
-          from werkzeug.security import check_password_hash
-
-          executable = Path(sys.argv[1]).resolve()
-          config_dir = executable.parent / "config"
-          saved = None
-          for _ in range(2):
-              subprocess.run([executable, "--init-db"], check=True)
-              config = YAML(typ="safe").load((config_dir / "config.yaml").read_text(encoding="utf-8"))
-              stored = config["app"]["login_password"]
-              password = (config_dir / "config.yaml.initial-password").read_text().strip()
-              assert stored.startswith("[hash]") and check_password_hash(stored[6:], password)
-              current = stored, config["security"]["api_key"]
-              assert current[1] and (saved is None or current == saved)
-              saved = current
-          with sqlite3.connect((config_dir / "user.db").as_uri() + "?mode=ro", uri=True) as db:
-              assert db.execute("SELECT count(*) FROM GO_INITIAL_DATA_SCRIPTS").fetchone() == (8,)
-          with sqlite3.connect((config_dir / "media.db").as_uri() + "?mode=ro", uri=True) as db:
-              assert db.execute("SELECT count(*) FROM MEDIASYNC_ITEMS").fetchone() == (0,)
-              assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
-          PY
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+          package/build-standalone.sh dist/nas-tools.exe
+          node package/smoke-standalone.mjs dist/nas-tools.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: package/dist/${{ matrix.binary }}
+          name: windows
+          path: dist/nas-tools.exe
           if-no-files-found: error
 
   linux:
@@ -142,52 +98,41 @@ jobs:
           path: dist/nas-tools.linux.musl.${{ matrix.arch }}
           if-no-files-found: error
 
-  Create-release_Send-message:
+  release:
     if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     permissions:
       contents: write
     runs-on: ubuntu-latest
-    needs: [native, linux]
+    needs: [windows, linux]
     steps:
       - uses: actions/checkout@v4
-
-      - name: Release version
-        id: release_version
+        with:
+          fetch-depth: 0
+      - name: Check release version
+        id: version
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          app_version=$(cat VERSION)
-          echo "app_version=$app_version" >> $GITHUB_ENV
-      - name: Download exe and rename
-        uses: actions/download-artifact@v4
-      - name: get release_informations
-        shell: bash
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [[ "$BEFORE" =~ ^0+$ ]]; then
+            echo 'publish=true' >> "$GITHUB_OUTPUT"
+          else
+            changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- VERSION)
+            if [ "$changed" = VERSION ]; then echo 'publish=true' >> "$GITHUB_OUTPUT"; fi
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.publish == 'true'
+        with:
+          path: artifacts
+      - name: Publish verified packages
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          pwd
-          ls -all
+          version=$(cat VERSION)
           mkdir releases
-          mv ./windows/nas-tools.exe releases/nastool_win_v${{ env.app_version }}.exe
-          mv ./linux-amd64/nas-tools.linux.amd64 releases/nastool_linux_amd64_v${{ env.app_version }}
-          mv ./linux-arm64/nas-tools.linux.arm64 releases/nastool_linux_arm64_v${{ env.app_version }}
-          mv ./linux-musl-amd64/nas-tools.linux.musl.amd64 releases/nastool_linux_musl_amd64_v${{ env.app_version }}
-          mv ./linux-musl-arm64/nas-tools.linux.musl.arm64 releases/nastool_linux_musl_arm64_v${{ env.app_version }}
-          pwd
-          ls -all
-      - name: Create release
-        id: create_release
-        uses: actions/create-release@latest
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: v${{ env.app_version }}
-          release_name: v${{ env.app_version }}
-          body: ${{ github.event.commits[0].message }}
-          draft: false
-          prerelease: false
-
-      - name: Upload release asset
-        uses: dwenegar/upload-release-assets@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          release_id: ${{ steps.create_release.outputs.id }}
-          assets_path: |
-            ${{ github.workspace }}/releases/
+          cp artifacts/windows/nas-tools.exe "releases/nastool_win_v$version.exe"
+          for arch in amd64 arm64; do
+            cp "artifacts/linux-$arch/nas-tools.linux.$arch" "releases/nastool_linux_${arch}_v$version"
+            cp "artifacts/linux-musl-$arch/nas-tools.linux.musl.$arch" "releases/nastool_linux_musl_${arch}_v$version"
+          done
+          gh release create "v$version" --target "$GITHUB_SHA" --title "v$version" --generate-notes releases/*

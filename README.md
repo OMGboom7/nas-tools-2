@@ -43,6 +43,10 @@ NASTOOL_CONFIG_DIR=/path/to/config PUID=1000 PGID=1000 make production-up
 
 将目录和用户、组编号换成 NAS 上的实际值。更新分支后，使用原配置卷重新构建并启动容器。
 
+### Windows 单文件发行包
+
+在本分支的发行版本中，将 `nastool_win_v…exe` 放到原 `config/` 目录旁，双击即可启动 Go 服务并打开主页。双击通知区域图标可重新打开主页，右键菜单可查看 `config/logs/` 或退出服务。已有配置中的 `app.domain` 优先，未设置时使用实际监听端口和 HTTP 或 HTTPS。命令行参数 `--init-db` 可单独初始化数据库。
+
 ### Linux 单文件发行包
 
 下载与 NAS 处理器匹配的 `nastool_linux_amd64_v…` 或 `nastool_linux_arm64_v…`。Alpine 的 musl 标签提供相同的静态程序。将文件改名为 `nas-tools`，放在原 `config/` 目录旁，再执行：

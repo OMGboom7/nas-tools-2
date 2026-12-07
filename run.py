@@ -8,27 +8,11 @@ import warnings
 
 warnings.filterwarnings('ignore')
 
-# 运行环境判断
-is_executable = getattr(sys, 'frozen', False)
-is_windows_exe = is_executable and (os.name == "nt")
-if is_executable:
-    # 可执行文件初始化环境变量
-    config_path = os.path.join(os.path.dirname(sys.executable), "config").replace("\\", "/")
-    os.environ["NASTOOL_CONFIG"] = os.path.join(config_path, "config.yaml").replace("\\", "/")
-    os.environ["NASTOOL_LOG"] = os.path.join(config_path, "logs").replace("\\", "/")
-    try:
-        if not os.path.exists(config_path):
-            os.makedirs(config_path, exist_ok=True)
-    except Exception as err:
-        print(str(err))
-
 # Resolve the binary from the same installation before importing database clients.
 if not os.environ.get("NASTOOL_CONFIG"):
     sys.exit("请设置 NASTOOL_CONFIG 为应用配置文件路径")
 helper_name = "nas-tools-db.exe" if os.name == "nt" else "nas-tools-db"
-if is_executable:
-    db_binary = Path(sys._MEIPASS) / helper_name
-elif os.environ.get("NASTOOL_DB_BINARY"):
+if os.environ.get("NASTOOL_DB_BINARY"):
     db_binary = Path(os.environ["NASTOOL_DB_BINARY"])
 else:
     db_binary = Path(__file__).resolve().parent / "backend" / "bin" / helper_name
@@ -44,12 +28,7 @@ subprocess.run([str(db_binary), "init-db"], check=True, env=init_env)
 if sys.argv[1:] == ["--init-db"]:
     sys.exit(0)
 
-if is_windows_exe:
-    # 托盘相关库
-    import threading
-    from package.trayicon import TrayIcon, NullWriter
-
-from config import Config, run_go_helper
+from config import run_go_helper
 import log
 from web.action import WebAction
 from web.main import App
@@ -112,27 +91,8 @@ start_service()
 
 # 本地运行
 if __name__ == '__main__':
-    # Windows启动托盘
-    if is_windows_exe:
-        homepage = Config().get_config('app').get('domain')
-        if not homepage:
-            homepage = "http://localhost:%s" % str(Config().get_config('app').get('web_port'))
-        log_path = os.environ.get("NASTOOL_LOG")
-
-        sys.stdout = NullWriter()
-        sys.stderr = NullWriter()
-
-
-        def traystart():
-            TrayIcon(homepage, log_path)
-
-
-        if len(os.popen("tasklist| findstr %s" % os.path.basename(sys.executable), 'r').read().splitlines()) <= 2:
-            p1 = threading.Thread(target=traystart, daemon=True)
-            p1.start()
-
     # 初始化浏览器驱动
     init_chrome()
 
     # Flask启动
-    App.run(**get_run_config(is_windows_exe))
+    App.run(**get_run_config())

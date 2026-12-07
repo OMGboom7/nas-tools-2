@@ -899,6 +899,12 @@ func main() {
 		}
 		return
 	}
+	closeLog, err := startDesktopLog(config.ApplicationPath())
+	if err != nil {
+		slog.Error("cannot open desktop log", "error", err)
+		os.Exit(1)
+	}
+	defer closeLog()
 	shutdownSignal, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if err := runApplication(shutdownSignal); err != nil {
