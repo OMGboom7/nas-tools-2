@@ -1,30 +1,25 @@
-FROM golang:1.24-alpine AS db-builder
-WORKDIR /src
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend
+WORKDIR /build/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS builder
+WORKDIR /build/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
-COPY backend/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/nas-tools-db ./cmd/nas-tools-db
-
-FROM python:3.10.11-bullseye AS Builder
-
-ENV NASTOOL_CONFIG=/nas-tools/config/config.yaml
-ENV py_site_packages=/usr/local/lib/python3.10/site-packages
-
-RUN python -m pip install --upgrade pip setuptools==67.7.2
-RUN pip install wheel cython pyinstaller==5.7.0
-WORKDIR /nas-tools
-COPY . .
-COPY --from=db-builder /out/nas-tools-db backend/bin/nas-tools-db
-RUN pip install -r package/requirements.txt
-RUN pip install pyparsing
-RUN mkdir -p ${py_site_packages}/setuptools/_vendor/pyparsing/diagram/ \
-    && cp ./package/rely/template.jinja2 ${py_site_packages}/setuptools/_vendor/pyparsing/diagram/
-WORKDIR /nas-tools/package
-RUN pyinstaller nas-tools.spec
-RUN ./dist/nas-tools --init-db && ./dist/nas-tools --init-db && test -s ./dist/config/user.db && test -s ./dist/config/media.db
-WORKDIR /rootfs
-RUN cp /nas-tools/package/dist/nas-tools .
+WORKDIR /build
+COPY backend/cmd backend/cmd
+COPY backend/internal backend/internal
+COPY package/build-standalone.sh package/
+COPY web/backend/user.sites.bin web/backend/
+COPY config/default-category.yaml config/
+COPY scripts/sqls scripts/sqls
+COPY --from=frontend /build/frontend/dist frontend/dist
+ARG TARGETOS
+ARG TARGETARCH
+RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" sh package/build-standalone.sh /out/nas-tools
 
 FROM scratch
-
-COPY --from=Builder /rootfs/nas-tools /nas-tools
+COPY --from=builder /out/nas-tools /nas-tools

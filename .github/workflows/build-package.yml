@@ -3,7 +3,12 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - version.py
+      - VERSION
+  pull_request:
+    paths:
+      - .github/workflows/build-package.yml
+      - package/**
+      - backend/cmd/server/**
 
 jobs:
   native:
@@ -13,9 +18,6 @@ jobs:
           - runner: windows-latest
             artifact: windows
             binary: nas-tools.exe
-          - runner: ubuntu-latest
-            artifact: linux-amd64
-            binary: nas-tools.linux.amd64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -56,7 +58,6 @@ jobs:
           cp rely/template.jinja2 "$vendor/"
           if [[ "$RUNNER_OS" == "Windows" ]]; then export PATH="$PWD/rely:$PATH"; fi
           pyinstaller nas-tools.spec
-          if [[ "$RUNNER_OS" == "Linux" ]]; then mv dist/nas-tools dist/nas-tools.linux.amd64; fi
           python - 'dist/${{ matrix.binary }}' <<'PY'
           from pathlib import Path
           import sqlite3
@@ -90,50 +91,70 @@ jobs:
           path: package/dist/${{ matrix.binary }}
           if-no-files-found: error
 
-  container:
+  linux:
     strategy:
+      fail-fast: false
       matrix:
-        include:
-          - artifact: linux-arm64
-            platform: linux/arm64
-            dockerfile: package/builder/Dockerfile
-            binary: nas-tools.linux.arm64
-          - artifact: linux-musl-amd64
-            platform: linux/amd64
-            dockerfile: package/builder/alpine.Dockerfile
-            binary: nas-tools.linux.musl.amd64
-          - artifact: linux-musl-arm64
-            platform: linux/arm64
-            dockerfile: package/builder/alpine.Dockerfile
-            binary: nas-tools.linux.musl.arm64
-    runs-on: ubuntu-latest
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
-          submodules: recursive
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - name: Build single-file package
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build standalone release
         run: |
-          docker buildx build --platform ${{ matrix.platform }} --file ${{ matrix.dockerfile }} --output type=local,dest=./rootfs .
-          mv rootfs/nas-tools rootfs/${{ matrix.binary }}
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+          package/build-standalone.sh "dist/nas-tools.linux.${{ matrix.arch }}"
+      - name: Verify existing and fresh installations
+        run: node package/smoke-standalone.mjs "dist/nas-tools.linux.${{ matrix.arch }}"
+      - name: Verify the same static executable on Alpine
+        run: |
+          cp "dist/nas-tools.linux.${{ matrix.arch }}" "dist/nas-tools.linux.musl.${{ matrix.arch }}"
+          docker run --rm --network none --mount "type=bind,source=$PWD/dist,target=/dist,readonly" alpine:3.24 sh -ec '
+            mkdir /tmp/install
+            cp "/dist/nas-tools.linux.musl.$1" /tmp/install/nas-tools
+            cd /
+            /tmp/install/nas-tools --init-db
+            test -s /tmp/install/config/user.db && test -s /tmp/install/config/media.db
+            /tmp/install/nas-tools &
+            server=$!
+            trap "kill $server 2>/dev/null || true" EXIT
+            for i in $(seq 1 60); do /tmp/install/nas-tools healthcheck && break; sleep 1; done
+            /tmp/install/nas-tools healthcheck
+            wget -qO- http://localhost:3000/ | grep -iq "<!doctype html"
+          ' sh "${{ matrix.arch }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: rootfs/${{ matrix.binary }}
+          name: linux-${{ matrix.arch }}
+          path: dist/nas-tools.linux.${{ matrix.arch }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-musl-${{ matrix.arch }}
+          path: dist/nas-tools.linux.musl.${{ matrix.arch }}
           if-no-files-found: error
 
   Create-release_Send-message:
-    permissions: write-all
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
-    needs: [native, container]
+    needs: [native, linux]
     steps:
       - uses: actions/checkout@v4
 
       - name: Release version
         id: release_version
         run: |
-          app_version=$(cat version.py |sed -ne "s/APP_VERSION\s=\s'v\(.*\)'/\1/gp")
+          app_version=$(cat VERSION)
           echo "app_version=$app_version" >> $GITHUB_ENV
       - name: Download exe and rename
         uses: actions/download-artifact@v4

@@ -127,13 +127,20 @@ func serveApplication(ctx context.Context, cfg config.Config, control *lifecycle
 	return nil
 }
 
-func runApplication(ctx context.Context, cfg config.Config) error {
+func runApplication(ctx context.Context) error {
 	path, err := executablePath()
 	if err != nil {
 		return err
 	}
-	control := &lifecycle{restart: make(chan struct{}), update: func(ctx context.Context) (bool, error) { return maintenance.Update(ctx, cfg.ApplicationConfigPath) }}
-	if err := serveApplication(ctx, cfg, control); err != nil {
+	control := &lifecycle{restart: make(chan struct{}), update: func(ctx context.Context) (bool, error) { return maintenance.Update(ctx, config.ApplicationPath()) }}
+	err = withInstallationAssets(func() error {
+		cfg, err := config.FromEnv()
+		if err != nil {
+			return err
+		}
+		return serveApplication(ctx, cfg, control)
+	})
+	if err != nil {
 		return err
 	}
 	// At this point the HTTP response has drained, workers have stopped,

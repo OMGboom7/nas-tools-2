@@ -37,6 +37,8 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-07 Linux 的四个单文件发布名现由两个静态 Go 程序提供。AMD64、ARM64 各构建一次，同架构的常规与 musl 版本使用相同字节。发行包内置 React、站点目录、默认分类和初始化脚本，保留程序旁的 `config/`、显式 `NASTOOL_CONFIG` 以及 `--init-db`。本机以同一打包入口生成宿主版本，在空 PATH 下使用新、旧两套临时数据库各启动两次，验证了登录、React 资源、健康检查和两份升级前 SQLite 备份。两份最终 ELF 又分别在断网 Linux 虚拟机中通过首次初始化、两轮新旧账户登录、React 页面、健康检查、重启与数据库备份完整性检查。ARM64 原生运行，AMD64 使用 Rosetta 翻译。原生 AMD64 机器与实际 NAS 仍待验收。Windows 单文件与托盘仍走 PyInstaller。
+
 默认 Docker 构建、Compose 和镜像发布工作流已切换到 Go 服务与 React 静态资源。容器从原配置卷读取账号、数据库和 Web 端口，按 PUID、PGID 和 UMASK 启动。发布工作流为 Alpine、Debian 的 AMD64 和 ARM64 镜像分别执行断网启动、健康检查和配置卷重启验证。四个生产组合、独立发行包以及真实 NAS 的升级和回退仍需验收。下方 ARM64 运行记录来自此前的候选镜像。
 
 2026-12-07 Go HTTP 服务已移除通用 Flask 反向代理及其目标地址字段。独立和混合部署使用相同的本地路由，经过认证检查后，未匹配的 API 请求由 Go 返回 JSON 404。已有部署的 `NASTOOL_LEGACY_URL` 环境设置仍参与后台任务归属判断。生产镜像还需切换启动方式并移除旧执行器。

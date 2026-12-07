@@ -40,6 +40,10 @@ import (
 )
 
 func main() {
+	if err := configureInstallation(); err != nil {
+		slog.Error("installation configuration failed", "error", err)
+		os.Exit(1)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "legacy-web-args" {
 		ipv4 := len(os.Args) == 3 && os.Args[2] == "ipv4"
 		if len(os.Args) != 2 && !ipv4 {
@@ -872,9 +876,12 @@ func main() {
 		return
 	}
 	if len(os.Args) > 1 {
-		if (os.Args[1] == "init-db" || os.Args[1] == "init-data") && len(os.Args) == 2 {
-			path := config.ApplicationPath()
-			if err := dbinit.Run(path, os.Args[1]); err != nil {
+		if (os.Args[1] == "init-db" || os.Args[1] == "--init-db" || os.Args[1] == "init-data") && len(os.Args) == 2 {
+			command := os.Args[1]
+			if command == "--init-db" {
+				command = "init-db"
+			}
+			if err := withInstallationAssets(func() error { return dbinit.Run(config.ApplicationPath(), command) }); err != nil {
 				slog.Error(os.Args[1], "error", err)
 				os.Exit(1)
 			}
@@ -892,15 +899,9 @@ func main() {
 		}
 		return
 	}
-	cfg, err := config.FromEnv()
-	if err != nil {
-		slog.Error("invalid configuration", "error", err)
-		os.Exit(1)
-	}
-
 	shutdownSignal, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if err := runApplication(shutdownSignal, cfg); err != nil {
+	if err := runApplication(shutdownSignal); err != nil {
 		slog.Error("server lifecycle failed", "error", err)
 		os.Exit(1)
 	}

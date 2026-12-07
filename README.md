@@ -43,6 +43,18 @@ NASTOOL_CONFIG_DIR=/path/to/config PUID=1000 PGID=1000 make production-up
 
 将目录和用户、组编号换成 NAS 上的实际值。更新分支后，使用原配置卷重新构建并启动容器。
 
+### Linux 单文件发行包
+
+下载与 NAS 处理器匹配的 `nastool_linux_amd64_v…` 或 `nastool_linux_arm64_v…`。Alpine 的 musl 标签提供相同的静态程序。将文件改名为 `nas-tools`，放在原 `config/` 目录旁，再执行：
+
+```sh
+chmod +x ./nas-tools
+./nas-tools --init-db
+./nas-tools
+```
+
+这套发行方式适用于本迁移分支构建的版本。构建命令为 `make frontend-install frontend-build` 和 `package/build-standalone.sh ./build/nas-tools`。程序内置 React 页面、站点目录、默认分类和初始化脚本。首次使用的管理员密码保存在 `config/config.yaml.initial-password`。使用已有配置可设置 `NASTOOL_CONFIG` 指向原文件。按需使用的 FFmpeg、Rclone、Chromium 等外部工具需安装在运行主机。
+
 ### 2、本地运行
 从源码运行需要 Go 1.24.4 或更新版本、Node.js 22 和 Make。在仓库根目录执行：
 
