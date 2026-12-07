@@ -214,6 +214,17 @@ export type BusinessDelivery = { id: string; eventId: string; channelId: number;
 export type BusinessEvent = { id: string; kind: string; reference: string; title: string; text: string; created: string; deliveries: BusinessDelivery[] };
 export type SystemMessage = { id: string; title: string; content: string; time: string };
 
+export type RuntimeLogEntry = { time: string; level: string; source: string; text: string };
+
+export async function getRuntimeLogs(token: string, signal: AbortSignal): Promise<RuntimeLogEntry[]> {
+  const response = await fetch("/api/v1/system/logs", { headers: { Authorization: token }, cache: "no-store", signal });
+  const result = await readResponse<RuntimeLogEntry[]>(response);
+  if (!result.success || result.code !== 0 || !Array.isArray(result.data)) {
+    throw new ApiError(result.message || "运行日志暂时不可用", result.code);
+  }
+  return result.data;
+}
+
 export async function getSystemMessages(token: string, signal?: AbortSignal): Promise<SystemMessage[]> {
   const response = await fetch("/api/v1/notifications/center", { headers: { Authorization: token }, signal });
   const result = await readResponse<SystemMessage[]>(response);

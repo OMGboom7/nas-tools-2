@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { RuntimeLogs } from "./RuntimeLogs";
 import { ApiError, getSystemMessages, type SystemMessage } from "../api/client";
 
 export function SystemMessageCenter({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
@@ -32,6 +33,7 @@ export function SystemMessageCenter({ token, onSessionExpired }: { token: string
 
   return <section className="notification-receipt-panel" aria-label="系统消息">
     <h1>系统消息</h1>
+    <RuntimeLogs token={token} onSessionExpired={onSessionExpired} />
     {error && <p role="alert">{error}</p>}
     {!error && !messages && <p>正在读取系统消息…</p>}
     {messages?.length === 0 && <p>暂无系统消息</p>}

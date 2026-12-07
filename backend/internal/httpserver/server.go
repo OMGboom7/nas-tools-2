@@ -1073,6 +1073,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("/api/v1/open-subtitles/", nativeOpenSubtitles.manage)
 	progress := taskProgressAPI{organizer: &organizer, media: mediaSync, login: nativeSiteLogin, search: searchRuns, auth: nativeAuth}
 	mux.HandleFunc("POST /api/v1/system/progress", progress.poll)
+	logs := runtimeLogAPI{auth: nativeAuth, log: cfg.RunLog}
+	mux.HandleFunc("GET /api/v1/system/logs", logs.snapshot)
+	mux.HandleFunc("GET /stream-logging", logs.stream)
 	mux.HandleFunc("GET /stream-progress", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("type") == "mediasync" {
 			mediaSync.streamProgress(w, r)

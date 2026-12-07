@@ -33,6 +33,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/pluginpage"
 	"github.com/0xforee/nas-tools/backend/internal/recognitioncache"
 	"github.com/0xforee/nas-tools/backend/internal/rsstaskconfig"
+	"github.com/0xforee/nas-tools/backend/internal/runlog"
 	"github.com/0xforee/nas-tools/backend/internal/searchresults"
 	"github.com/0xforee/nas-tools/backend/internal/sitestats"
 	"github.com/0xforee/nas-tools/backend/internal/torrenttransfer"
@@ -907,7 +908,8 @@ func main() {
 		}
 		return
 	}
-	closeLog, err := startDesktopLog(config.ApplicationPath())
+	journal := runlog.New()
+	closeLog, err := startServiceLog(config.ApplicationPath(), journal)
 	if err != nil {
 		slog.Error("cannot open desktop log", "error", err)
 		os.Exit(1)
@@ -915,7 +917,7 @@ func main() {
 	defer closeLog()
 	shutdownSignal, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if err := runApplication(shutdownSignal); err != nil {
+	if err := runApplication(shutdownSignal, journal); err != nil {
 		slog.Error("server lifecycle failed", "error", err)
 		os.Exit(1)
 	}

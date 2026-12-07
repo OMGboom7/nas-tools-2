@@ -5,9 +5,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+
+	"github.com/0xforee/nas-tools/backend/internal/runlog"
 )
 
 type Config struct {
+	RunLog                *runlog.Buffer
 	Address               string
 	FrontendDist          string
 	ApplicationConfigPath string

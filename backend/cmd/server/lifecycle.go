@@ -16,6 +16,7 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/config"
 	"github.com/0xforee/nas-tools/backend/internal/httpserver"
 	"github.com/0xforee/nas-tools/backend/internal/maintenance"
+	"github.com/0xforee/nas-tools/backend/internal/runlog"
 )
 
 type lifecycle struct {
@@ -102,6 +103,9 @@ func serveApplication(ctx context.Context, cfg config.Config, control *lifecycle
 		case <-control.restart:
 		}
 		cancel()
+		if cfg.RunLog != nil {
+			cfg.RunLog.Close()
+		}
 		drain, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
 		shutdown <- server.Shutdown(drain)
@@ -129,7 +133,7 @@ func serveApplication(ctx context.Context, cfg config.Config, control *lifecycle
 	return nil
 }
 
-func runApplication(ctx context.Context) error {
+func runApplication(ctx context.Context, journal *runlog.Buffer) error {
 	path, err := executablePath()
 	if err != nil {
 		return err
@@ -140,6 +144,7 @@ func runApplication(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		cfg.RunLog = journal
 		return serveApplication(ctx, cfg, control)
 	})
 	if err != nil {

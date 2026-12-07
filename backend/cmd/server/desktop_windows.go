@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/0xforee/nas-tools/backend/internal/config"
+	"github.com/0xforee/nas-tools/backend/internal/runlog"
 	"github.com/lxn/win"
 	"golang.org/x/sys/windows"
 )
@@ -26,7 +27,7 @@ const (
 	closeApp  = 3
 )
 
-func startDesktopLog(path string) (func(), error) {
+func startServiceLog(path string, logs *runlog.Buffer) (func(), error) {
 	dir := filepath.Join(filepath.Dir(path), "logs")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
@@ -36,7 +37,7 @@ func startDesktopLog(path string) (func(), error) {
 		return nil, err
 	}
 	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(f, nil)))
+	slog.SetDefault(slog.New(logs.Capture(slog.NewTextHandler(f, nil))))
 	return func() { slog.SetDefault(previous); f.Close() }, nil
 }
 
