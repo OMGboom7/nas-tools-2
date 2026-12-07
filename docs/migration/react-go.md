@@ -5,10 +5,10 @@
 ## 当前结构
 
 - `frontend/`：React、TypeScript 和 Vite 前端。
-- `backend/`：Go API 服务与迁移网关。
-- `web/`、`app/`：迁移期间继续运行的 Python 旧系统。
+- `backend/`：Go API 服务和后台任务。
+- `web/`、`app/`：待清理的历史实现和资源。
 
-浏览器在开发环境中访问 React 的 `5173` 端口。Vite 默认把 API、旧表单命令和进度流转给本机 `3001` 端口上的 Go 服务。Go 默认独立运行。使用旧生产镜像时，容器显式指定内部 Flask 地址以启用兼容模式。
+浏览器在开发环境中访问 React 的 `5173` 端口。Vite 默认把 API、旧表单命令和进度流转给本机 `3001` 端口上的 Go 服务。Go 默认独立运行。生产镜像同样使用独立 Go 服务。
 
 ## 本地启动
 
@@ -38,14 +38,12 @@ Go 服务支持以下环境变量：
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
 | `NASTOOL_GO_ADDRESS` | 独立服务读取 `app.web_host`、`app.web_port`，开发命令和过渡服务默认 `:3001` | 覆盖 Go 监听地址。独立服务仍按 `app.ssl_cert`、`app.ssl_key` 启用 HTTPS |
-| `NASTOOL_LEGACY_URL` | 空 | 显式设置 Flask 地址启用过渡模式 |
-| `NASTOOL_DISABLE_LEGACY` | 由旧服务地址决定 | `true` 强制独立运行；`false` 启用兼容，未指定地址时使用 `http://127.0.0.1:3000` |
+| `NASTOOL_LEGACY_URL` | 空 | 历史混合部署的任务归属标识 |
+| `NASTOOL_DISABLE_LEGACY` | 生产镜像为 `true` | Go 进程独立持有后台任务 |
 | `NASTOOL_GO_ORIGIN` | `http://127.0.0.1:3001` | Vite 开发服务连接的 Go 源站 |
 | `NASTOOL_FRONTEND_DIST` | 空 | React 构建产物目录；设置后由 Go 托管前端 |
 | `NASTOOL_CONFIG` | `/config/config.yaml` | Go 使用的配置路径，数据库位于同目录；`make backend-dev` 默认使用仓库内的 `.nastool-dev/config.yaml` |
-| `NASTOOL_BROWSER_BINARY` | `auto` | Go-only 进程使用的 Chromium／Chrome 可执行文件；自动查找系统安装，不下载驱动、不读取日常浏览器资料。候选镜像为 `/usr/bin/chromium`；找不到或不能启动时明确失败，路径存在不代表运行健康。见 [浏览器运行时](browser-runtime.md) |
-| `NASTOOL_UI_MODE` | `legacy`（生产镜像为 `react`） | 容器入口模式；`react` 启动 Go 公网关，`legacy` 直接暴露 Flask |
-| `NASTOOL_LEGACY_PORT` | `3002` | React 模式下 Flask 的容器内部监听端口 |
+| `NASTOOL_BROWSER_BINARY` | `auto` | Go-only 进程使用的 Chromium／Chrome 可执行文件；自动查找系统安装，不下载驱动、不读取日常浏览器资料。生产镜像为 `/usr/bin/chromium`；找不到或不能启动时明确失败，路径存在不代表运行健康。见 [浏览器运行时](browser-runtime.md) |
 
 ## 迁移规则
 
@@ -71,48 +69,22 @@ Go 服务支持以下环境变量：
 
 ## 生产部署与回退
 
-新架构使用独立的多阶段镜像定义 `docker/production.Dockerfile`：Node 阶段构建 React，Go 阶段生成静态网关二进制，最终 Python Alpine 镜像只保留运行产物和旧服务依赖。本地配置文件、Git 元数据、依赖目录和构建产物均通过 `.dockerignore` 排除，不会意外打包进镜像。
+从本分支构建并启动：
 
-构建并启动：
-
-```bash
+```sh
 make production-build
 make production-up
 ```
 
-也可以直接执行：
+`docker/Dockerfile` 构建 React、Go 服务和原生语音工具。默认运行层为 Alpine。Debian 变体的构建命令为 `docker build -f docker/Dockerfile --build-arg NASTOOL_DISTRO=debian -t nas-tools:local-debian .`。两种镜像都由 Go 监听原配置中的 Web 地址，读取同目录的 SQLite 数据库，并在同一进程中提供 React、兼容 API 和后台任务。旧的生产与候选构建文件名仍指向同一份定义。
 
-```bash
-docker compose -f docker/compose.react-go.yml up -d --build
-```
+1. 升级前，记录当前运行镜像的摘要和容器挂载，停止旧执行器，备份整个配置卷。保留配置中的媒体路径、下载目录以及 TLS 证书和密钥的容器内路径。需要回退媒体文件操作的部署应另有媒体卷快照。
+2. 从仓库运行 Compose 时，`NASTOOL_CONFIG_DIR` 默认指向仓库的 `config/`。已有数据应显式指定到原卷目录。`NASTOOL_WEB_PORT` 应与 `app.web_port` 一致，`NASTOOL_HOST_PORT` 指定发布到宿主机的端口，均默认为 3000。
+3. Go 默认以 UID/GID `911:911`、文件掩码 `022` 运行。沿用旧安装时，请设置原来的 `PUID`、`PGID` 和 `UMASK`，并确认该身份可以读写配置卷及需要整理的媒体目录。镜像启动时保留挂载文件的属主。
+4. 初次安装从 `/config/config.yaml.initial-password` 读取管理员初始密码。原有安装使用既有凭据。健康检查访问 `/api/v1/health`，Go 根据配置选择 HTTP 或 HTTPS。
+5. 回退时先停止新容器，保留当前卷副本，再用升级前的完整备份和记录的旧镜像摘要启动。升级后的新增下载、整理和配置修改要单独核对。
 
-React 模式的进程与端口关系如下：
-
-```text
-宿主机/浏览器 -> Go :配置中的 app.web_port（默认 3000）
-                         -> React 静态文件
-                         -> 已迁移的 Go API
-                         -> Flask 127.0.0.1:3002（兼容 API）
-```
-
-上线前应确认：
-
-1. `/config/config.yaml` 已挂载，并且 `app.web_port` 与 compose 暴露端口一致。
-2. 升级时重新构建或拉取完整镜像，并使用原配置卷重新创建容器。
-3. React + Go 容器入口当前提供 HTTP；如使用 HTTPS，应在 Nginx、Caddy 或其他反向代理终止 TLS。Flask 配置中的 `ssl_cert` 和 `ssl_key` 在内部兼容模式下不会启用。
-4. 健康检查访问 `GET /api/v1/health`；Flask 兼容服务必须先就绪，Go 服务随后才会对外标记为可用。
-
-如需立即回退旧界面，将 compose 中的环境变量改为：
-
-```yaml
-NASTOOL_UI_MODE: legacy
-```
-
-然后重新创建容器。Go 服务会停止接管请求，Flask 恢复监听配置中的原 Web 端口；配置数据库和媒体目录无需迁移。回到 React 时将值恢复为 `react` 即可。不要把 `NASTOOL_LEGACY_PORT` 设置为外部 Web 端口，否则两个服务会发生端口冲突。
-
-默认 React 过渡镜像将“磁盘空间释放”交给 Go。容器中的两个服务会按本机 Flask 端口选择同一个执行者。原安装记录、查重目录、缓存和“立即运行一次”配置沿用。管理员可从插件页查看运行结果。切回旧界面前请等正在执行的查重完成，已经进入 Go 队列的任务在重新启用 Go 后接续。单独运行旧界面或使用独立的旧后端地址时，仍使用原插件执行方式。
-
-同一部署中的“馒头大包监控”也由 Go 运行。已安装并启用插件时，原订阅地址继续使用端口 8001 和路径 `/rss_pub.xml`。卸载或停用会释放监听端口。单独运行旧界面或连接独立旧后端时，由原部署提供订阅地址。
+构建完成后，可运行 `docker/smoke-production.sh nas-tools:react-go`。脚本创建独立配置卷，在断网容器中检查启动身份、媒体工具和健康状态，重启并核对配置和初始凭据，退出时清理本次测试资源。
 
 ## 已迁移的 Go 接口
 

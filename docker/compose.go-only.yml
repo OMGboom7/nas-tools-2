@@ -2,7 +2,7 @@ services:
   nas-tools-go-only:
     build:
       context: ..
-      dockerfile: docker/go-only.Dockerfile
+      dockerfile: docker/Dockerfile
     image: nas-tools:go-only-candidate
     ports:
       - "${NASTOOL_WEB_PORT:-3000}:${NASTOOL_WEB_PORT:-3000}"

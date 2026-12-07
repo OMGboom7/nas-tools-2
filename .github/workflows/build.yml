@@ -1,117 +1,79 @@
-name: NAStool Docker
+name: NAS Tools Docker
 on:
   workflow_dispatch:
   push:
     paths:
-      - version.py
+      - VERSION
+
+permissions:
+  contents: read
 
 jobs:
-  alpine:
-    runs-on: ubuntu-latest
-    name: Build Docker Image (Alpine)
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [alpine, debian]
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     steps:
-      -
-        name: Checkout
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      -
-        name: Release version
-        id: release_version
-        run: |
-          app_version=$(cat version.py |sed -ne "s/APP_VERSION\s=\s'v\(.*\)'/\1/gp")
-          echo "app_version=${app_version}" >> $GITHUB_ENV
-
-      - name: Docker metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: |
-            ${{ secrets.DOCKER_USERNAME }}/nas-tools
-          tags: |
-            type=raw,value=${{ env.app_version }}
-            type=raw,value=latest
-
-      -
-        name: Set Up QEMU
-        uses: docker/setup-qemu-action@v3
-
-      -
-        name: Set Up Buildx
-        uses: docker/setup-buildx-action@v3
-
-      -
-        name: Login DockerHub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - 
-        name: Build Image
-        uses: docker/build-push-action@v5
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v5
         with:
           context: .
           file: docker/Dockerfile
-          platforms: |
-            linux/amd64
-            linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-
-  debian:
-    runs-on: ubuntu-latest
-    name: Build Docker Image (Debian)
-    steps:
-      -
-        name: Checkout
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      -
-        name: Release version
-        id: release_version
-        run: |
-          app_version=$(cat version.py |sed -ne "s/APP_VERSION\s=\s'v\(.*\)'/\1/gp")
-          echo "app_version=${app_version}-debian" >> $GITHUB_ENV
-
-      - name: Docker metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: |
-            ${{ secrets.DOCKER_USERNAME }}/nas-tools
-          tags: |
-            type=raw,value=${{ env.app_version }}
-            type=raw,value=debian
-
-      -
-        name: Set Up QEMU
-        uses: docker/setup-qemu-action@v3
-
-      -
-        name: Set Up Buildx
-        uses: docker/setup-buildx-action@v3
-
-      -
-        name: Login DockerHub
-        uses: docker/login-action@v3
+          platforms: linux/${{ matrix.arch }}
+          build-args: NASTOOL_DISTRO=${{ matrix.distribution }}
+          load: true
+          tags: nas-tools:verify
+          cache-from: type=gha,scope=${{ matrix.distribution }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.distribution }}-${{ matrix.arch }}
+      - run: docker/smoke-production.sh nas-tools:verify
+      - uses: docker/login-action@v3
+        if: github.ref_name == github.event.repository.default_branch
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
-
-      - 
-        name: Build Image
-        uses: docker/build-push-action@v5
+      - name: Push verified platform image
+        if: github.ref_name == github.event.repository.default_branch
+        env:
+          REPOSITORY: ${{ secrets.DOCKER_USERNAME }}/nas-tools
+          VARIANT: ${{ matrix.distribution }}-${{ matrix.arch }}
+        run: |
+          image="$REPOSITORY:build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$VARIANT"
+          docker tag nas-tools:verify "$image"
+          docker push "$image"
+          docker inspect --format '{{index .RepoDigests 0}}' "$image" > "$VARIANT.txt"
+      - uses: actions/upload-artifact@v4
+        if: github.ref_name == github.event.repository.default_branch
         with:
-          context: .
-          file: docker/debian.Dockerfile
-          platforms: |
-            linux/amd64
-            linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          name: image-${{ matrix.distribution }}-${{ matrix.arch }}
+          path: ${{ matrix.distribution }}-${{ matrix.arch }}.txt
+
+  publish:
+    needs: verify
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: digests
+          merge-multiple: true
+      - name: Publish verified multi-platform images
+        env:
+          REPOSITORY: ${{ secrets.DOCKER_USERNAME }}/nas-tools
+        run: |
+          version=$(cat VERSION)
+          for variant in alpine debian; do
+            if [ "$variant" = alpine ]; then latest=latest; tag=$version; else latest=debian; tag=$version-debian; fi
+            docker buildx imagetools create --tag "$REPOSITORY:$latest" --tag "$REPOSITORY:$tag" \
+              "$(cat "digests/$variant-amd64.txt")" "$(cat "digests/$variant-arm64.txt")"
+          done

@@ -28,7 +28,7 @@ frontend-build:
 	cd frontend && npm run build
 
 production-build:
-	docker build -f docker/production.Dockerfile -t nas-tools:react-go .
+	docker build -f docker/Dockerfile -t nas-tools:react-go .
 
 production-up:
 	docker compose -f docker/compose.react-go.yml up -d --build
@@ -37,7 +37,7 @@ production-down:
 	docker compose -f docker/compose.react-go.yml down
 
 go-only-build:
-	docker build -f docker/go-only.Dockerfile -t nas-tools:go-only-candidate .
+	docker build -f docker/Dockerfile -t nas-tools:go-only-candidate .
 
 python-exit-status:
 	./scripts/check-python-exit.sh

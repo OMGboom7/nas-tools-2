@@ -1,77 +1,21 @@
-## 特点
+# NAS Tools 容器部署
 
-- 基于alpine实现，镜像体积小；
+从当前分支构建并运行 Go 后端和 React 前端：
 
-- 镜像层数少；
-
-- 支持 amd64/arm64 架构；
-
-- 应用代码和 Go 数据库初始化程序随镜像一起更新；
-
-- 可以以非root用户执行任务，降低程序权限和潜在风险；
-
-- 可以设置文件掩码权限umask。
-
-- 集成完全插件（no authentication required）
-
-## 创建
-
-**注意**
-
-- 媒体目录的设置必须符合 [配置说明](https://github.com/0xforee/nas-tools#%E9%85%8D%E7%BD%AE) 的要求。
-
-- umask含义详见：http://www.01happy.com/linux-umask-analyze 。
-
-- 创建后请根据 [配置说明](https://github.com/0xforee/nas-tools#%E9%85%8D%E7%BD%AE) 及该文件本身的注释，修改`config/config.yaml`，修改好后再重启容器，最后访问`http://<ip>:<web_port>`。
-
-**docker cli**
-
-```
-docker run -d \
-    --name nas-tools \
-    --hostname nas-tools \
-    -p 3000:3000   `# 默认的webui控制端口` \
-    -v $(pwd)/config:/config  `# 冒号左边请修改为你想在主机上保存配置文件的路径` \
-    -v /你的媒体目录:/你想设置的容器内能见到的目录    `# 媒体目录，多个目录需要分别映射进来` \
-    -e PUID=0     `# 想切换为哪个用户来运行程序，该用户的uid，详见下方说明` \
-    -e PGID=0     `# 想切换为哪个用户来运行程序，该用户的gid，详见下方说明` \
-    -e UMASK=000  `# 掩码权限，默认000，可以考虑设置为022` \
-    0xforee/nas-tools
+```sh
+make production-build
+NASTOOL_CONFIG_DIR=/path/to/config PUID=1000 PGID=1000 make production-up
 ```
 
+将上面的目录和数字换成 NAS 上实际使用的配置目录、UID 和 GID。已有媒体库还应在 `docker/compose.react-go.yml` 中添加原下载和媒体卷挂载，保持容器内路径一致。默认 Web 端口为 3000。使用原有证书时，Go 从配置的证书与私钥路径提供 HTTPS。
 
-**docker-compose**
+| 参数 | 默认值 | 用途 |
+| --- | --- | --- |
+| `PUID`、`PGID` | `911`、`911` | 运行服务的身份。已有卷应使用能读取配置并写入数据库、媒体目录的身份。 |
+| `UMASK` | `022` | 创建文件时使用的权限掩码。 |
+| `NASTOOL_CONFIG_DIR` | `../config` | 本地构建的 Compose 服务绑定到 `/config` 的宿主机目录，相对路径从 Compose 文件所在目录解析。 |
+| `NASTOOL_HOST_PORT`、`NASTOOL_WEB_PORT` | `3000`、`3000` | 宿主机发布端口、容器内的 Web 端口。容器端口应匹配 `app.web_port`。 |
 
-新建`docker-compose.yaml`文件如下，并以命令`docker-compose up -d`启动。
+首次登录使用 `admin` 和配置卷中的 `config.yaml.initial-password`。升级和回退请参照[生产部署说明](../docs/migration/react-go.md#生产部署与回退)。
 
-```
-version: "3"
-services:
-  nas-tools:
-    image: 0xforee/nas-tools:latest
-    ports:
-      - 3000:3000        # 默认的webui控制端口
-    volumes:
-      - ./config:/config   # 冒号左边请修改为你想保存配置的路径
-      - /你的媒体目录:/你想设置的容器内能见到的目录   # 媒体目录，多个目录需要分别映射进来，需要满足配置文件说明中的要求
-    environment: 
-      - PUID=0    # 想切换为哪个用户来运行程序，该用户的uid
-      - PGID=0    # 想切换为哪个用户来运行程序，该用户的gid
-      - UMASK=000 # 掩码权限，默认000，可以考虑设置为022
-    restart: always
-    network_mode: bridge
-    hostname: nas-tools
-    container_name: nas-tools
-```
-
-## 后续如何更新
-
-保留原有配置和媒体卷。使用 Compose 部署时，在部署目录运行 `docker compose pull` 和 `docker compose up -d`，以新镜像重新创建服务。从本分支构建时，在仓库根目录执行 `make production-up`。
-
-## 关于PUID/PGID的说明
-
-- 如在使用诸如emby、jellyfin、plex、qbittorrent、transmission、deluge、jackett、sonarr、radarr等等的docker镜像，请保证创建本容器时的PUID/PGID和它们一样。
-
-- 在docker宿主上，登陆媒体文件所有者的这个用户，然后分别输入`id -u`和`id -g`可获取到uid和gid，分别设置为PUID和PGID即可。
-
-- `PUID=0` `PGID=0`指root用户，它拥有最高权限，若你的媒体文件的所有者不是root，不建议设置为`PUID=0` `PGID=0`。
+正式发布后，Alpine 镜像使用版本号和 `latest` 标签，Debian 镜像使用带 `-debian` 的版本号和 `debian` 标签。部署当前迁移分支请使用本地构建的镜像。

@@ -4,10 +4,7 @@
 
 本地开发时，在两个终端分别运行 `make backend-dev` 和 `make frontend-dev`。Go 默认独立运行，新安装使用管理员账户 `admin`，首次登录密码保存在 `.nastool-dev/config.yaml.initial-password`。
 
-新架构生产镜像可通过 `make production-build` 构建，或使用 `make production-up` 启动。该镜像由 Go 接管外部 Web 端口并托管 React，Python 服务仅在容器内部提供兼容接口；部署与回退步骤见 [生产切换说明](docs/migration/react-go.md#生产部署与回退)。
-
-另有不含 Python 的 Go-only 候选镜像（`make go-only-build`），用于迁移回归测试。它对尚未迁移的接口明确报错，目前不能替代完整生产镜像；覆盖范围和使用限制见 [Python 退出计划](docs/migration/python-exit.md)。
-
+本分支的生产镜像由 Go 提供 API、后台任务和 React 界面。运行 `make production-build` 构建，或用 `make production-up` 在本地启动。存量 NAS 的挂载、权限和回退步骤见[生产部署与回退](docs/migration/react-go.md#生产部署与回退)。
 
 [![GitHub stars](https://img.shields.io/github/stars/0xforee/nas-tools?style=plastic)](https://github.com/0xforee/nas-tools/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/0xforee/nas-tools?style=plastic)](https://github.com/0xforee/nas-tools/network/members)
@@ -40,22 +37,25 @@ TG 通知频道：https://t.me/ntolder_notify
 ## 安装
 ### 1、Docker
 ```
-docker pull 0xforee/nas-tools:latest
+NASTOOL_CONFIG_DIR=/path/to/config PUID=1000 PGID=1000 make production-up
 ```
 教程见 [这里](docker/readme.md) 。
 
-更新时拉取新镜像，使用原配置卷重新创建容器。
+将目录和用户、组编号换成 NAS 上的实际值。更新分支后，使用原配置卷重新构建并启动容器。
 
 ### 2、本地运行
-兼容启动器需要 Python 3.10、Go 1.24 或更新版本和 Make。从本项目源码目录构建与当前版本匹配的数据库初始化程序：
+从源码运行需要 Go 1.24.4 或更新版本、Node.js 22 和 Make。在仓库根目录执行：
+
+```sh
+make frontend-install frontend-build backend-build
+export NASTOOL_CONFIG="$PWD/.nastool-dev/config.yaml"
+export NASTOOL_FRONTEND_DIST="$PWD/frontend/dist"
+export NASTOOL_SITE_CATALOG="$PWD/web/backend/user.sites.bin"
+export NASTOOL_DEFAULT_CATEGORY="$PWD/config/default-category.yaml"
+export NASTOOL_INIT_SQL_DIR="$PWD/scripts/sqls"
+./backend/bin/nas-tools-go
 ```
-git submodule update --init --recursive
-make db-build
-python3 -m pip install cython
-python3 -m pip install -r requirements.txt
-export NASTOOL_CONFIG="/xxx/config/config.yaml"
-nohup python3 run.py & 
-```
+
 ## 常见问题
 请参考 [常见问题](Q&A.md)
 
