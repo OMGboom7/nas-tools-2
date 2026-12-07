@@ -23,8 +23,8 @@ type Metadata struct {
 var (
 	leadingGroup    = regexp.MustCompile(`^\s*(?:\[[^\]]+\]|【[^】]+】)\s*`)
 	mediaExtension  = regexp.MustCompile(`(?i)\.(?:mkv|mp4|avi|mov|wmv|ts|m2ts|iso|rmvb|flv|webm)$`)
-	yearToken       = regexp.MustCompile(`(?:^|[ ._\[(])((?:19|20)[0-9]{2})`)
-	resolutionToken = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])((?:[0-9]{3,4}[pi])|[248]k)(?:[^a-z0-9]|$)`)
+	yearToken       = regexp.MustCompile(`(?:^|[ ._\[(])((?:19|20)[0-9]{2})(?:-(?:19|20)[0-9]{2})?`)
+	resolutionToken = regexp.MustCompile(`(?i)(?:\[|【)(4k|1080)(?:\]|】)|(?:^|[^a-z0-9])([0-9]{3,4}x[0-9]{3,4}[pi]?|[0-9]{3,4}[pi]|[248]k)(?:[^a-z0-9]|$)`)
 	sourceToken     = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(BluRay|Blu-Ray|WEB[ ._-]?DL|WEBRip|HDTV|UHDTV|HDDVD|DVDRip|BDRip|HDRip|WEB|BD)(?:[^a-z0-9]|$)`)
 	videoToken      = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])([hx][ .]?26[45]|AVC|HEVC|AV1|VC[ .]?1|MPEG[ .]?[24]|Xvid|DivX)(?:[^a-z0-9]|$)`)
 	audioToken      = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(DTS[ ._-]?HD[ ._-]?MA|DTS[ ._-]?HD|TrueHD|Atmos|DTS|AC3|DDP|DD|LPCM|AAC|FLAC)(?:[^a-z0-9]|$)`)
@@ -73,12 +73,13 @@ func ParseWithOptionsAndPart(ctx context.Context, title, subtitle string, option
 		return Metadata{}, err
 	}
 	clean := mediaExtension.ReplaceAllString(leadingGroup.ReplaceAllString(strings.TrimSpace(title), ""), "")
-	cutoff := len(clean)
+	resolution, cutoff := releaseResolution(clean)
+	metadata.Resolution = resolution
 	for _, field := range []struct {
 		pattern *regexp.Regexp
 		target  *string
 	}{
-		{resolutionToken, &metadata.Resolution}, {sourceToken, &metadata.Source}, {videoToken, &metadata.VideoCodec}, {audioToken, &metadata.AudioCodec}, {effectToken, &metadata.Effect},
+		{sourceToken, &metadata.Source}, {videoToken, &metadata.VideoCodec}, {audioToken, &metadata.AudioCodec},
 	} {
 		if match := field.pattern.FindStringSubmatchIndex(clean); match != nil {
 			*field.target = clean[match[2]:match[3]]
@@ -89,13 +90,20 @@ func ParseWithOptionsAndPart(ctx context.Context, title, subtitle string, option
 	}
 	var yearMatch []int
 	for _, match := range yearToken.FindAllStringSubmatchIndex(clean, -1) {
-		if match[2] > 0 && match[2] < cutoff && (match[3] == len(clean) || strings.ContainsRune(" ._])", rune(clean[match[3]]))) {
+		if match[2] > 0 && match[2] < cutoff && (match[1] == len(clean) || strings.ContainsRune(" ._])", rune(clean[match[1]]))) {
 			yearMatch = match
 		}
 	}
 	if yearMatch != nil {
 		metadata.Year = clean[yearMatch[2]:yearMatch[3]]
 		cutoff = yearMatch[2]
+	}
+	// Presentation tags such as 3D can precede the release year.
+	if match := effectToken.FindStringSubmatchIndex(clean); match != nil {
+		metadata.Effect = clean[match[2]:match[3]]
+		if match[2] > 0 && match[2] < cutoff {
+			cutoff = match[2]
+		}
 	}
 	if match := nameSeasonToken.FindStringIndex(clean); match != nil && match[0] < cutoff {
 		cutoff = match[0]
@@ -109,7 +117,6 @@ func ParseWithOptionsAndPart(ctx context.Context, title, subtitle string, option
 		}
 	}
 	metadata.Title = strings.Trim(nameSpaces.ReplaceAllString(clean[:cutoff], " "), " \t\r\n()[]【】-–")
-	metadata.Resolution = strings.ToLower(metadata.Resolution)
 	switch strings.ToUpper(strings.NewReplacer("-", "", " ", "", ".", "", "_", "").Replace(metadata.Source)) {
 	case "WEB", "WEBDL":
 		metadata.Source = "WEB-DL"
@@ -117,6 +124,33 @@ func ParseWithOptionsAndPart(ctx context.Context, title, subtitle string, option
 		metadata.Source = "BluRay"
 	}
 	return metadata, nil
+}
+
+// Bracketed release labels and pixel dimensions use the image height.
+func releaseResolution(title string) (string, int) {
+	match := resolutionToken.FindStringSubmatchIndex(title)
+	if match == nil {
+		return "", len(title)
+	}
+	start, end := match[4], match[5]
+	if match[2] >= 0 {
+		raw := strings.ToLower(title[match[2]:match[3]])
+		if raw == "4k" {
+			raw = "2160"
+		}
+		return raw + "p", match[0]
+	}
+	value := strings.ToLower(title[start:end])
+	if _, height, ok := strings.Cut(value, "x"); ok {
+		value = height
+		if !strings.HasSuffix(value, "p") && !strings.HasSuffix(value, "i") {
+			value += "p"
+		}
+	}
+	if start == 0 {
+		return value, len(title)
+	}
+	return value, start
 }
 
 // TitleNames splits a parsed bilingual release name for classic title comparisons.

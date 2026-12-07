@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 
+import json
+from pathlib import Path
 from unittest import TestCase
 
 from app.media.meta import MetaInfo
-from tests.cases.meta_cases import meta_cases
+
+CORPUS = Path(__file__).resolve().parents[1] / "backend/internal/mediameta/testdata/release_names.json"
 
 
 class MetaInfoTest(TestCase):
@@ -14,7 +17,7 @@ class MetaInfoTest(TestCase):
         pass
 
     def test_metainfo(self):
-        for info in meta_cases:
+        for info in json.loads(CORPUS.read_text(encoding="utf-8")):
             if not info.get("title"):
                 continue
             meta_info = MetaInfo(title=info.get("title"), subtitle=info.get("subtitle"))

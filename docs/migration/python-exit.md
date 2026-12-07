@@ -37,6 +37,8 @@ make python-exit-status
 
 ## 当前基线
 
+原 Python 发布名测试的 59 条输入和每条 11 个期望字段已原样移入 [共享 JSON 样例](../../backend/internal/mediameta/testdata/release_names.json)。Go 本地识别修正了像素尺寸、方括号清晰度、连续年份及 3D 标签后的年份。59 条的年份和分辨率共 118 项字段检查均通过。按完整搜索解析链对照，11 个字段全部一致的样例从 15 条增至 16 条；其余 43 条在中英文片名、类型、季集、分段、版本或编解码标注上仍有差异。在 `backend/` 执行 `go test -tags migrationaudit -count=1 ./internal/httpserver -run "^TestReleaseNameParity$"` 可逐项复现，完整一致性验收仍未通过。仓库现有 204 个受 Git 跟踪的 Python 文件。
+
 Go 已接管 `POST /dirlist`，原 Flask 目录树处理函数已删除。旧表单继续返回 jQuery 文件树，React 文件管理页的「浏览目录与硬链接」使用同一处理函数的 JSON 表示。文件系统、媒体库、下载和同步目录共用原 Go 路径服务，精确匹配的同步目录可以跳转到对应端。使用临时目录、数据库、空 PATH 的正式程序与独立 Chrome 验证了目录跳转、显示文件和返回；竞态回归另覆盖两种表单编码、含百分号的路径、目录类别和 HTML 转义。该入口沿用目录查询的登录权限，文件操作仍使用原有文件管理接口。
 
 原爬虫规则文件已嵌入 Go，Flask 的 `/robots.txt` 处理函数已删除。在全新临时配置、空 PATH、无前端文件的独立服务以及 Vite 开发代理上，均以未登录请求验证了 GET、HEAD 和 POST。配置前端时，缺省页面也不会覆盖这个文本地址。
