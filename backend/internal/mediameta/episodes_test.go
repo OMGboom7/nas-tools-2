@@ -51,3 +51,38 @@ func TestEpisodePositionsAndTitlePrecedence(t *testing.T) {
 		t.Fatalf("padded anime positions=%+v err=%v", info, err)
 	}
 }
+
+func TestUnmarkedEpisodeNumbers(t *testing.T) {
+	for _, tc := range []struct {
+		input, subtitle, title string
+		episode, count         int
+	}{
+		{"[Group] 动画 #13 (BD 1080p)", "", "动画", 13, 1},
+		{"Series #03-#05", "", "Series", 3, 3},
+		{"Series S02 13-14 2022 1080p", "", "Series", 13, 2},
+		{"Series [TV 01-26 Fin]", "", "Series", 1, 26},
+		{"西部世界 12.MKV", "", "西部世界", 12, 1},
+		{"Series 012.mp4", "", "Series", 12, 1},
+		{"西部世界 12.mkv", "Episode 14", "西部世界", 14, 1},
+		{"Apollo 13.mkv", "", "Apollo 13", 0, 0},
+		{"电影 2.mkv", "", "电影 2", 0, 0},
+		{"电影 2024.mkv", "", "电影", 0, 0},
+		{"电影 1080p 12.mkv", "", "电影", 0, 0},
+		{"Series S02 1080p", "", "Series", 0, 0},
+		{"Series S02 5.1 AAC", "", "Series", 0, 0},
+		{"电影 12.txt", "", "电影 12 txt", 0, 0},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			m, err := Parse(tc.input, tc.subtitle)
+			ep := m.Episodes
+			if err != nil || m.Title != tc.title || ep.Count != tc.count || (tc.count == 0 && ep.Episode != nil) || (tc.count > 0 && (ep.Episode == nil || *ep.Episode != tc.episode)) {
+				t.Fatalf("title=%q episodes=%+v err=%v", m.Title, ep, err)
+			}
+		})
+	}
+	for _, input := range []string{"Series S02 14-13 2022", "动画 #12-#10", "Series [TV 12-01 Fin]"} {
+		if _, err := Parse(input, ""); err == nil {
+			t.Errorf("accepted reversed episode range %q", input)
+		}
+	}
+}

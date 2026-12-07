@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 type EpisodeInfo struct {
@@ -22,12 +23,40 @@ var (
 	chainedEpisodePattern     = regexp.MustCompile(`(?i)(?:^|[^a-z0-9]|S[0-9]{1,2})EP?([0-9]{1,4})(?:EP?([0-9]{1,4}))+(?:[^a-z0-9]|$)`)
 	chainNumberPattern        = regexp.MustCompile(`(?i)EP?([0-9]{1,4})`)
 	englishEpisodePattern     = regexp.MustCompile(`(?i)\bEpisode\s+([0-9]{1,4})(?:\s*-\s*([0-9]{1,4}))?\b`)
-	bracketEpisodePattern     = regexp.MustCompile(`(?i)[\[【](?:TV\s*)?((?:0[0-9]{1,3}|[0-9]{1,3}))(?:\s*-\s*((?:0[0-9]{1,3}|[0-9]{1,3})))?(?:v[0-9]+)?[\]】]`)
+	bracketEpisodePattern     = regexp.MustCompile(`(?i)[\[【](?:TV\s*)?((?:0[0-9]{1,3}|[0-9]{1,3}))(?:\s*-\s*((?:0[0-9]{1,3}|[0-9]{1,3})))?(?:v[0-9]+)?(?:\s+Fin)?[\]】]`)
 	chineseSeasonPattern      = regexp.MustCompile(`(?:第|全|共)\s*[0-9零〇一二两三四五六七八九十百千]+\s*季|[0-9零〇一二两三四五六七八九十百千]+\s*季\s*全`)
 	chineseEpisodePattern     = regexp.MustCompile(`第\s*([0-9零〇一二两三四五六七八九十百千]+)(?:\s*-\s*([0-9零〇一二两三四五六七八九十百千]+))?\s*[集话話期]`)
 	completeEpisodePattern    = regexp.MustCompile(`(?:全|共)\s*([0-9零〇一二两三四五六七八九十百千]+)\s*[集话話期]|([0-9零〇一二两三四五六七八九十百千]+)\s*集\s*全`)
 	animeEpisodePattern       = regexp.MustCompile(`(?i)\s+-\s+([0-9]{1,4})(?:\s*-\s*([0-9]{1,4}))?(?:v[0-9]+)?(?:\s|\[|$)`)
+	hashEpisodePattern        = regexp.MustCompile(`(?i)(?:^|[[:space:]\[【])#([0-9]{1,4})(?:-#?([0-9]{1,4}))?(?:v[0-9]+)?(?:[[:space:]\]】.(]|$)`)
+	seasonEpisodeNumbers      = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])S[0-9]{1,2}\s+([0-9]{1,3})(?:\s*-\s*([0-9]{1,3}))?(?:$|[[:space:]\[(])`)
+	filenameEpisodeNumber     = regexp.MustCompile(`[ ._]+([0-9]{2,3})$`)
 )
+
+// A final number after a Chinese title, or a zero-padded number after a name,
+// is used as an episode in video filenames. Keep English titles like Apollo 13.
+func filenameEpisode(title string) (int, string) {
+	ext := mediaExtension.FindStringIndex(title)
+	if ext == nil {
+		return -1, ""
+	}
+	stem := title[:ext[0]]
+	m := filenameEpisodeNumber.FindStringSubmatchIndex(stem)
+	if m == nil {
+		return -1, ""
+	}
+	prefix := stem[:m[0]]
+	last := prefix[strings.LastIndexAny(prefix, " ._")+1:]
+	number := stem[m[2]:m[3]]
+	if !strings.ContainsFunc(last, unicode.IsLetter) ||
+		(number[0] != '0' && !strings.ContainsFunc(last, func(r rune) bool { return unicode.Is(unicode.Han, r) })) {
+		return -1, ""
+	}
+	if partReleaseContext(stem, m[0]) {
+		return -1, ""
+	}
+	return m[0], number
+}
 
 // Episodes distinguishes movie totals from TV per-episode sizes. A season pack
 // without an explicit episode count stays unknown rather than guessing a count.
@@ -125,6 +154,12 @@ func episodesWithPartPolicy(title, subtitle string, explicitPart bool) (EpisodeI
 		if match == nil {
 			match = animeEpisodePattern.FindStringSubmatch(input)
 		}
+		if match == nil {
+			match = hashEpisodePattern.FindStringSubmatch(input)
+		}
+		if match == nil {
+			match = seasonEpisodeNumbers.FindStringSubmatch(mediaExtension.ReplaceAllString(input, ""))
+		}
 		if match != nil {
 			begin, err := episodeNumber(match[1])
 			if err != nil {
@@ -155,6 +190,12 @@ func episodesWithPartPolicy(title, subtitle string, explicitPart bool) (EpisodeI
 			}
 			info.TV, info.Count = true, count
 			continue
+		}
+	}
+	if info.Count == 0 {
+		if _, number := filenameEpisode(cleanTitle); number != "" {
+			n, _ := strconv.Atoi(number)
+			info.TV, info.Count, info.Episode = true, 1, &n
 		}
 	}
 	return info, nil

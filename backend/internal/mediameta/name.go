@@ -72,7 +72,8 @@ func ParseWithOptionsAndPart(ctx context.Context, title, subtitle string, option
 	if err != nil {
 		return Metadata{}, err
 	}
-	clean := mediaExtension.ReplaceAllString(leadingGroup.ReplaceAllString(strings.TrimSpace(title), ""), "")
+	filename := leadingGroup.ReplaceAllString(strings.TrimSpace(title), "")
+	clean := mediaExtension.ReplaceAllString(filename, "")
 	resolution, cutoff := releaseResolution(clean)
 	metadata.Resolution = resolution
 	for _, field := range []struct {
@@ -111,10 +112,13 @@ func ParseWithOptionsAndPart(ctx context.Context, title, subtitle string, option
 	if match := animeEpisodePattern.FindStringIndex(clean); match != nil && match[0] < cutoff {
 		cutoff = match[0]
 	}
-	for _, pattern := range []*regexp.Regexp{chainedEpisodePattern, englishEpisodePattern, bracketEpisodePattern} {
+	for _, pattern := range []*regexp.Regexp{chainedEpisodePattern, englishEpisodePattern, bracketEpisodePattern, hashEpisodePattern} {
 		if match := pattern.FindStringIndex(clean); match != nil && match[0] < cutoff {
 			cutoff = match[0]
 		}
+	}
+	if start, _ := filenameEpisode(filename); start >= 0 && start < cutoff {
+		cutoff = start
 	}
 	metadata.Title = strings.Trim(nameSpaces.ReplaceAllString(clean[:cutoff], " "), " \t\r\n()[]【】-–")
 	switch strings.ToUpper(strings.NewReplacer("-", "", " ", "", ".", "", "_", "").Replace(metadata.Source)) {
