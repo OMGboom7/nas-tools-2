@@ -863,7 +863,6 @@ export type PluginSummary = {
 	 hasPage: boolean;
   canViewPage?: boolean;
   nativeBindingPage?: boolean;
-  legacyConfigEditor?: boolean;
   storedConfigViewer?: boolean;
   nativeHistoryPage?: boolean;
   nativeArchivePage?: boolean;

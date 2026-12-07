@@ -3,11 +3,8 @@ package httpserver
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -350,40 +347,6 @@ func legacyPayload(value map[string]any) map[string]any {
 		return payload
 	}
 	return value
-}
-
-func postLegacy(ctx context.Context, client *http.Client, legacyURL, path, token string, form url.Values) (map[string]any, error) {
-	if legacyURL == "" {
-		return nil, errors.New("legacy backend is disabled")
-	}
-	endpoint := strings.TrimRight(legacyURL, "/") + path
-	body := ""
-	if form != nil {
-		body = form.Encode()
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("Authorization", token)
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("legacy service returned HTTP %d", response.StatusCode)
-	}
-
-	decoder := json.NewDecoder(io.LimitReader(response.Body, 2<<20))
-	decoder.UseNumber()
-	var value map[string]any
-	if err := decoder.Decode(&value); err != nil {
-		return nil, err
-	}
-	return value, nil
 }
 
 func text(value any) string {

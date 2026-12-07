@@ -1,25 +1,9 @@
 package httpserver
 
 import (
-	"context"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"net/http"
-	"net/url"
-	"sort"
 	"strings"
-	"sync"
-	"time"
-
-	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 )
-
-// Open editors must refresh after the serving process restarts.
-var pluginEditorKey = sync.OnceValue(rand.Text)
 
 type pluginConfigChoice struct {
 	Value string `json:"value"`
@@ -65,268 +49,17 @@ func (service pluginService) serveConfig(response http.ResponseWriter, request *
 	if service.dispatchPlugin(response, request, strings.TrimSpace(request.PathValue("id")), "get") {
 		return
 	}
-	if service.serveStoredPluginConfig(response, request, strings.TrimSpace(request.PathValue("id"))) || service.unavailablePluginRoute(response, request) {
+	if service.serveStoredPluginConfig(response, request, strings.TrimSpace(request.PathValue("id"))) {
 		return
 	}
-	token, ok := requireServiceToken(response, request)
-	if !ok {
-		return
-	}
-	id := strings.TrimSpace(request.PathValue("id"))
-	if !systemconfig.ValidStoredPluginID(id) {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid plugin id")
-		return
-	}
-	ctx, cancel := context.WithTimeout(request.Context(), 20*time.Second)
-	defer cancel()
-	raw, result, err := service.rawInstalledPlugin(ctx, token, id)
-	if !handlePluginResult(response, result, err, "plugin configuration is unavailable") {
-		return
-	}
-	if raw == nil {
-		writeAPIError(response, http.StatusNotFound, 404, "installed plugin not found")
-		return
-	}
-	detail := safePluginConfigDetail(id, raw)
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": detail})
+	service.unavailablePlugin(response, request, strings.TrimSpace(request.PathValue("id")))
 }
 
 func (service pluginService) updateConfig(response http.ResponseWriter, request *http.Request) {
 	if service.dispatchPlugin(response, request, strings.TrimSpace(request.PathValue("id")), "save") {
 		return
 	}
-	if service.unavailablePluginRoute(response, request) {
-		return
-	}
-	token, ok := requireServiceToken(response, request)
-	if !ok {
-		return
-	}
-	id := strings.TrimSpace(request.PathValue("id"))
-	if !systemconfig.ValidStoredPluginID(id) {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid plugin id")
-		return
-	}
-	var input pluginConfigRequest
-	if !decodeServiceRequest(response, request, &input, "invalid plugin configuration request") {
-		return
-	}
-	if input.Values == nil {
-		input.Values = map[string]any{}
-	}
-	ctx, cancel := context.WithTimeout(request.Context(), 45*time.Second)
-	defer cancel()
-	raw, result, err := service.rawInstalledPlugin(ctx, token, id)
-	if !handlePluginResult(response, result, err, "plugin configuration is unavailable") {
-		return
-	}
-	if raw == nil {
-		writeAPIError(response, http.StatusNotFound, 404, "installed plugin not found")
-		return
-	}
-	detail := safePluginConfigDetail(id, raw)
-	if input.Fingerprint != "" && input.Fingerprint != detail.Meta.Fingerprint {
-		writeAPIError(response, 409, 409, "插件配置已变化，请刷新后重新保存")
-		return
-	}
-	merged, message := mergePluginConfig(objectValue(raw["config"]), detail.Fields, input)
-	if message != "" {
-		writeAPIError(response, http.StatusBadRequest, 400, message)
-		return
-	}
-	encoded, err := json.Marshal(merged)
-	if err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "plugin configuration is invalid")
-		return
-	}
-	form := url.Values{"id": {id}, "config": {string(encoded)}}
-	if revision, ok := raw["config_revision"].(string); ok {
-		form.Set("config_revision", revision)
-	}
-	result, err = postLegacy(ctx, service.client, service.legacyURL, "/api/v1/plugin/config", token, form)
-	if err == nil && number(result["code"]) == 409 {
-		writeAPIError(response, http.StatusConflict, 409, "插件配置已变化，请刷新后重新保存")
-		return
-	}
-	if !handlePluginResult(response, result, err, "plugin configuration could not be saved") {
-		return
-	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "message": "plugin configuration saved"})
-}
-
-func (service pluginService) rawInstalledPlugin(ctx context.Context, token, id string) (map[string]any, map[string]any, error) {
-	result, err := service.legacyInstalledPlugins(ctx, token, url.Values{"id": {id}})
-	if err != nil || int(number(result["code"])) != 0 {
-		return nil, result, err
-	}
-	rows, ok := legacyPayload(result)["result"].(map[string]any)
-	if !ok {
-		return nil, result, errors.New("invalid installed plugin list")
-	}
-	raw, found := rows[id]
-	if !found {
-		return nil, result, nil
-	}
-	row, ok := raw.(map[string]any)
-	if !ok {
-		return nil, result, errors.New("invalid installed plugin")
-	}
-	if value, versioned := row["config_revision"]; versioned {
-		revision, _ := value.(string)
-		digest, err := hex.DecodeString(revision)
-		if _, ok := row["config"].(map[string]any); !ok || err != nil || len(digest) != sha256.Size {
-			return nil, result, errors.New("invalid stored plugin configuration")
-		}
-	}
-	return row, result, nil
-}
-
-func (service pluginService) legacyInstalledPlugins(ctx context.Context, token string, form url.Values) (map[string]any, error) {
-	return postLegacy(ctx, service.client, service.legacyURL, "/api/v1/plugin/list", token, form)
-}
-
-func safePluginConfigDetail(id string, raw map[string]any) pluginConfigDetail {
-	current := objectValue(raw["config"])
-	fields := normalizePluginConfigFields(raw["fields"], current)
-	values := map[string]any{}
-	for _, field := range fields {
-		if field.WriteOnly || field.ReadOnly {
-			continue
-		}
-		switch field.Type {
-		case "switch":
-			if value, exists := current[field.Key]; exists {
-				values[field.Key] = truthy(value)
-			} else {
-				values[field.Key] = truthy(field.Default)
-			}
-		case "select":
-			value := text(current[field.Key])
-			if !pluginChoiceExists(field.Options, value) {
-				value = text(field.Default)
-			}
-			if !pluginChoiceExists(field.Options, value) && len(field.Options) > 0 {
-				value = field.Options[0].Value
-			}
-			values[field.Key] = value
-		case "multiselect":
-			values[field.Key] = safePluginSelection(current[field.Key], field.Options)
-		}
-	}
-	name := cleanPluginText(raw["name"], 120)
-	if name == "" {
-		name = id
-	}
-	mac := hmac.New(sha256.New, []byte(pluginEditorKey()))
-	_ = json.NewEncoder(mac).Encode([]any{id, current, raw["fields"], raw["config_revision"]})
-	return pluginConfigDetail{
-		ID: id, Name: name, Fields: fields, Values: values,
-		Meta: pluginConfigDetailMeta{HasPage: cleanPluginText(raw["page"], 120) != "", Fingerprint: hex.EncodeToString(mac.Sum(nil))},
-	}
-}
-
-func normalizePluginConfigFields(raw any, current map[string]any) []pluginConfigField {
-	fields := make([]pluginConfigField, 0)
-	seen := map[string]bool{}
-	for _, blockRaw := range sliceOrJSON(raw) {
-		if len(fields) >= 300 {
-			break
-		}
-		block := objectValue(blockRaw)
-		typeName := strings.ToLower(text(block["type"]))
-		if typeName != "div" && typeName != "details" {
-			continue
-		}
-		section := ""
-		if typeName == "details" {
-			section = cleanPluginText(block["summary"], 100)
-		}
-		for _, rowRaw := range sliceOrJSON(block["content"]) {
-			for _, columnRaw := range sliceOrJSON(rowRaw) {
-				appendPluginColumnFields(&fields, seen, objectValue(columnRaw), section, current)
-				if len(fields) >= 300 {
-					return fields
-				}
-			}
-		}
-	}
-	return fields
-}
-
-func appendPluginColumnFields(fields *[]pluginConfigField, seen map[string]bool, column map[string]any, section string, current map[string]any) {
-	typeName := strings.ToLower(strings.TrimSpace(text(column["type"])))
-	if typeName == "" {
-		return
-	}
-	base := pluginConfigField{
-		Title:    cleanPluginText(column["title"], 120),
-		Section:  section,
-		Required: truthy(column["required"]) || strings.EqualFold(text(column["required"]), "required"),
-		Tooltip:  cleanPluginText(column["tooltip"], 800),
-		ReadOnly: truthy(column["readonly"]),
-		Options:  []pluginConfigChoice{},
-	}
-	switch typeName {
-	case "switch":
-		base.Key = cleanPluginKey(column["id"])
-		base.Type = "switch"
-		base.Default = truthy(column["default"])
-		appendPluginField(fields, seen, base, current)
-	case "textarea":
-		content := objectValue(column["content"])
-		base.Key = cleanPluginKey(content["id"])
-		base.Type = "textarea"
-		base.Placeholder = cleanPluginText(content["placeholder"], 240)
-		base.WriteOnly = true
-		appendPluginField(fields, seen, base, current)
-	case "text", "password":
-		entries := sliceOrJSON(column["content"])
-		for index, entryRaw := range entries {
-			entry := objectValue(entryRaw)
-			field := base
-			field.Key = cleanPluginKey(entry["id"])
-			field.Type = "text"
-			field.Placeholder = cleanPluginText(entry["placeholder"], 240)
-			field.WriteOnly = true
-			if index > 0 && field.Placeholder != "" {
-				field.Title = field.Placeholder
-			}
-			appendPluginField(fields, seen, field, current)
-		}
-	case "select":
-		for _, entryRaw := range sliceOrJSON(column["content"]) {
-			entry := objectValue(entryRaw)
-			field := base
-			field.Key = cleanPluginKey(entry["id"])
-			field.Type = "select"
-			field.Options = pluginChoices(entry["options"])
-			candidate := cleanPluginText(entry["default"], 200)
-			if pluginChoiceExists(field.Options, candidate) {
-				field.Default = candidate
-			}
-			appendPluginField(fields, seen, field, current)
-		}
-	case "form-selectgroup":
-		base.Key = cleanPluginKey(column["id"])
-		base.Type = "multiselect"
-		base.Options = pluginChoices(column["content"])
-		appendPluginField(fields, seen, base, current)
-	}
-}
-
-func appendPluginField(fields *[]pluginConfigField, seen map[string]bool, field pluginConfigField, current map[string]any) {
-	if field.Key == "" || seen[field.Key] || len(*fields) >= 300 {
-		return
-	}
-	if field.Title == "" {
-		field.Title = field.Placeholder
-	}
-	if field.Title == "" {
-		field.Title = field.Key
-	}
-	field.Configured = configuredPluginValue(current[field.Key])
-	seen[field.Key] = true
-	*fields = append(*fields, field)
+	service.unavailablePlugin(response, request, strings.TrimSpace(request.PathValue("id")))
 }
 
 func cleanPluginKey(value any) string {
@@ -343,30 +76,6 @@ func cleanPluginKey(value any) string {
 	return key
 }
 
-func pluginChoices(raw any) []pluginConfigChoice {
-	choices := make([]pluginConfigChoice, 0)
-	for value, labelRaw := range objectValue(raw) {
-		if len(choices) >= 200 {
-			break
-		}
-		value = cleanPluginText(value, 200)
-		if value == "" {
-			continue
-		}
-		labelObject := objectValue(labelRaw)
-		label := cleanPluginText(labelObject["name"], 200)
-		if label == "" {
-			label = cleanPluginText(labelRaw, 200)
-		}
-		if label == "" {
-			label = value
-		}
-		choices = append(choices, pluginConfigChoice{Value: value, Label: label})
-	}
-	sort.Slice(choices, func(left, right int) bool { return choices[left].Label < choices[right].Label })
-	return choices
-}
-
 func pluginChoiceExists(options []pluginConfigChoice, value string) bool {
 	for _, option := range options {
 		if option.Value == value {
@@ -374,19 +83,6 @@ func pluginChoiceExists(options []pluginConfigChoice, value string) bool {
 		}
 	}
 	return false
-}
-
-func safePluginSelection(raw any, options []pluginConfigChoice) []string {
-	selected := make([]string, 0)
-	seen := map[string]bool{}
-	for _, value := range sliceOrJSON(raw) {
-		item := text(value)
-		if pluginChoiceExists(options, item) && !seen[item] {
-			seen[item] = true
-			selected = append(selected, item)
-		}
-	}
-	return selected
 }
 
 func configuredPluginValue(value any) bool {

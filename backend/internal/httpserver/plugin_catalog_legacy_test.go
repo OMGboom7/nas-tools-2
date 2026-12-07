@@ -157,37 +157,26 @@ func TestPluginCommandReadsUseNativeCatalogAndInstalledState(t *testing.T) {
 	}
 }
 
-func TestBundledLegacyPluginMutationReadsInstallationFromGo(t *testing.T) {
-	var paths []string
-	h, token, path := nativeServicesFixture(t, "", nil, roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		paths = append(paths, r.URL.Path)
-		if err := r.ParseForm(); err != nil || r.PostForm.Get("id") != "AutoSub" {
-			t.Fatal(r.PostForm, err)
-		}
-		return jsonResponse(r, `{"code":0,"msg":"ok"}`), nil
-	}))
+func TestMixedDeploymentKeepsUnownedPluginInstallation(t *testing.T) {
+	h, token, path := nativeServicesFixture(t, "", nil, noPluginUpstream(t))
 	store, err := systemconfig.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	for _, tc := range []struct {
-		installed, method, suffix, wantPath string
-		status                              int
-	}{
-		{`[]`, "POST", "/install", "/api/v1/plugin/install", 200},
-		{`["AutoSub"]`, "POST", "/install", "", 200},
-		{`["AutoSub"]`, "DELETE", "", "/api/v1/plugin/uninstall", 200},
-		{`[]`, "DELETE", "", "", 409},
-		{`invalid`, "POST", "/install", "", 502},
-	} {
-		if err := store.Set(t.Context(), "UserInstalledPlugins", tc.installed); err != nil {
+	for _, before := range []string{`[]`, `["AutoSub"]`} {
+		if err := store.Set(t.Context(), "UserInstalledPlugins", before); err != nil {
 			t.Fatal(err)
 		}
-		paths = nil
-		w := nativeJSONRequest(h, tc.method, "/api/v1/plugins/AutoSub"+tc.suffix, token, "")
-		if w.Code != tc.status || strings.Join(paths, ",") != tc.wantPath {
-			t.Fatal(tc, w.Code, paths, w.Body.String())
+		for _, route := range []struct{ method, suffix string }{{"POST", "/install"}, {"DELETE", ""}} {
+			w := nativeJSONRequest(h, route.method, "/api/v1/plugins/AutoSub"+route.suffix, token, "")
+			if w.Code != 409 {
+				t.Fatal(w.Code, w.Body.String())
+			}
+			after, err := store.Get(t.Context(), "UserInstalledPlugins")
+			if err != nil || before != after {
+				t.Fatal("unexpected installation change", err)
+			}
 		}
 	}
 }

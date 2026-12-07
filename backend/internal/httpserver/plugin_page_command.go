@@ -144,7 +144,5 @@ func (s pluginService) commandPageMethod(w http.ResponseWriter, r *http.Request,
 		s.removeSubscriptionHistory(w, r, input.ID, commandHistoryKey(key))
 		return
 	}
-	if !s.unavailablePlugin(w, r, input.ID) {
-		writeAPIError(w, 404, 404, "未找到扩展页操作")
-	}
+	s.unavailablePlugin(w, r, input.ID)
 }

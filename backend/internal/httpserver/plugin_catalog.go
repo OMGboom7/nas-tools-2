@@ -32,8 +32,8 @@ var bundledPluginCatalog = sync.OnceValues(func() (map[string]pluginCatalogEntry
 })
 
 func (service pluginService) catalogReader(response http.ResponseWriter, request *http.Request) (administrator, ok bool) {
-	if service.auth == nil {
-		writeAPIError(response, 503, 503, "native authentication is unavailable")
+	if service.auth == nil || service.system == nil {
+		writeAPIError(response, 503, 503, "插件管理需要挂载应用配置和数据库")
 		return false, false
 	}
 	claims, err := service.auth.service.VerifyToken(request.Header.Get("Authorization"))
@@ -103,8 +103,8 @@ func (service pluginService) nativePluginCatalogData(ctx context.Context, admini
 			item.HasPage = true
 		}
 		item.Native = service.ownsPlugin(item.ID)
-		item.StateKnown = !item.Installed || item.Native && readState
-		item.ActionsAvailable = item.Native || service.legacyURL != ""
+		item.StateKnown = !item.Installed || item.Native && readState && service.pluginRuntimeReadable(item.ID)
+		item.ActionsAvailable = item.Native
 		if item.ID == diskID && service.disk != nil || item.ID == autoSubID && service.autoSub != nil {
 			item.HasPage = administrator
 			item.ActionsAvailable = administrator
@@ -190,7 +190,7 @@ func (service pluginService) nativePluginCatalogData(ctx context.Context, admini
 			item.Description = "使用原网页或明确配置的官方 REST 提供方，下载中文字幕并保留已有文件"
 		}
 		item.AuthorURL = safePluginURL(item.AuthorURL)
-		if item.Installed && item.Native && readState {
+		if item.Installed && item.Native && item.StateKnown {
 			if service.nativeFeedPlugin(item.ID) {
 				p := service.feedPlugin(item.ID)
 				raw, err := service.system.ReadMany(ctx, p.keys)
@@ -331,9 +331,7 @@ func (service pluginService) nativePluginCatalogData(ctx context.Context, admini
 		if item.Name == "" {
 			item.Name = id
 		}
-		item.ActionsAvailable = service.legacyURL != "" && administrator && pluginIDPattern.MatchString(id)
-		item.LegacyConfigEditor = administrator && item.Installed && service.legacyURL != ""
-		item.StoredConfigViewer = administrator && item.Installed && service.legacyURL == ""
+		item.StoredConfigViewer = administrator && item.Installed
 		data.Items = append(data.Items, item)
 	}
 	// Preserve out-of-catalog installed IDs for administrators. They are not
@@ -346,11 +344,7 @@ func (service pluginService) nativePluginCatalogData(ctx context.Context, admini
 			if _, declared := external[id]; declared {
 				continue
 			}
-			item := pluginSummary{StoredConfigViewer: service.legacyURL == "", ID: id, Name: id, Description: "已保留原安装记录和配置。此扩展需要对应的 Go 实现才能运行。", Installed: true}
-			if service.legacyURL != "" {
-				item.LegacyConfigEditor = true
-				item.Description = "已保留安装记录，可向旧服务查询此扩展当前提供的配置。"
-			}
+			item := pluginSummary{StoredConfigViewer: true, ID: id, Name: id, Description: "已保留原安装记录和配置。此扩展需要对应的 Go 实现才能运行。", Installed: true}
 			data.Items = append(data.Items, item)
 		}
 	}
@@ -386,4 +380,24 @@ func (service pluginService) nativePluginCatalogData(ctx context.Context, admini
 
 func (service pluginService) ownsPlugin(id string) bool {
 	return service.pluginHandler(id) != nil
+}
+
+// These executors read their settings or state through the organization job
+// store. A mixed deployment can list their installation without that store.
+func (s pluginService) pluginRuntimeReadable(id string) bool {
+	switch {
+	case s.nativeEventWebhook(id):
+		return s.eventWebhook.queue != nil
+	case s.nativeSpeedLimiter(id):
+		return s.speedLimiter.queue != nil
+	case s.nativeMovieLike(id):
+		return s.movieLike.queue != nil
+	case s.nativeMediaSyncDelete(id):
+		return s.mediaSyncDelete.queue != nil
+	case s.nativeMediaRefresh(id):
+		return s.mediaRefresh.queue != nil
+	case s.nativeLibrary(id):
+		return s.library.intake.organizer.jobs != nil
+	}
+	return true
 }

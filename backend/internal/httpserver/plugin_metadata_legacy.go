@@ -1,39 +1,26 @@
 package httpserver
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"strings"
 )
 
-// Scope legacy-route takeover to plugins with real Go implementations. Restore
-// the original request body for unmigrated plugins; parsing must not consume a
-// request that still belongs to the existing legacy handler.
-func (service pluginService) metadataLegacyRoute(action string, fallback http.Handler) http.Handler {
+func (service pluginService) metadataLegacyRoute(action string) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
-		body, err := io.ReadAll(http.MaxBytesReader(response, request.Body, 128<<10))
-		if err != nil {
-			writeAPIError(response, 400, 400, "plugin request is invalid or too large")
-			return
-		}
-		probe := request.Clone(request.Context())
-		probe.Body = io.NopCloser(bytes.NewReader(body))
-		if err := probe.ParseForm(); err != nil {
+		request.Body = http.MaxBytesReader(response, request.Body, 128<<10)
+		if err := request.ParseForm(); err != nil {
 			writeAPIError(response, 400, 400, "invalid plugin request")
 			return
 		}
-		id := strings.TrimSpace(probe.PostForm.Get("id"))
+		id := strings.TrimSpace(request.PostForm.Get("id"))
 		if !pluginIDPattern.MatchString(id) {
 			writeAPIError(response, 400, 400, "invalid plugin id")
 			return
 		}
-		if service.dispatchPlugin(response, probe, id, action) || service.unavailablePlugin(response, probe, id) {
-			return
+		if !service.dispatchPlugin(response, request, id, action) {
+			service.unavailablePlugin(response, request, id)
 		}
-		request.Body = io.NopCloser(bytes.NewReader(body))
-		fallback.ServeHTTP(response, request)
 	})
 }
 

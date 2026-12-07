@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/0xforee/nas-tools/backend/internal/mediaarchive"
 	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
@@ -109,9 +108,6 @@ func (service pluginService) metadataLegacyListRoute() http.Handler {
 		result := map[string]any{}
 		var nativeIDs []string
 		seen := map[string]bool{}
-		var needsLegacy, privateConfig bool
-		// In mixed deployments the owner still enforces the current account's
-		// permissions when it returns a selected external plugin's live form.
 		var external map[string]systemconfig.PluginDeclaration
 
 		for _, id := range installed {
@@ -119,7 +115,6 @@ func (service pluginService) metadataLegacyListRoute() http.Handler {
 				continue
 			}
 			seen[id] = true
-			privateConfig = privateConfig || service.nativeTorrentTransfer(id) || service.nativeTorrentRemover(id) || service.nativeTorrentMark(id) || service.nativeCookieCloud(id) || service.nativeAutoBackup(id) || service.nativeSyncTimer(id) || service.nativeOpenSubtitles(id)
 			entry, bundled := catalog[id]
 			if !bundled && external == nil {
 				external, err = service.externalPluginCatalog(request.Context(), selected)
@@ -135,40 +130,16 @@ func (service pluginService) metadataLegacyListRoute() http.Handler {
 			if !administrator && (!bundled && !observed || bundled && entry.AuthLevel > 1) {
 				continue
 			}
-			if service.ownsPlugin(id) {
+			native := service.ownsPlugin(id)
+			if native && service.pluginRuntimeReadable(id) {
 				nativeIDs = append(nativeIDs, id)
 				continue
 			}
-			needsLegacy = true
 			name := entry.Name
 			if !bundled {
 				name = id
 			}
-			result[id] = map[string]any{"name": name, "version": entry.Version, "installed": true, "native": false, "state": nil, "stateKnown": false, "actionsAvailable": false}
-		}
-		if needsLegacy && service.legacyURL != "" {
-			if privateConfig {
-				writeAPIError(response, 501, 501, "混合插件配置请使用各自的配置页")
-				return
-			}
-			ctx, cancel := context.WithTimeout(request.Context(), 20*time.Second)
-			defer cancel()
-			legacy, err := service.legacyInstalledPlugins(ctx, request.Header.Get("Authorization"), request.PostForm)
-			if !handlePluginResult(response, legacy, err, "plugin list is unavailable") {
-				return
-			}
-			rows, ok := legacyPayload(legacy)["result"].(map[string]any)
-			if !ok {
-				writeAPIError(response, 502, 502, "invalid installed plugin list")
-				return
-			}
-			// Only entries selected from the local installation and visible
-			// to this user can inherit their old editor configuration.
-			for id := range result {
-				if row, ok := rows[id].(map[string]any); ok {
-					result[id] = row
-				}
-			}
+			result[id] = map[string]any{"name": name, "version": entry.Version, "installed": true, "native": native, "state": nil, "stateKnown": false, "actionsAvailable": false}
 		}
 		for _, id := range nativeIDs {
 			if service.nativeTorrentTransfer(id) {

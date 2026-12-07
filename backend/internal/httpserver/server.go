@@ -951,7 +951,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("POST /api/v1/notifications/{id}/test", notifications.test)
 	mux.HandleFunc("POST /api/v1/notifications/custom-message", notifications.sendCustomMessage)
 	mux.HandleFunc("DELETE /api/v1/notifications/{id}", notifications.delete)
-	plugins := pluginService{applicationConfigPath: cfg.ApplicationConfigPath, archiveContainer: backup.container, legacyURL: cfg.LegacyBackendURL, client: &http.Client{Transport: transport}, system: nativeSystemConfig, auth: nativeAuth, siteSignin: nativeSiteSignin}
+	plugins := pluginService{applicationConfigPath: cfg.ApplicationConfigPath, archiveContainer: backup.container, client: &http.Client{Transport: transport}, system: nativeSystemConfig, auth: nativeAuth, siteSignin: nativeSiteSignin}
 	if cfg.DisableLegacy && organization.CopySupported && nativeSiteLogin != nil && organizationJobs != nil && nativeSystemConfig != nil {
 		plugins.disk = &diskSpaceAPI{nativeSiteLogin, &organizationJobs.JobLocks, nativeSystemConfig, cfg.ApplicationConfigPath}
 		plugins.autoSub = &autoSubAPI{nativeSiteLogin, organizationJobs, nativeSystemConfig, transport}
@@ -1327,20 +1327,18 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 			mux.HandleFunc("PUT /api/v1/dashboard/modules", dashboard.commandHandler(saveLibraryDisplay))
 		}
 	}
-	if nativeSystemConfig != nil {
-		mux.HandleFunc("POST /api/v1/plugin/apps", plugins.serveNativeLegacyPluginApps)
-		for _, action := range []string{"install", "uninstall", "config", "status"} {
-			mux.Handle("POST /api/v1/plugin/"+action, plugins.metadataLegacyRoute(action, legacyFallback))
-		}
-		installedList := plugins.metadataLegacyListRoute()
-		mux.Handle("POST /api/v1/plugin/list", installedList)
-		commandHandlers["get_plugin_apps"] = plugins.serveNativeLegacyPluginApps
-		commandHandlers["get_plugins_conf"] = installedList.ServeHTTP
+	mux.HandleFunc("POST /api/v1/plugin/apps", plugins.serveNativeLegacyPluginApps)
+	for _, action := range []string{"install", "uninstall", "config", "status"} {
+		mux.Handle("POST /api/v1/plugin/"+action, plugins.metadataLegacyRoute(action))
 	}
+	installedList := plugins.metadataLegacyListRoute()
+	mux.Handle("POST /api/v1/plugin/list", installedList)
+	commandHandlers["get_plugin_apps"] = plugins.serveNativeLegacyPluginApps
+	commandHandlers["get_plugins_conf"] = installedList.ServeHTTP
 	mux.HandleFunc("POST /api/v1/plugin/page", plugins.legacyPage)
 	mux.HandleFunc("/api/v1/plugin/page/action", plugins.legacyPageAction)
 	mux.HandleFunc("/do", plugins.legacyCommandRoutes(commandHandlers, brushAdmin, subscriptions, nativeSiteLogin.legacyAction(nativeStats.legacyAction(nativeSubtitles.legacyAction(nativeLibrary.serveLegacyScrape)))))
-	mux.HandleFunc("GET /api/v1/plugins", plugins.serveList)
+	mux.HandleFunc("GET /api/v1/plugins", plugins.serveNativePluginCatalog)
 	mux.HandleFunc("POST /api/v1/plugins/{id}/install", plugins.install)
 	mux.HandleFunc("GET /api/v1/plugins/{id}/page", plugins.servePage)
 	mux.HandleFunc("DELETE /api/v1/plugins/{id}/page/records", plugins.deletePageRecord)

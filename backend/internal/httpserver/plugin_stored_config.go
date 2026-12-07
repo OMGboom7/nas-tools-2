@@ -92,7 +92,7 @@ func inspectStoredPluginSettings(raw, savedForm, digest string) (storedPluginSet
 }
 
 func (s pluginService) serveStoredPluginConfig(w http.ResponseWriter, r *http.Request, id string) bool {
-	if s.system == nil || s.legacyURL != "" {
+	if s.system == nil {
 		return false
 	}
 	catalog, err := bundledPluginCatalog()

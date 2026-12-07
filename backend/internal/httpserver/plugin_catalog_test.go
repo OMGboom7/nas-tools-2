@@ -52,7 +52,7 @@ func TestNativePluginCatalogRetainsEntireBundledAndUnknownInstalledDirectory(t *
 			t.Fatal(err)
 		}
 	}
-	if err := store.Set(t.Context(), "UserInstalledPlugins", `["CookieCloud","CustomReleaseGroups","GhostPlugin","GhostPlugin"]`); err != nil {
+	if err := store.Set(t.Context(), "UserInstalledPlugins", `["CookieCloud","CustomReleaseGroups","GhostPlugin","GhostPlugin","Webhook"]`); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Set(t.Context(), "plugin.CustomReleaseGroups", `{"release_groups":"NativeGroup","cache":{"secret":"do-not-return"}}`); err != nil {
@@ -62,7 +62,7 @@ func TestNativePluginCatalogRetainsEntireBundledAndUnknownInstalledDirectory(t *
 	if inv := data.ExternalSources; inv == nil || inv.Incomplete || !slices.Equal(inv.Files, []string{"local.PY"}) {
 		t.Fatalf("unexpected source file inventory: %+v", inv)
 	}
-	if len(data.Items) != 31 || data.InstalledCount != 3 || data.RunningCount != 1 || data.UnknownStateCount != 1 {
+	if len(data.Items) != 31 || data.InstalledCount != 4 || data.RunningCount != 1 || data.UnknownStateCount != 2 {
 		t.Fatalf("installed catalog=%+v", data)
 	}
 	for _, item := range data.Items {
@@ -75,7 +75,7 @@ func TestNativePluginCatalogRetainsEntireBundledAndUnknownInstalledDirectory(t *
 			if !item.Native || !item.StateKnown || item.Running || !item.Installed || !item.HasPage || item.ActionsAvailable {
 				t.Fatal(item)
 			}
-		case "GhostPlugin":
+		case "GhostPlugin", "Webhook":
 			if item.StateKnown || !item.Installed || item.ActionsAvailable {
 				t.Fatal(item)
 			}

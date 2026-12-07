@@ -1,10 +1,7 @@
 package httpserver
 
 import (
-	"io"
-	"net/http"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/0xforee/nas-tools/backend/internal/mediameta"
@@ -59,29 +56,10 @@ func TestLegacyMetadataPluginRoutesAreNativeAndReplaceFullConfiguration(t *testi
 	}
 }
 
-func TestUnmigratedLegacyPluginRequestRetainsOriginalBody(t *testing.T) {
-	called := false
-	body := url.Values{"id": {"TorrentTransfer"}, "config": {`{"server":"https://example.test","notes":"中文+特殊&字符"}`}, "extra": {"one", "two"}}
-	transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
-		called = true
-		if request.URL.Path != "/api/v1/plugin/config" {
-			t.Fatalf("unexpected request=%s", request.URL.Path)
-		}
-		contents, err := io.ReadAll(request.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(contents) != body.Encode() {
-			t.Fatalf("fallback body changed: %q", contents)
-		}
-		if !strings.Contains(request.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
-			t.Fatal("content type lost")
-		}
-		return jsonResponse(request, `{"code":0,"msg":"saved by remaining legacy handler"}`), nil
-	})
-	handler, token, _ := nativeServicesFixture(t, "", nil, transport)
-	response := performFormRequest(handler, "/api/v1/plugin/config", token, body)
-	if response.Code != 200 || !called {
-		t.Fatalf("remaining plugin fallback=%d called=%v %s", response.Code, called, response.Body.String())
+func TestMixedPluginConfigurationNeverDelegatesToOldExecutor(t *testing.T) {
+	h, token, _ := nativeServicesFixture(t, "", nil, noPluginUpstream(t))
+	w := performFormRequest(h, "/api/v1/plugin/config", token, url.Values{"id": {"TorrentTransfer"}, "config": {`{"notes":"中文+特殊&字符"}`}})
+	if w.Code != 409 {
+		t.Fatal(w.Code, w.Body.String())
 	}
 }

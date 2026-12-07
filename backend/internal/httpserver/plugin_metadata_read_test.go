@@ -2,8 +2,6 @@ package httpserver
 
 import (
 	"encoding/json"
-	"io"
-	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -91,19 +89,7 @@ func TestNativeMetadataPluginLegacyListAndState(t *testing.T) {
 
 func TestInstalledPluginListDoesNotHideRemainingPlugins(t *testing.T) {
 	body := url.Values{"extra": {"one", "two"}}
-	called := false
-	transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
-		called = true
-		if request.URL.Path != "/api/v1/plugin/list" {
-			t.Fatal(request.URL.Path)
-		}
-		contents, err := io.ReadAll(request.Body)
-		if err != nil || string(contents) != body.Encode() {
-			t.Fatalf("remaining list request changed=%q %v", contents, err)
-		}
-		return jsonResponse(request, `{"code":0,"result":{"TorrentTransfer":{"name":"TorrentTransfer"},"CustomReleaseGroups":{"name":"Native groups","config":{"token":"private-native-token"}},"Uninstalled":{"config":{"key":"private-extension-key"}}}}`), nil
-	})
-	handler, token, path := nativeServicesFixture(t, "", nil, transport)
+	handler, token, path := nativeServicesFixture(t, "", nil, noPluginUpstream(t))
 	store, err := systemconfig.Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +99,7 @@ func TestInstalledPluginListDoesNotHideRemainingPlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 	response := performFormRequest(handler, "/api/v1/plugin/list", token, body)
-	if response.Code != 200 || !called || !strings.Contains(response.Body.String(), "TorrentTransfer") || !strings.Contains(response.Body.String(), "release_groups") || strings.Contains(response.Body.String(), "private-") || strings.Contains(response.Body.String(), "Uninstalled") {
+	if response.Code != 200 || !strings.Contains(response.Body.String(), "TorrentTransfer") || !strings.Contains(response.Body.String(), "release_groups") || strings.Contains(response.Body.String(), "private-") || strings.Contains(response.Body.String(), "Uninstalled") {
 		t.Fatalf("remaining installed plugin was hidden: %d %s", response.Code, response.Body.String())
 	}
 }

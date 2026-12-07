@@ -520,8 +520,8 @@ func TestLibraryPluginDirectAdministratorChangeAndCorruptStateUninstall(t *testi
 		t.Fatal(err)
 	}
 	r := nativeJSONRequest(x.f.handler, "GET", libraryPluginEndpoint, x.f.token, "")
-	if r.Code != 403 {
-		t.Fatal("stale administrator snapshot retained authority", r.Code, r.Body.String())
+	if r.Code != 401 {
+		t.Fatal("replaced administrator token remained valid", r.Code, r.Body.String())
 	}
 	if err := config.NewStore(x.f.path).Update(map[string]any{"app.login_user": "admin"}); err != nil {
 		t.Fatal(err)

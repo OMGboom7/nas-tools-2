@@ -201,10 +201,7 @@ func (s pluginService) legacyPageAction(w http.ResponseWriter, r *http.Request) 
 			writeAPIError(w, 400, 400, "此扩展页只支持查看")
 			return
 		}
-		if s.unavailablePlugin(w, r, id) {
-			return
-		}
-		writeAPIError(w, 400, 400, "此扩展页没有可执行的记录操作")
+		s.unavailablePlugin(w, r, id)
 		return
 	}
 	if r.PostForm.Get("action") != "delete" {

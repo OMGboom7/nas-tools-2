@@ -2,7 +2,6 @@ package httpserver
 
 import (
 	"net/http"
-	"strings"
 )
 
 type pluginActionHandler func(http.ResponseWriter, *http.Request, string)
@@ -61,6 +60,10 @@ func (s pluginService) pluginHandler(id string) pluginActionHandler {
 }
 
 func (s pluginService) dispatchPlugin(w http.ResponseWriter, r *http.Request, id, action string) bool {
+	if s.system == nil {
+		writeAPIError(w, 503, 503, "插件管理需要挂载应用配置和数据库")
+		return true
+	}
 	handle := s.pluginHandler(id)
 	if handle == nil {
 		return false
@@ -89,18 +92,11 @@ func (s pluginService) metadataAction(w http.ResponseWriter, r *http.Request, ac
 	}
 }
 
-// In a Go-only installation the local catalog is authoritative even for IDs
-// left in an upgraded database by a third-party plugin.
-func (s pluginService) unavailablePlugin(w http.ResponseWriter, r *http.Request, id string) bool {
-	if s.system == nil || s.legacyURL != "" {
-		return false
-	}
+func (s pluginService) unavailablePlugin(w http.ResponseWriter, r *http.Request, id string) {
 	admin, ok := s.catalogReader(w, r)
-	if !ok {
-		return true
+	if ok {
+		s.writeUnavailablePlugin(w, r, id, admin)
 	}
-	s.writeUnavailablePlugin(w, r, id, admin)
-	return true
 }
 
 func (s pluginService) writeUnavailablePlugin(w http.ResponseWriter, r *http.Request, id string, admin bool) {
@@ -149,8 +145,4 @@ func (s pluginService) writeUnavailablePlugin(w http.ResponseWriter, r *http.Req
 		}
 	}
 	writeAPIError(w, 404, 404, "未找到插件")
-}
-
-func (s pluginService) unavailablePluginRoute(w http.ResponseWriter, r *http.Request) bool {
-	return s.unavailablePlugin(w, r, strings.TrimSpace(r.PathValue("id")))
 }

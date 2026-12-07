@@ -1,7 +1,6 @@
 package httpserver
 
 import (
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -44,19 +43,7 @@ func TestPluginSourceInventoryLinksAndUnavailableDirectory(t *testing.T) {
 }
 
 func TestExternalPluginMutationChecksVisibleClassAndLocalInstallation(t *testing.T) {
-	var calls []string
-	handler, token, path := nativeServicesFixture(t, "", nil, roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		calls = append(calls, r.URL.Path)
-		switch r.URL.Path {
-		case "/api/v1/plugin/apps":
-			return jsonResponse(r, `{"code":0,"result":{"ExternalClass":{"installed":false}}}`), nil
-		case "/api/v1/plugin/uninstall":
-			return jsonResponse(r, `{"code":0}`), nil
-		default:
-			t.Fatalf("unexpected legacy request: %s", r.URL.Path)
-			return nil, nil
-		}
-	}))
+	handler, token, path := nativeServicesFixture(t, "", nil, noPluginUpstream(t))
 	store, err := systemconfig.Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -68,19 +55,18 @@ func TestExternalPluginMutationChecksVisibleClassAndLocalInstallation(t *testing
 	for _, tc := range []struct {
 		method, path string
 		status       int
-		want         []string
 	}{
-		{"POST", "/api/v1/plugins/ExternalClass/install", 200, []string{"/api/v1/plugin/apps"}},
-		{"DELETE", "/api/v1/plugins/HiddenClass", 404, []string{"/api/v1/plugin/apps"}},
-		{"DELETE", "/api/v1/plugins/ExternalClass", 200, []string{"/api/v1/plugin/apps", "/api/v1/plugin/uninstall"}},
+		{"POST", "/api/v1/plugins/ExternalClass/install", 409},
+		{"DELETE", "/api/v1/plugins/HiddenClass", 409},
+		{"DELETE", "/api/v1/plugins/ExternalClass", 409},
+		{"DELETE", "/api/v1/plugins/NeverInstalled", 404},
 	} {
-		calls = nil
 		req := httptest.NewRequest(tc.method, tc.path, nil)
 		req.Header.Set("Authorization", token)
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, req)
-		if w.Code != tc.status || !slices.Equal(calls, tc.want) {
-			t.Fatalf("%s %s: status %d calls %v", tc.method, tc.path, w.Code, calls)
+		if w.Code != tc.status {
+			t.Fatalf("%s %s: status %d", tc.method, tc.path, w.Code)
 		}
 	}
 }

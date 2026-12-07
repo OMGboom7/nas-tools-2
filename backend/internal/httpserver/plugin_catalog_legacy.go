@@ -49,17 +49,7 @@ func (service pluginService) serveNativeLegacyPluginApps(response http.ResponseW
 	// Preserve that contract without introducing a fictitious external count.
 	reply := map[string]any{"code": 0, "result": result, "statistic": map[string]any{}}
 	if withRuntime {
-		// A paired external extension still supplies its live form and state.
-		complete := true
-		for _, item := range data.Items {
-			if item.Installed && !item.Native && service.legacyURL != "" {
-				complete = false
-				break
-			}
-		}
-		if complete {
-			reply["runtime_included"] = true
-		}
+		reply["runtime_included"] = true
 	}
 	writeJSON(response, 200, reply)
 }
@@ -267,15 +257,8 @@ func (s pluginService) pluginCommand(w http.ResponseWriter, r *http.Request, cmd
 	req.Form, req.PostForm = form, form
 	req.Body = http.NoBody
 	req.ContentLength = 0
-	if !s.dispatchPlugin(w, req, id, action) && !s.unavailablePlugin(w, req, id) {
-		if action == "install" || action == "uninstall" {
-			req.SetPathValue("id", id)
-			s.mutateUnmanaged(w, req, action)
-			return true
-		}
-		if _, ok := s.catalogReader(w, req); ok {
-			writeAPIError(w, 501, 501, "当前部署尚未接管此插件命令")
-		}
+	if !s.dispatchPlugin(w, req, id, action) {
+		s.unavailablePlugin(w, req, id)
 	}
 	return true
 }

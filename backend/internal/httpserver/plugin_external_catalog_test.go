@@ -109,14 +109,7 @@ func TestExternalCatalogStoredSettingsAndAccessAfterUpgrade(t *testing.T) {
 }
 
 func TestPluginConfigListHonorsSingleSelection(t *testing.T) {
-	calls := 0
-	h, admin, path := nativeServicesFixture(t, "", nil, roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Path != "/api/v1/plugin/list" || r.ParseForm() != nil || r.PostForm.Get("id") != "ExternalClass" {
-			t.Fatal("unexpected legacy request", r.URL)
-		}
-		calls++
-		return jsonResponse(r, `{"code":0,"result":{"ExternalClass":{"name":"selected"},"OtherClass":{"name":"private-other"}}}`), nil
-	}))
+	h, admin, path := nativeServicesFixture(t, "", nil, noPluginUpstream(t))
 	s, err := systemconfig.Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -138,8 +131,5 @@ func TestPluginConfigListHonorsSingleSelection(t *testing.T) {
 				t.Fatal(route, body)
 			}
 		}
-	}
-	if calls != 2 {
-		t.Fatal(calls)
 	}
 }
