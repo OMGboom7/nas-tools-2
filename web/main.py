@@ -1076,6 +1076,8 @@ def do():
         content = request.get_json()
         cmd = content.get("cmd")
         data = content.get("data") or {}
+        if cmd in ("rename", "rename_udf", "re_identification") and "stage" in request.args:
+            return {"code": 409, "retcode": 409, "retmsg": "分阶段整理请求需提交到独立 Go 服务"}, 409
         if cmd in ("delete_files", "delete_history") and "stage" in request.args:
             return {"code": 409, "message": "请在独立 Go 服务的文件管理或整理历史页审核删除范围"}, 409
         return WebAction().action(cmd, data)

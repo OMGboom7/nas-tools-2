@@ -22,7 +22,7 @@ import { SubtitleRequestManager } from "../components/SubtitleRequestManager";
 import { OpenSubtitleReceipts } from "../components/OpenSubtitleReceipts";
 import { canAbandonOrganizationJob, buildOrganizationAssignment, buildOrganizationEpisodeSelection } from "./organizationState";
 
-type Props = { chatRedo?: string; session: AuthSession; currentPath: string; onNavigate: (path: string) => void; onLogout: () => Promise<void>; onSessionExpired: () => void };
+type Props = { query?:string; chatRedo?: string; session: AuthSession; currentPath: string; onNavigate: (path: string) => void; onLogout: () => Promise<void>; onSessionExpired: () => void };
 const statusLabels: Record<string, string> = { available: "可规划", conflict: "目标冲突", blocked: "已阻止", unmatched: "附件未匹配", unrecognized: "媒体未识别", filtered: "明确筛除，不执行" };
 const jobLabels: Record<string, string> = { ready: "待执行", completed: "已完成", needs_review: "需核对，禁止盲目重试", cancelled: "已取消", planned: "等待执行", running: "执行中或已中断", prepared: "转移凭证已保存，待核实", moving: "源移除意图已保存，需核验恢复对象", quarantined: "源文件已转入恢复目录，待提交" };
 const modeLabels: Record<string,string> = {copy:"复制",link:"硬链接",softlink:"软链接",move:"移动"};
@@ -51,7 +51,14 @@ const jobReasonLabels: Record<string, string> = {
   "Source restoration closed this unfinished transfer; target, staging and recovery evidence retained":"此未完成项目已关闭；目标、暂存及恢复证据保留，不记成功历史。",
 };
 
-export function OrganizationPage({ chatRedo, session, currentPath, onNavigate, onLogout, onSessionExpired }: Props) {
+export function OrganizationPage({ query, chatRedo, session, currentPath, onNavigate, onLogout, onSessionExpired }: Props) {
+  const params = new URLSearchParams(query);
+  const operation = params.get("action");
+  const recordType = params.get("from") === "history" ? "history" : "unidentification";
+  const selectedIds = (params.get("ids") || "").split(",");
+  const validSelection = selectedIds.length <= 100 && new Set(selectedIds).size === selectedIds.length
+    && selectedIds.every(id => /^[1-9][0-9]{0,18}$/.test(id) && BigInt(id) <= 9223372036854775807n);
+  const recordIds = validSelection ? selectedIds : [];
   const [roots, setRoots] = useState<OrganizationRoots>({ sources: [], targets: [] });
   const [sourceId, setSourceId] = useState("");
   const [targetId, setTargetId] = useState("");
@@ -288,8 +295,8 @@ export function OrganizationPage({ chatRedo, session, currentPath, onNavigate, o
       <HardlinkLookup token={session.token} onSessionExpired={onSessionExpired} />
       {error && <p role="alert">{error}</p>}
       {!loading && <UnknownRecordManager token={session.token} records={unknown.items} enabled={!busy && roots.recordManagement === true} onChanged={async () => { invalidate(); setSelectedUnknown(null); await loadUnknown(unknown.page); }} onSessionExpired={onSessionExpired} />}
-      {!loading && <RecordRedoForm chatRequest={chatRedo} token={session.token} enabled={!busy && !!roots.executionModes?.length} onSessionExpired={onSessionExpired} onChanged={refreshSavedJobs} />}
-      {!loading && <RecordRenameForm token={session.token} executionModes={roots.executionModes} enabled={!busy && !!roots.executionModes?.length} onSessionExpired={onSessionExpired} onChanged={refreshSavedJobs} />}
+      {!loading && <RecordRedoForm initialFlag={operation === "redo" ? recordType : undefined} initialIds={operation === "redo" ? recordIds.join(", ") : ""} chatRequest={chatRedo} token={session.token} enabled={!busy && !!roots.executionModes?.length} onSessionExpired={onSessionExpired} onChanged={refreshSavedJobs} />}
+      {!loading && <RecordRenameForm initialKind={operation === "custom" ? "custom" : operation === "rename" ? (recordType === "history" ? "history" : "unknown") : undefined} initialID={operation === "rename" && recordIds.length === 1 ? recordIds[0] : ""} initialSource={operation === "custom" ? params.get("source") || "" : ""} token={session.token} executionModes={roots.executionModes} enabled={!busy && !!roots.executionModes?.length} onSessionExpired={onSessionExpired} onChanged={refreshSavedJobs} />}
       {!loading && <SyncConfigManager token={session.token} enabled={!busy} onSessionExpired={onSessionExpired} onChanged={async () => {
         invalidate(); setSelectedUnknown(null); setSelectedHistory(null); setSyncConfigGeneration((value) => value + 1);
         const generation = previewGeneration.current;

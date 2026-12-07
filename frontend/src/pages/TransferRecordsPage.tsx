@@ -78,6 +78,11 @@ export function TransferRecordsPage({ path, token, admin, onNavigate, onSessionE
       <option value="">仅历史及对应去重记录</option><option value="del_source">包含源文件</option><option value="del_dest">包含媒体库文件</option><option value="del_all">包含源文件和媒体库文件</option>
     </select></label>
     <SelectedMediaRemoval token={token} selection={{logids:selected,flag}} disabled={busy} onExpired={onSessionExpired} onChanged={()=>setRevision(n=>n+1)} /></>}
+    {admin && <div>
+      <button disabled={busy || selected.length !== 1} onClick={() => onNavigate("/organization?" + new URLSearchParams({action:"rename",from:route.slice(1),ids:selected[0]}))}>手动整理所选记录</button>
+      <button disabled={busy || !selected.length || selected.length > 100} onClick={() => onNavigate("/organization?" + new URLSearchParams({action:"redo",from:route.slice(1),ids:selected.join(",")}))}>重新识别所选记录</button>
+      {unknown && <button disabled={busy} onClick={() => onNavigate("/organization?action=custom")}>自定义识别</button>}
+    </div>}
     <button onClick={() => onNavigate("/organization")}>打开整理工作区</button>
   </section>;
 }

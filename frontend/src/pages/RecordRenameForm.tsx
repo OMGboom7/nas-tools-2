@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, OrganizationRenameError, previewRecordRename, executeRecordRename, previewCustomIdentification, executeCustomIdentification, organizationMovesSource, type OrganizationRenameInput, type OrganizationRenameReview, type OrganizationCustomInput } from "../api/client";
 import { RemoteTransferConsent } from "../components/RemoteTransferConsent";
 
-type Props = { token: string; enabled: boolean; executionModes?:string[]; onChanged: (jobId: string) => Promise<void>; onSessionExpired: () => void };
+type Props = { initialKind?:"custom"|"history"|"unknown"; initialID?:string; initialSource?:string; token: string; enabled: boolean; executionModes?:string[]; onChanged: (jobId: string) => Promise<void>; onSessionExpired: () => void };
 
 // This is an explicit preview/execute workflow. Loading, edits and errors never
 // execute, expand, retry or reconcile a filesystem job in the background.
-export function RecordRenameForm({ token, enabled, executionModes=[], onChanged, onSessionExpired }: Props) {
+export function RecordRenameForm({ initialKind, initialID="", initialSource="", token, enabled, executionModes=[], onChanged, onSessionExpired }: Props) {
   const [kind, setKind] = useState("unknown");
   const [recordID, setRecordID] = useState("");
   const [mode, setMode] = useState("copy");
@@ -36,8 +36,9 @@ export function RecordRenameForm({ token, enabled, executionModes=[], onChanged,
   const stoppedRequired=remoteRequired||multi;
   const moves=organizationMovesSource(mode);
   function clearRemote(){setRemoteExclusive(false);setRemoteRecovery(false);setOldStopped(false);}
-  useEffect(() => { generation.current++; inFlight.current = false; setReview(null); setRecordID(""); setTMDB(""); setMediaType(""); setSeason(""); setFormat(""); setDetails(""); setOffset(""); setMinimum(""); setIgnoreHistory(false); setPartMode("auto"); setPart(""); setParentConsent(false); setConfirmed(false); setSourceRemoval(false); setSavedID(""); setError(""); setBusy(false); return () => { generation.current++; }; }, [token]);
-  useEffect(()=>{clearRemote();setSource("");setTarget("");},[token]);
+  useEffect(() => { generation.current++; inFlight.current = false; setReview(null); setKind(initialKind || "unknown"); setRecordID(initialID); setTMDB(""); setMediaType(""); setSeason(""); setFormat(""); setDetails(""); setOffset(""); setMinimum(""); setIgnoreHistory(false); setPartMode("auto"); setPart(""); setParentConsent(false); setConfirmed(false); setSourceRemoval(false); setSavedID(""); setError(""); setBusy(false); return () => { generation.current++; }; }, [token,initialKind,initialID]);
+  useEffect(()=>{clearRemote();setSource(initialSource);setTarget("");},[token,initialSource]);
+  useEffect(()=>{if(initialKind) document.getElementById("record-rename")?.scrollIntoView?.();},[initialKind]);
   function invalidate() { generation.current++; setReview(null); setConfirmed(false); setSourceRemoval(false); setParentConsent(false); setError("");clearRemote(); }
   function input(): OrganizationRenameInput {
     if (kind!=="custom" && (!/^[1-9][0-9]{0,18}$/.test(recordID) || BigInt(recordID) > 9223372036854775807n)) throw new Error("请输入完整、精确的正整数记录 ID");
@@ -76,7 +77,7 @@ export function RecordRenameForm({ token, enabled, executionModes=[], onChanged,
       }
     } finally { if (version === generation.current) { inFlight.current = false; setBusy(false); } }
   }
-  return <section aria-label="关联记录手动识别与改名">
+  return <section id="record-rename" aria-label="关联记录手动识别与改名">
     <h2>关联记录手动识别与改名</h2>
     <p>使用上方列表中的记录 ID。保留旧历史和已发布媒体，仅从原来源按本次方式整理，不覆盖目标；模板作用于单文件记录时必须另行确认扩展到父目录。预览和刷新不执行。</p>
     {error && <p role="alert">{error}</p>}

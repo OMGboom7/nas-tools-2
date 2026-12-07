@@ -385,3 +385,70 @@ func TestLegacyRenameMissingOriginalAndUnauthorizedNeverExecute(t *testing.T) {
 		}
 	}
 }
+
+func TestClassicIdentificationCommands(t *testing.T) {
+	for _, cmd := range []string{"rename", "rename_udf", "re_identification"} {
+		t.Run(cmd, func(t *testing.T) {
+			f, source, target, _ := unknownFixture(t, "copy")
+			input := map[string]any{"inpath": source, "outpath": target, "type": "MOV", "tmdb": "100", "syncmod": "copy", "unknown_id": "7", "path": "/untrusted/display/path", "logid": "", "episode_part": "", "min_filesize": "0", "ignore_download_history": false}
+			if cmd == "rename" {
+				input["inpath"] = "/ignored/hidden/tab"
+				input["outpath"] = "/ignored/target"
+			}
+			if cmd == "re_identification" {
+				input = map[string]any{"flag": "unidentification", "ids": []string{"7"}}
+			}
+			post := func(stage, token string) (int, map[string]json.RawMessage) {
+				t.Helper()
+				raw, _ := json.Marshal(map[string]any{"cmd": cmd, "data": input})
+				r := nativeJSONRequest(f.handler, "POST", "/do"+stage, token, string(raw))
+				var out map[string]json.RawMessage
+				if err := json.Unmarshal(r.Body.Bytes(), &out); err != nil {
+					t.Fatal(err)
+				}
+				return r.Code, out
+			}
+			if status, _ := post("", ""); status != 401 {
+				t.Fatal(status)
+			}
+			if status, out := post("?stage=preview", f.token); status != 200 || string(out["retcode"]) != "0" {
+				t.Fatal(status, string(out["message"]))
+			}
+			if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
+				t.Fatal("preview wrote to target", err, entries)
+			}
+			status, out := post("", f.token)
+			if status != 200 || string(out["retcode"]) != "0" || string(out["retmsg"]) != "\"转移成功\"" {
+				t.Fatal(status, string(out["retmsg"]), string(out["data"]))
+			}
+			var result struct {
+				JobID   string
+				Results []legacyRedoResult
+			}
+			if err := json.Unmarshal(out["data"], &result); err != nil {
+				t.Fatal(err)
+			}
+			if cmd == "re_identification" {
+				if len(result.Results) != 1 {
+					t.Fatal(result)
+				}
+				result.JobID = result.Results[0].JobID
+			}
+			job := organizationReadMoveJob(t, f, result.JobID)
+			if job.State != "completed" || len(job.Items) == 0 {
+				t.Fatal(job)
+			}
+			for _, item := range job.Items {
+				assertOrganizationMoveBytes(t, filepath.Join(target, item.Target), "original-media")
+			}
+			assertOrganizationMoveBytes(t, filepath.Join(source, "Movie.2026.1080p.mkv"), "original-media")
+			want := "Y"
+			if cmd == "rename_udf" {
+				want = "N"
+			}
+			if got := unknownState(t, f, 7); got != want {
+				t.Fatal(got, want)
+			}
+		})
+	}
+}

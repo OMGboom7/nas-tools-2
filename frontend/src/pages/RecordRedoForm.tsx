@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, getChatRedoRecords, executeRecordRedo, organizationMovesSource, previewRecordRedo, type OrganizationRedoInput, type OrganizationRedoResult, type OrganizationRedoReview } from "../api/client";
 import { RemoteTransferConsent } from "../components/RemoteTransferConsent";
 
-type Props={chatRequest?:string;token:string;enabled:boolean;onChanged:(id:string)=>Promise<void>;onSessionExpired:()=>void};
+type Props={initialFlag?:OrganizationRedoInput["flag"];initialIds?:string;chatRequest?:string;token:string;enabled:boolean;onChanged:(id:string)=>Promise<void>;onSessionExpired:()=>void};
 
-export function RecordRedoForm({chatRequest,token,enabled,onChanged,onSessionExpired}:Props){
+export function RecordRedoForm({initialFlag,initialIds="",chatRequest,token,enabled,onChanged,onSessionExpired}:Props){
   const [cursor,setCursor]=useState("0"),[nextCursor,setNextCursor]=useState("");
   const [flag,setFlag]=useState<OrganizationRedoInput["flag"]>("unidentification");
   const [ids,setIDs]=useState("");
@@ -21,7 +21,8 @@ export function RecordRedoForm({chatRequest,token,enabled,onChanged,onSessionExp
   const targets=review?.items.flatMap(item=>item.plan?.remote?[{targetId:item.id,path:item.targetRoot || "",remote:item.plan.remote}]:[]);
   function clearConsent(){setConfirmed(false);setSourceRemoval(false);setExclusive(false);setRecovery(false);setStopped(false);}
   function invalidate(){generation.current++;setReview(null);clearConsent();setError("");}
-  useEffect(()=>{generation.current++;inFlight.current=false;setFlag("unidentification");setIDs("");setReview(null);setResults([]);clearConsent();setBusy(false);setError("");return()=>{generation.current++;};},[token]);
+  useEffect(()=>{generation.current++;inFlight.current=false;setFlag(initialFlag || "unidentification");setIDs(initialIds);setReview(null);setResults([]);clearConsent();setBusy(false);setError("");return()=>{generation.current++;};},[token,initialFlag,initialIds]);
+  useEffect(()=>{if(initialFlag)document.getElementById("record-redo")?.scrollIntoView?.();},[initialFlag]);
   useEffect(()=>{
     if(!chatRequest)return;
     document.getElementById("record-redo")?.scrollIntoView?.();

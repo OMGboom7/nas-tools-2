@@ -65,6 +65,24 @@ func decodeLegacyIdentification(w http.ResponseWriter, r *http.Request, linked b
 	} else {
 		return bad("unsupported custom identification content type")
 	}
+	// The classic dialog sends fields from all three tabs on every submission.
+	// For a linked record, only the stored row supplies the source and target.
+	if r.URL.Path == "/do" {
+		delete(fields, "path")
+		if fields["episode_part"] == "" {
+			delete(fields, "episode_part")
+		}
+		if linked {
+			delete(fields, "inpath")
+			delete(fields, "outpath")
+			if fields["logid"] != "" {
+				delete(fields, "unknown_id")
+			}
+		} else {
+			delete(fields, "logid")
+			delete(fields, "unknown_id")
+		}
+	}
 	allowed := map[string]bool{}
 	for _, key := range []string{"syncmod", "tmdb", "type", "season", "episode_format", "episode_details", "episode_offset", "episode_part", "min_filesize", "ignore_download_history", "confirmSourceRemoval", "title", "year", "reviewFingerprint", "confirmRemoteExclusive", "confirmRemoteRecoveryCopy", "confirmOldExecutorsStopped"} {
 		allowed[key] = true

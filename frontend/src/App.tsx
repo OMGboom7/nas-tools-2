@@ -142,7 +142,7 @@ export function App() {
   }
   if ((path === "/mediafile" || path.startsWith("/mediafile?")) && String(session.user.userid) === "0") {
     return <WorkspaceLayout user={session.user} currentPath="/mediafile" section="媒体整理" page="文件管理" onNavigate={handleNavigate} onLogout={handleLogout}>
-      <MediaFilesPage key={session.token + path} initialDirectory={new URLSearchParams(path.split("?")[1]).get("dir")} token={session.token} onExpired={handleSessionExpired} />
+      <MediaFilesPage onNavigate={handleNavigate} key={session.token + path} initialDirectory={new URLSearchParams(path.split("?")[1]).get("dir")} token={session.token} onExpired={handleSessionExpired} />
     </WorkspaceLayout>;
   }
   if (path === "/library" && String(session.user.userid) === "0") {
@@ -162,7 +162,7 @@ export function App() {
     </WorkspaceLayout>;
   }
   if ((path === "/organization" || path.startsWith("/organization?")) && session.user.userpris.includes("媒体整理")) {
-    return <OrganizationPage key={path} chatRedo={new URLSearchParams(path.split("?")[1]).get("chatRedo") || ""} session={session} currentPath="/organization" onNavigate={handleNavigate}
+    return <OrganizationPage key={path} query={path.split("?")[1]} chatRedo={new URLSearchParams(path.split("?")[1]).get("chatRedo") || ""} session={session} currentPath="/organization" onNavigate={handleNavigate}
       onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
   }
   if (path === "/search" && session.user.userpris.includes("资源搜索")) {

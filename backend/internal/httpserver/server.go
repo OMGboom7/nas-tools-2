@@ -1185,6 +1185,13 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		commandHandlers["delete_files"] = organizer.mediaRemovalCommand(false, "")
 		commandHandlers["delete_history"] = organizer.mediaRemovalCommand(true, "")
 		commandHandlers["rename_file"] = organizer.serveFileRename
+		for cmd, handlers := range map[string][2]http.HandlerFunc{
+			"rename":            {organizer.serveLegacyRenamePreview, organizer.serveLegacyRename},
+			"rename_udf":        {organizer.serveLegacyCustomPreview, organizer.serveLegacyCustomRename},
+			"re_identification": {organizer.serveLegacyRedoPreview, organizer.serveLegacyRedo},
+		} {
+			commandHandlers[cmd] = identificationCommand(handlers[0], handlers[1])
+		}
 		commandHandlers["update_directory"] = directoryConfig.updateDirectory
 		commandHandlers["update_config"] = directoryConfig.update
 		systemSettings := configurationAPI{authentication: nativeAuth, system: nativeSystemConfig}
@@ -1397,6 +1404,13 @@ func health(response http.ResponseWriter, _ *http.Request) {
 }
 
 func writeJSON(response http.ResponseWriter, status int, value any) {
+	if _, classic := response.(identificationCommandWriter); classic {
+		if reply, ok := value.(map[string]any); ok {
+			reply["retcode"] = reply["code"]
+			message, _ := reply["message"].(string)
+			reply["retmsg"] = message
+		}
+	}
 	response.Header().Set("Content-Type", "application/json; charset=utf-8")
 	response.WriteHeader(status)
 	if err := json.NewEncoder(response).Encode(value); err != nil {

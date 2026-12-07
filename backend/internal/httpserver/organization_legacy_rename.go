@@ -10,6 +10,23 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/organization"
 )
 
+type identificationCommandWriter struct{ http.ResponseWriter }
+
+func identificationCommand(preview, execute http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w = identificationCommandWriter{w}
+		r.Header.Set("Content-Type", "application/json")
+		switch r.URL.Query().Get("stage") {
+		case "", "execute":
+			execute(w, r)
+		case "preview":
+			preview(w, r)
+		default:
+			writeAPIError(w, 400, 400, "未知的整理操作阶段")
+		}
+	}
+}
+
 func (api organizationAPI) serveLegacyRenamePreview(w http.ResponseWriter, r *http.Request) {
 	api.serveLegacyIdentificationPreview(w, r, true)
 }
