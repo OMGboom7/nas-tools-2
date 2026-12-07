@@ -37,6 +37,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-07 通用系统设置 `set_system_config` 已接入 Go。管理员可从 React 服务页进入「系统偏好设置」，保存电影和剧集的默认订阅条件、同步媒体库编号及索引站点编号。旧网页仍可提交列表和嵌套对象，原 REST 表单继续接受文本。默认下载器与下载设置沿用原来的编号校验。React 保存订阅偏好时只修改编辑过的字段，保留未识别字段和大整数；其他客户端先保存时返回冲突。过渡部署中的 Python 系统设置类改为调用 Go 读取当前数据库，已删除旧字典访问文件与重复的 SQLAlchemy 模型。[设置接口](../../backend/internal/httpserver/system_settings.go) · [旧值兼容](../../backend/internal/systemconfig/legacy_values.go) · [React 偏好页](../../frontend/src/components/SystemPreferences.tsx)
+
+本机独立 Chrome、临时数据库和空 PATH 的 Go 服务已验证四组偏好、重启读回、过期编辑冲突及重新读取。两个发行程序均与原 Python 设置类和旧网页动作完成联测。系统设置、数据库、刮削包与相关 HTTP 竞态回归、Go 静态检查、368 项前端测试、生产构建及 Linux AMD64 程序构建通过。183 个旧网页操作中 174 个已接入 Go，1 个改用离线恢复，合计 95.6%。其余 8 项已在独立进程中逐项核对，包括文件整理与管理 6 个、更新配置文件和保存自定义网页脚本。仓库剩余 211 个 Python 文件。内置插件部署验收、AMD64 容器运行、真实 NAS 升级回滚及移除混合部署 Flask 调用仍待完成。
+
 2026-12-07 媒体库目录管理的 `update_directory` 和目录选择器的 `get_sub_path` 已接入 Go。旧书签 `/library` 打开 React 目录页，可浏览、添加、编辑及移除电影、电视剧、动漫和未识别目录。配置支持原有的单路径与路径列表，管理员移除配置时保留媒体文件。旧网页和原 REST 接口共用 Go 的目录读写与浏览逻辑。过渡部署中的旧页面通过本地 Go 程序读取配置，Python 中重复的目录列表修改、路径枚举与过滤实现已删除。[目录管理](../../backend/internal/httpserver/library_directories.go) · [目录浏览](../../backend/internal/httpserver/system_path.go) · [React 页面](../../frontend/src/pages/LibraryDirectoriesPage.tsx)
 
 隔离 Chrome 和临时配置验证了包含空格、中文与百分号的路径，完成新增、编辑、重启读回和移除后原文件检查。两个发行程序读写同一份配置，旧模板从单个路径渲染出一条目录记录。配置包竞态回归、相关 HTTP 竞态回归、Go 静态检查、368 项前端测试及生产构建、本机与 Linux AMD64 程序构建通过。仍有 9 个旧网页操作未完整接管，已逐项请求核对，包含文件整理与管理 6 个、系统管理 3 个。183 个操作中 173 个已接入 Go，1 个改用离线恢复，合计 95.1%。库内仍跟踪 212 个 Python 文件，混合部署的 4 处插件 Flask 调用、内置插件部署验收、AMD64 容器和真实 NAS 升级回滚仍待完成。

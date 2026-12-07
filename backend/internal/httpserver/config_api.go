@@ -6,11 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/0xforee/nas-tools/backend/internal/autobackup"
 	"github.com/0xforee/nas-tools/backend/internal/config"
-	"github.com/0xforee/nas-tools/backend/internal/cookiecloud"
-	"github.com/0xforee/nas-tools/backend/internal/downloaderconfig"
-	"github.com/0xforee/nas-tools/backend/internal/organization"
 	"github.com/0xforee/nas-tools/backend/internal/systemconfig"
 )
 
@@ -19,50 +15,6 @@ type configurationAPI struct {
 	authentication *nativeAuthentication
 	path           string
 	system         *systemconfig.Store
-}
-
-func (api configurationAPI) setSystem(response http.ResponseWriter, request *http.Request) {
-	if !api.requireAdministrator(response, request) {
-		return
-	}
-	request.Body = http.MaxBytesReader(response, request.Body, 32<<10)
-	if err := request.ParseForm(); err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, "系统配置格式错误")
-		return
-	}
-	key := strings.TrimSpace(request.Form.Get("key"))
-	value := request.Form.Get("value")
-	if key == autoSubControl || key == autoSubConfig || key == diskControlKey || key == diskConfigKey || key == helperControlKey || key == helperConfigKey || key == iyuuControlKey || key == iyuuGeneration || key == "plugin.IYUUAutoSeed" || key == mteamFeedKey || key == movieRandomSettingsKey || key == movieRandomControlKey || key == rankSettingsKey || key == rankControlKey || key == "plugin.TorrentRemover" || key == markConfigKey || strings.HasPrefix(key, markStateKey) || key == cookiecloud.ConfigKey || key == autobackup.ConfigKey || key == organization.SyncTimerConfig || key == "UserInstalledPlugins" {
-		writeAPIError(response, http.StatusBadRequest, 400, "请通过插件管理修改此配置")
-		return
-	}
-	if len(key) > 128 || len(value) > 1<<20 {
-		writeAPIError(response, http.StatusBadRequest, 400, "系统配置过长")
-		return
-	}
-	var err error
-	if key == "DefaultDownloadSetting" || key == "DefaultDownloader" {
-		err = setDownloadDefault(request.Context(), api.system, key, value)
-		if errors.Is(err, downloaderconfig.ErrNotFound) {
-			writeAPIError(response, 400, 400, "下载器不存在")
-			return
-		}
-		if errors.Is(err, downloaderconfig.ErrSettingNotFound) {
-			writeAPIError(response, 400, 400, "默认下载设置不存在")
-			return
-		}
-	} else {
-		err = api.system.Set(request.Context(), key, value)
-	}
-	if err != nil {
-		if errors.Is(err, systemconfig.ErrInvalidSetting) {
-			writeAPIError(response, http.StatusBadRequest, 400, "系统配置键和值不能为空")
-		} else {
-			writeAPIError(response, http.StatusInternalServerError, 1, "系统配置保存失败")
-		}
-		return
-	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": map[string]any{}})
 }
 
 func (api configurationAPI) info(response http.ResponseWriter, request *http.Request) {

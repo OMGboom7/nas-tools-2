@@ -179,7 +179,7 @@ func (s subscriptionService) subscriptionPage(ctx context.Context, cmd string, d
 			if err != nil {
 				return nil, err
 			}
-			var settings map[string]any
+			var settings map[string]json.RawMessage
 			if raw != "" {
 				if err := json.Unmarshal([]byte(raw), &settings); err != nil {
 					return nil, err

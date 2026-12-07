@@ -1,39 +1,17 @@
 import json
+import subprocess
 
 from config import run_go_helper
-
-from app.helper import DictHelper
 from app.utils.commons import singleton
 from app.utils.types import SystemConfigKey
 
 
 @singleton
 class SystemConfig:
-    # 系统设置
-    systemconfig = {}
-
-    def __init__(self):
-        self.dicthelper = DictHelper()
-        self.init_config()
-
-    def init_config(self):
-        """
-        缓存系统设置
-        """
-        for item in self.dicthelper.list("SystemConfig"):
-            if not item:
-                continue
-            if self.__is_obj(item.VALUE):
-                self.systemconfig[item.KEY] = json.loads(item.VALUE)
-            else:
-                self.systemconfig[item.KEY] = item.VALUE
-
     @staticmethod
-    def __is_obj(obj):
-        if isinstance(obj, list) or isinstance(obj, dict):
-            return True
-        else:
-            return str(obj).startswith("{") or str(obj).startswith("[")
+    def _request(action, fields):
+        payload = json.dumps(fields, ensure_ascii=False, allow_nan=False).encode()
+        return json.loads(run_go_helper("system-setting", action, payload=payload))
 
     @staticmethod
     def read_plugin_config(plugin_id):
@@ -47,40 +25,33 @@ class SystemConfig:
         run_go_helper("plugin-config", "save", plugin_id,
                       payload=json.dumps(data, allow_nan=False).encode())
 
-    def set(self, key: [SystemConfigKey, str], value):
-        """
-        设置系统设置
-        """
+    def save_web_setting(self, fields):
+        try:
+            return self._request("save", fields)
+        except (ValueError, OSError, subprocess.SubprocessError):
+            return {"code": 1, "msg": "系统配置保存失败"}
+
+    def set(self, key, value):
         if isinstance(key, SystemConfigKey):
             key = key.value
         if key.startswith("plugin.") and isinstance(value, dict):
-            self.save_plugin_config(key[7:], value)
-            self.systemconfig[key] = value
-            return
-        # 更新内存
-        self.systemconfig[key] = value
-        # 写入数据库
-        if self.__is_obj(value):
-            if value is not None:
-                value = json.dumps(value)
-            else:
-                value = ''
-        self.dicthelper.set("SystemConfig", key, value)
+            return self.save_plugin_config(key[7:], value)
+        result = self._request("store", {"key": key, "value": value})
+        if result["code"] != 0:
+            raise ValueError(result["msg"])
 
-    def get(self, key: [SystemConfigKey, str] = None):
-        """
-        获取系统设置
-        """
+    def get(self, key=None):
         if not key:
-            self.init_config()
-            return {**self.systemconfig, SystemConfigKey.UserInstalledPlugins.value:
-                    self.get(SystemConfigKey.UserInstalledPlugins)}
+            values = self._request("list", {})
+            values[SystemConfigKey.UserInstalledPlugins.value] = self.get(SystemConfigKey.UserInstalledPlugins)
+            return values
         if isinstance(key, SystemConfigKey):
             key = key.value
-        if key == SystemConfigKey.SyncLibrary.value:
-            return json.loads(self.dicthelper.get("SystemConfig", key) or "[]")
         if key == SystemConfigKey.UserInstalledPlugins.value:
             return json.loads(run_go_helper("plugin-installation", "list"))
         if key.startswith("plugin."):
             return self.read_plugin_config(key[7:])["value"]
-        return self.systemconfig.get(key)
+        value = self._request("read", {"key": key})
+        if key == SystemConfigKey.SyncLibrary.value and value is None:
+            return []
+        return value

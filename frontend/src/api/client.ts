@@ -2217,3 +2217,14 @@ export async function browseLibraryFolders(token: string, dir: string): Promise<
   if (result.code !== 0 || !result.data) throw new ApiError(result.message || "读取子目录失败", result.code);
   return result.data.map(entry => entry.path);
 }
+
+export type PreferenceKey = "DefaultRssSettingMOV" | "DefaultRssSettingTV" | "SyncLibrary" | "UserIndexerSites";
+export async function systemPreference(token: string, key: PreferenceKey, update?: {
+  expected: string; value?: string; patch?: Record<string,string | string[]>;
+}): Promise<string> {
+  const result = await readResponse<{ raw: string }>(await fetch("/api/v1/config/preferences/" + key, update === undefined
+    ? { headers: {Authorization: token}, cache: "no-store" }
+    : { method: "PUT", headers: {Authorization: token, "Content-Type": "application/json"}, body: JSON.stringify(update) }));
+  if (!result.success || typeof result.data?.raw !== "string") throw new ApiError(result.message || "无法读取系统设置", result.code);
+  return result.data.raw;
+}

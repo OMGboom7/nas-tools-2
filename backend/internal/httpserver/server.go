@@ -392,6 +392,8 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("GET /api/v1/config/directory", configuration.listDirectories)
 		mux.HandleFunc("POST /api/v1/config/directory", configuration.updateDirectory)
 		mux.HandleFunc("POST /api/v1/config/set", configuration.setSystem)
+		mux.HandleFunc("GET /api/v1/config/preferences/{key}", configuration.preference)
+		mux.HandleFunc("PUT /api/v1/config/preferences/{key}", configuration.preference)
 		for cmd, path := range downloaderPagePaths {
 			mux.HandleFunc("POST /api/v1/download/client/"+path, downloaderConfiguration.clientHandler(cmd, false))
 		}
@@ -1172,6 +1174,8 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	if nativeAuth != nil && nativeConfig != nil {
 		directoryConfig := configurationAPI{store: nativeConfig, authentication: nativeAuth}
 		commandHandlers["update_directory"] = directoryConfig.updateDirectory
+		systemSettings := configurationAPI{authentication: nativeAuth, system: nativeSystemConfig}
+		commandHandlers["set_system_config"] = systemSettings.setSystem
 		commandHandlers["get_sub_path"] = paths.serveHTTP
 		categories := mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}
 		for _, op := range []string{"get_categories", "get_category_config", "update_category_config"} {

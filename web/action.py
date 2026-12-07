@@ -1815,20 +1815,11 @@ class WebAction:
         """
         设置系统设置（数据库）
         """
-        key = data.get("key")
-        value = data.get("value")
-        if not key or not value:
-            return {"code": 1}
-        if key == "DefaultDownloader":
-            return admin_download_client("default_downloader", {"value": value})
-        if key == "DefaultDownloadSetting":
-            return download_settings("default_download_setting", {"sid": value})
-        try:
-            SystemConfig().set(key=key, value=value)
-            return {"code": 0}
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            return {"code": 1}
+        user = getattr(g, "api_username", None)
+        admin = user == Config().get_config("app").get("login_user") if user else getattr(current_user, "admin", False)
+        if not admin:
+            return {"code": 403, "msg": "仅管理员可以修改系统配置"}
+        return SystemConfig().save_web_setting(data)
 
     @staticmethod
     def get_site_user_statistics(data):

@@ -130,19 +130,6 @@ class SITEBRUSHTORRENTS(Base):
         return {c.name: getattr(self, c.name) for c in self.__table__.columns}
 
 
-class SYSTEMDICT(Base):
-    __tablename__ = 'SYSTEM_DICT'
-    __table_args__ = (
-        Index('INDX_SYSTEM_DICT', 'TYPE', 'KEY'),
-    )
-
-    ID = Column(Integer, Sequence('ID'), primary_key=True)
-    TYPE = Column(Text)
-    KEY = Column(Text)
-    VALUE = Column(Text)
-    NOTE = Column(Text)
-
-
 class TRANSFERHISTORY(Base):
     __tablename__ = 'TRANSFER_HISTORY'
 
