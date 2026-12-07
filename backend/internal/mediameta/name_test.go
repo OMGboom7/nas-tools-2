@@ -30,7 +30,7 @@ func TestReleaseNameMetadata(t *testing.T) {
 		}
 	}
 	result, err := Parse("Example.S00E00.1080p.H.264.DTS-HD.MA.HDR10+", "")
-	if err != nil || result.VideoCodec != "H.264" || result.AudioCodec != "DTS-HD.MA" || result.Effect != "HDR10+" || result.Episodes.Season == nil || *result.Episodes.Season != 0 || result.Episodes.Episode == nil || *result.Episodes.Episode != 0 {
+	if err != nil || result.VideoCodec != "H.264" || result.AudioCodec != "DTS-HD MA" || result.Effect != "HDR10+" || result.Episodes.Season == nil || *result.Episodes.Season != 0 || result.Episodes.Episode == nil || *result.Episodes.Episode != 0 {
 		t.Fatalf("quality or special episode=%+v err=%v", result, err)
 	}
 }

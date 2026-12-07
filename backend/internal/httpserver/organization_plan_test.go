@@ -325,3 +325,16 @@ func TestOrganizationVideoMetadataSwitchAndRecognition(t *testing.T) {
 		}
 	}
 }
+
+func TestOrganizationPreviewExpandsAudioCodecAndChannels(t *testing.T) {
+	f, source, _, input := organizationFixture(t)
+	err := config.NewStore(f.path).Update(map[string]any{"media.movie_name_format": "{title}/{title}-{audioCodec}"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	organizationFile(t, source, "Movie.2026.1080p.DTS-HD.MA5.1.mkv")
+	status, plan, body := organizationPreview(t, f, input)
+	if status != 200 || len(plan.Items) != 1 || plan.Items[0].Status != "available" || plan.Items[0].Target != "Movie/Movie-DTS-HD MA 5.1.mkv" {
+		t.Fatal(body)
+	}
+}

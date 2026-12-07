@@ -37,9 +37,9 @@ make python-exit-status
 
 ## 当前基线
 
-Go 搜索解析链对旧版 59 条发布名的影片类型、季和集均与原期望一致。新增识别覆盖 `#13`、`S01 13-14`、`[TV 01-26 Fin]` 和 `西部世界 12.mkv`。常规 Go 回归在实际搜索解析链核对这三个字段，同时保留对年份和分辨率的检查。全部 11 个字段完全一致的样例现为 19/59；剩余 40 条涉及中英文片名、分段、版本或音视频编码。
+[发布名测试集](../../backend/internal/mediameta/testdata/release_names.json)沿用原 Python 测试的 59 条输入，每条核对 11 个字段。Go 搜索解析链在影片类型、季、集、年份、分辨率和音频编码这 6 个字段上全部一致。季集识别覆盖 `#13`、`S01 13-14`、`[TV 01-26 Fin]` 和 `西部世界 12.mkv`。年份和分辨率覆盖像素尺寸、方括号清晰度、连续年份及 3D 标签后的年份。
 
-原 Python 发布名测试的 59 条输入和每条 11 个期望字段已原样移入 [共享 JSON 样例](../../backend/internal/mediameta/testdata/release_names.json)。Go 本地识别修正了像素尺寸、方括号清晰度、连续年份及 3D 标签后的年份。59 条的年份和分辨率共 118 项字段检查均通过。按完整搜索解析链对照，11 个字段全部一致的样例从 15 条增至 16 条；其余 43 条在中英文片名、类型、季集、分段、版本或编解码标注上仍有差异。在 `backend/` 执行 `go test -tags migrationaudit -count=1 ./internal/httpserver -run "^TestReleaseNameParity$"` 可逐项复现，完整一致性验收仍未通过。仓库现有 204 个受 Git 跟踪的 Python 文件。
+Go 现可从 `AAC5.1`、`Atmos TrueHD 7.1`、`DTS-HD MA5.1` 等发布名读出编码和声道，同一结果用于搜索、识别接口与整理模板的 `{audioCodec}`。11 个字段完全一致的样例从季集迁移后的 19 条增至 27 条。其余 32 条仍存在片名、分段、发行版本或视频编码差异。在 `backend/` 运行 `go test -tags migrationaudit -count=1 ./internal/httpserver -run '^TestReleaseNameParity$'` 可逐条查看。仓库当前跟踪 204 个 Python 文件。
 
 Go 已接管 `POST /dirlist`，原 Flask 目录树处理函数已删除。旧表单继续返回 jQuery 文件树，React 文件管理页的「浏览目录与硬链接」使用同一处理函数的 JSON 表示。文件系统、媒体库、下载和同步目录共用原 Go 路径服务，精确匹配的同步目录可以跳转到对应端。使用临时目录、数据库、空 PATH 的正式程序与独立 Chrome 验证了目录跳转、显示文件和返回；竞态回归另覆盖两种表单编码、含百分号的路径、目录类别和 HTML 转义。该入口沿用目录查询的登录权限，文件操作仍使用原有文件管理接口。
 

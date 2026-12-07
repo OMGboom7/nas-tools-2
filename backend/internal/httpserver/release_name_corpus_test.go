@@ -63,3 +63,7 @@ func checkReleaseNameFields(t *testing.T, fields ...string) {
 func TestReleaseNameEpisodeParity(t *testing.T) {
 	checkReleaseNameFields(t, "type", "season", "episode")
 }
+
+func TestReleaseNameAudioParity(t *testing.T) {
+	checkReleaseNameFields(t, "audio_codec")
+}
