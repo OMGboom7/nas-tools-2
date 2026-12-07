@@ -37,6 +37,14 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-07 系统诊断的 3 个旧网页操作已接入独立 Go 服务：版本检查、网络连通性测试和系统进程列表。React 服务页与旧页面使用同一套诊断实现。网络测试保留原来的六个目标、指定探测路径和按站点选择代理的行为。进程列表读取可见进程的编号、名称、运行时间与驻留内存，展开时每两秒刷新，收起时停止。[系统诊断](../../backend/internal/httpserver/system_diagnostics.go) · [React 诊断面板](../../frontend/src/components/SystemDiagnostics.tsx)
+
+在本机独立 Chrome 和临时 Go 服务中验证了版本链接、六项模拟网络结果（五项可连接，一项未连接）、测试服务自身的进程记录、刷新与收起。旧页面调用函数与两个 Go 程序完成联测，相关 Go 竞态回归、静态检查、Linux AMD64 程序构建、前端生产构建和 368 项前端测试通过。本机受限环境跳过了直接枚举自身进程的单测，浏览器验证使用实际 macOS 进程表。恢复工作时 Docker 守护进程未运行，本批 Linux 容器运行仍待验证。
+
+183 个旧网页操作中，170 个已接入 Go，1 个改用离线恢复，覆盖 93.4%。剩余系统管理 4 个（更新配置、刷新任务进度、保存系统设置、自定义网页脚本）和文件整理与目录管理 8 个。仓库仍跟踪 212 个 Python 文件，混合部署仍有 4 处插件请求直接调用 Flask。
+
+复核任务进度时发现，旧 REST 路由 `POST /api/v1/system/progress` 目前只处理 `mediasync`。搜索、文件转移、站点登录这三种旧类型会返回 HTTP 501。流式入口另已支持站点登录。后续迁移 `refresh_process` 时须同时验收这些调用方。历史记录中的 165/165 路由数不能证明所有参数类型都已接管。[进度接口](../../backend/internal/httpserver/media_sync_progress.go)
+
 2026-12-04 用户与菜单分组的 6 个旧网页操作已接入独立 Go 服务，包含查询与管理账户、两种菜单查询、当前用户认证和退出登录。React 的 `/users` 支持管理员查看、添加和删除普通账户。旧 Flask 适配器使用同一套 Go 账户查询、密码校验和会话服务。旧配置和数据库账户继续使用，旧密码在成功登录时升级。删除后重新创建同名账户会获得新的身份，退出登录的凭据在服务重启后继续失效。[账户入口](../../backend/internal/httpserver/account_page.go) · [会话](../../backend/internal/auth/sessions.go) · [用户管理页](../../frontend/src/pages/UsersPage.tsx)
 
 使用临时旧格式数据库验证了原账户、整数与字符串编号、密码升级、同名账户重建、过时的删除请求和权限检查。在空 PATH 的独立服务中用 Chrome 验证了管理员登录、账户列表、10 项菜单权限和重启读回。创建与删除通过 HTTP 回归验证，旧网页适配函数与实际 Go 工具联测。认证包和相关 HTTP 竞态回归、Go 静态检查、两份 Linux AMD64 程序构建、前端 368 项测试和生产构建均已通过。[模块回归](../../backend/internal/httpserver/account_page_test.go)

@@ -23,6 +23,9 @@ RUN mkdir -p /out/licenses \
     && cp "$(go list -m -f '{{.Dir}}' github.com/go-json-experiment/json)/LICENSE" /out/licenses/go-json-experiment-LICENSE \
     && cp "$(go list -m -f '{{.Dir}}' github.com/gobwas/ws)/LICENSE" /out/licenses/gobwas-ws-LICENSE \
     && cp "$(go list -m -f '{{.Dir}}' github.com/gobwas/httphead)/LICENSE" /out/licenses/gobwas-httphead-LICENSE \
+    && cp "$(go list -m -f '{{.Dir}}' github.com/shirou/gopsutil/v4)/LICENSE" /out/licenses/gopsutil-LICENSE \
+    && cp "$(go list -m -f '{{.Dir}}' github.com/tklauser/go-sysconf)/LICENSE" /out/licenses/go-sysconf-LICENSE \
+    && cp "$(go list -m -f '{{.Dir}}' github.com/tklauser/numcpus)/LICENSE" /out/licenses/numcpus-LICENSE \
     && cp "$(go list -m -f '{{.Dir}}' github.com/gobwas/pool)/LICENSE" /out/licenses/gobwas-pool-LICENSE
 
 FROM alpine:3.24 AS ct2-builder

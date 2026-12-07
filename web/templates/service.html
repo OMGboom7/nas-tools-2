@@ -479,16 +479,13 @@
   function refresh_system_process() {
     ajax_post("get_system_processes", {}, function (ret) {
       if (ret.code === 0) {
-        let content = "";
-        for (let i = 0; i < ret.data.length; i++) {
-          content += `<tr>
-                        <td>${ret.data[i].id}</td>
-                        <td>${ret.data[i].name}</td>
-                        <td>${ret.data[i].time}</td>
-                        <td>${ret.data[i].memory} MB</td>
-                      </tr>`;
+        const tbody = $("#system_processes_content").empty();
+        for (const process of ret.data) {
+          const row = $("<tr>").appendTo(tbody);
+          for (const value of [process.id, process.name, process.time, process.memory + " MB"]) {
+            $("<td>").text(value).appendTo(row);
+          }
         }
-        $("#system_processes_content").empty().append(content);
         if ($('#modal-system-processes').is(':visible')) {
           setTimeout(refresh_system_process, 2000);
         }

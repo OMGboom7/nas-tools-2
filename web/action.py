@@ -1,4 +1,3 @@
-import datetime
 import inspect
 import json
 import os.path
@@ -44,12 +43,12 @@ from app.sites.site_userinfo import read_site_statistics
 from app.subscribe import Subscribe
 from app.sync import Sync, run_sync_directories
 from app.torrentremover import TorrentRemover, manage_removal_tasks
-from app.utils import StringUtils, RequestUtils, PathUtils, \
+from app.utils import StringUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
 from app.utils.types import RmtMode, OsType, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
     EventType, SystemConfigKey
 from app.message.message import notification_page
-from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management, download_settings, sync_paths, indexer_page, account_page
+from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management, download_settings, sync_paths, indexer_page, account_page, system_diagnostic
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message, start_media_message
 from web.backend.pro_user import ProUser
 from web.backend.web_utils import WebUtils
@@ -59,6 +58,16 @@ def current_account_page(action, data=None):
     fields = dict(data or {})
     fields["actor"] = getattr(g, "api_username", None) or getattr(current_user, "username", "")
     return account_page(action, fields)
+
+
+def service_diagnostic_page(action, data=None):
+    username = getattr(g, "api_username", None)
+    user = ProUser().get_user(username) if username else current_user
+    if not user or not user.is_authenticated:
+        return {"code": 401, "msg": "登录已过期"}
+    if not user.admin and "服务" not in (user.get_pris() or "").split(","):
+        return {"code": 403, "msg": "需要服务权限"}
+    return system_diagnostic(action, data)
 
 
 def service_test(action, data, fields):
@@ -1089,10 +1098,7 @@ class WebAction:
         """
         检查新版本
         """
-        version, url = WebUtils.get_latest_version()
-        if version:
-            return {"code": 0, "version": version, "url": url}
-        return {"code": -1, "version": "", "url": ""}
+        return system_diagnostic("version")
 
     @staticmethod
     def __update_site(data):
@@ -1319,29 +1325,7 @@ class WebAction:
 
     @staticmethod
     def __net_test(data):
-        target = data
-        if target == "image.tmdb.org":
-            target = target + "/t/p/w500/wwemzKWzjKYJFfCeiB57q3r4Bcm.png"
-        if target == "qyapi.weixin.qq.com":
-            target = target + "/cgi-bin/message/send"
-        target = "https://" + target
-        start_time = datetime.datetime.now()
-        if target.find("themoviedb") != -1 \
-                or target.find("telegram") != -1 \
-                or target.find("fanart") != -1 \
-                or target.find("tmdb") != -1:
-            res = RequestUtils(proxies=Config().get_proxies(),
-                               timeout=5).get_res(target)
-        else:
-            res = RequestUtils(timeout=5).get_res(target)
-        seconds = int((datetime.datetime.now() -
-                       start_time).microseconds / 1000)
-        if not res:
-            return {"res": False, "time": "%s 毫秒" % seconds}
-        elif res.ok:
-            return {"res": True, "time": "%s 毫秒" % seconds}
-        else:
-            return {"res": False, "time": "%s 毫秒" % seconds}
+        return service_diagnostic_page("net_test", data)
 
     @staticmethod
     def __get_site_activity(data):
@@ -2294,7 +2278,7 @@ class WebAction:
         """
         获取系统进程
         """
-        return {"code": 0, "data": SystemUtils.get_all_processes()}
+        return service_diagnostic_page("get_system_processes")
 
     @staticmethod
     def run_plugin_method(data):

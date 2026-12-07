@@ -119,3 +119,60 @@ func TestSystemVersionFailureStaysNative(t *testing.T) {
 		}
 	}
 }
+
+func TestClassicSystemDiagnostics(t *testing.T) {
+	var requests []string
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		requests = append(requests, r.URL.String())
+		switch r.URL.Host {
+		case "image.tmdb.org":
+			return jsonResponse(r, "{}"), nil
+		case "api.github.com":
+			if strings.HasSuffix(r.URL.Path, "/latest") {
+				return jsonResponse(r, `{"tag_name":"fixture","html_url":"https://github.com/example/release"}`), nil
+			}
+			return jsonResponse(r, `{"sha":"fixture"}`), nil
+		default:
+			t.Fatalf("unexpected destination %s", r.URL.Host)
+			return nil, nil
+		}
+	})
+	handler, admin, _ := nativeServicesFixture(t, "", nil, transport)
+	post := func(token, cmd string, data any, status int) map[string]any {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"cmd": cmd, "data": data})
+		reply := nativeJSONRequest(handler, "POST", "/do", token, string(body))
+		if reply.Code != status {
+			t.Fatalf("%s HTTP %d: %s", cmd, reply.Code, reply.Body)
+		}
+		var result map[string]any
+		if err := json.Unmarshal(reply.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	for _, cmd := range []string{"version", "net_test", "get_system_processes"} {
+		post("", cmd, nil, 401)
+	}
+	post(admin, "user_manager", map[string]any{"oper": "add", "name": "viewer", "password": "fixture-password", "pris": []string{"探索"}}, 200)
+	viewer := loginForTest(t, handler, "viewer", "fixture-password")
+	post(viewer, "net_test", "image.tmdb.org", 403)
+	post(viewer, "get_system_processes", nil, 403)
+	post(admin, "net_test", map[string]any{"url": "image.tmdb.org"}, 400)
+	if len(requests) != 0 {
+		t.Fatal("invalid or unauthorized request reached transport")
+	}
+	if r := post(admin, "net_test", "image.tmdb.org", 200); r["res"] != true || requests[0] != "https://image.tmdb.org/t/p/w500/wwemzKWzjKYJFfCeiB57q3r4Bcm.png" {
+		t.Fatal("unexpected network result", r)
+	}
+	if r := post(viewer, "version", nil, 200); r["code"] != float64(0) || r["version"] != "fixture" {
+		t.Fatal("unexpected version", r)
+	}
+	reply := nativeJSONRequest(handler, "GET", "/api/v1/service/network/targets", admin, "")
+	var targets struct {
+		Targets []string `json:"targets"`
+	}
+	if reply.Code != 200 || json.Unmarshal(reply.Body.Bytes(), &targets) != nil || len(targets.Targets) != 6 {
+		t.Fatal("invalid target list")
+	}
+}

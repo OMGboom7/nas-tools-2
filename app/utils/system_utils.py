@@ -1,15 +1,13 @@
 import json
-import datetime
 import os
 import platform
 import shutil
 import subprocess
 
-import psutil
 
 from app.utils.exception_utils import ExceptionUtils
 from app.utils.types import OsType
-from config import Config, WEBDRIVER_PATH, run_go_helper
+from config import Config, WEBDRIVER_PATH, run_go_helper, system_diagnostic
 from math import ceil
 
 class SystemUtils:
@@ -35,12 +33,7 @@ class SystemUtils:
         """
         检查进程序是否存在
         """
-        if not pname:
-            return False
-        for process in psutil.process_iter():
-            if process.name() == pname:
-                return True
-        return False
+        return bool(pname) and any(p["name"] == pname for p in SystemUtils.get_all_processes())
 
     @staticmethod
     def execute(cmd):
@@ -164,28 +157,7 @@ class SystemUtils:
     @staticmethod
     def get_all_processes():
 
-        def seconds_to_str(seconds):
-            hours, remainder = divmod(seconds, 3600)
-            minutes = remainder // 60
-            ret_str = f'{hours}小时{minutes}分钟' if hours > 0 else f'{minutes}分钟'
-            return ret_str
-
-        processes = []
-        for proc in psutil.process_iter(['pid', 'name', 'create_time', 'memory_info', 'status']):
-            try:
-                if proc.status() != psutil.STATUS_ZOMBIE:
-                    runtime = datetime.datetime.now() - datetime.datetime.fromtimestamp(
-                        int(getattr(proc, 'create_time', 0)()))
-                    runtime_str = seconds_to_str(runtime.seconds)
-                    mem_info = getattr(proc, 'memory_info', None)()
-                    if mem_info is not None:
-                        mem_mb = round(mem_info.rss / (1024 * 1024), 1)
-                        processes.append({
-                            "id": proc.pid, "name": proc.name(), "time": runtime_str, "memory": mem_mb
-                        })
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-                pass
-        return processes
+        return system_diagnostic("get_system_processes").get("data", [])
 
     # 缩略路径
     @staticmethod

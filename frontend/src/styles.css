@@ -1070,3 +1070,7 @@ a.nav-item:hover { color: #d9e5f2; background: #101e31; }
 .service-diagnostics dl { display: flex; flex-wrap: wrap; gap: .65rem 1.5rem; }
 .service-diagnostics dt { font-weight: 600; }
 .service-diagnostics dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
+
+.diagnostic-process-table { max-height: 30rem; overflow: auto; }
+.diagnostic-process-table table { width: 100%; font-variant-numeric: tabular-nums; }
+.diagnostic-process-table th, .diagnostic-process-table td { padding: .3rem .6rem; text-align: start; }

@@ -49,30 +49,6 @@ class WebUtils:
         return "%s %s" % (APP_VERSION, commit_id)
 
     @staticmethod
-    def get_latest_version():
-        """
-        获取最新版本号
-        """
-        try:
-            releases_update_only = True
-            version_res = RequestUtils(proxies=Config().get_proxies()).get_res(
-                "https://api.github.com/repos/0xforee/nas-tools/releases/latest")
-            commit_res = RequestUtils(proxies=Config().get_proxies()).get_res(
-                "https://api.github.com/repos/0xforee/nas-tools/commits/master")
-            if version_res and commit_res:
-                ver_json = version_res.json()
-                commit_json = commit_res.json()
-                if releases_update_only:
-                    version = f"{ver_json['tag_name']}"
-                else:
-                    version = f"{ver_json['tag_name']} {commit_json['sha'][:7]}"
-                url = ver_json["html_url"]
-                return version, url
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-        return None, None
-
-    @staticmethod
     def get_mediainfo_from_id(mtype, mediaid, wait=False):
         """
         根据TMDB/豆瓣/BANGUMI获取媒体信息

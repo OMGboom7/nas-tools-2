@@ -22,6 +22,14 @@ def run_go_helper(*args, payload=None, timeout=15):
                           stderr=subprocess.DEVNULL, check=True, timeout=timeout).stdout
 
 
+def system_diagnostic(action, data=None):
+    try:
+        payload = json.dumps(data, ensure_ascii=False).encode()
+        return json.loads(run_go_helper("system-diagnostics", action, payload=payload, timeout=16))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"code": 1, "msg": "系统诊断暂不可用"}
+
+
 def account_page(action, data=None):
     try:
         payload = json.dumps(data or {}, ensure_ascii=False, allow_nan=False).encode()
