@@ -3,6 +3,7 @@ package httpserver
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -38,26 +39,16 @@ func (api configurationAPI) update(response http.ResponseWriter, request *http.R
 		writeAPIError(response, http.StatusBadRequest, 400, err.Error())
 		return
 	}
-	if test, _ := items["test"].(bool); test {
-		delete(items, "test")
-		writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": map[string]any{}})
+	preview, err := applyConfiguration(api.store, api.path, items)
+	if err != nil {
+		writeConfigurationError(response, err)
 		return
 	}
-	if err := normalizeSensitiveConfiguration(items); err != nil {
-		writeAPIError(response, http.StatusBadRequest, 400, err.Error())
-		return
-	}
-	if err := api.store.Update(items); err != nil {
-		if errors.Is(err, config.ErrInvalidConfigPath) {
-			writeAPIError(response, http.StatusBadRequest, 400, "配置键格式错误")
-		} else {
-			writeAPIError(response, http.StatusInternalServerError, 1, "配置保存失败")
+	if !preview {
+		if err := api.authentication.service.RefreshConfiguration(); err != nil {
+			writeAPIError(response, 500, 1, "配置已保存，但认证配置重载失败")
+			return
 		}
-		return
-	}
-	if err := api.reloadAuthentication(); err != nil {
-		writeAPIError(response, http.StatusInternalServerError, 1, "配置已保存，但认证配置重载失败")
-		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "success": true, "data": map[string]any{}})
 }
@@ -98,48 +89,47 @@ func (api configurationAPI) requireAdministrator(response http.ResponseWriter, r
 	return true
 }
 
-func (api configurationAPI) reloadAuthentication() error {
-	application, err := config.LoadApplication(api.path)
-	if err != nil {
-		return err
-	}
-	return api.authentication.service.ReloadApplication(application)
-}
-
 func decodeConfigurationItems(response http.ResponseWriter, request *http.Request) (map[string]any, error) {
 	request.Body = http.MaxBytesReader(response, request.Body, 1<<20)
-	if strings.Contains(request.Header.Get("Content-Type"), "application/json") {
-		var payload struct {
-			Items map[string]any `json:"items"`
-		}
-		decoder := json.NewDecoder(request.Body)
-		decoder.UseNumber()
-		if err := decoder.Decode(&payload); err != nil || len(payload.Items) == 0 {
+	var input io.Reader = request.Body
+	web := request.URL.Path == "/do"
+	if !web && !strings.Contains(request.Header.Get("Content-Type"), "application/json") {
+		if request.ParseForm() != nil {
 			return nil, errors.New("配置项格式错误")
 		}
-		return payload.Items, nil
+		input = strings.NewReader(request.Form.Get("items"))
+		web = true
 	}
-	if err := request.ParseForm(); err != nil {
-		return nil, errors.New("配置项格式错误")
-	}
-	encoded := request.Form.Get("items")
-	if encoded == "" {
-		return nil, errors.New("缺少配置项")
-	}
-	items := make(map[string]any)
-	decoder := json.NewDecoder(strings.NewReader(encoded))
+	return configurationFields(input, web)
+}
+
+func configurationFields(input io.Reader, flat bool) (map[string]any, error) {
+	decoder := json.NewDecoder(input)
 	decoder.UseNumber()
-	if err := decoder.Decode(&items); err != nil || len(items) == 0 {
+	var items map[string]any
+	if err := decoder.Decode(&items); err != nil || decoder.Decode(new(any)) != io.EOF {
 		return nil, errors.New("配置项格式错误")
+	}
+	if !flat {
+		items, _ = items["items"].(map[string]any)
+	}
+	if len(items) == 0 {
+		return nil, errors.New("缺少配置项")
 	}
 	return items, nil
 }
 
 func normalizeSensitiveConfiguration(items map[string]any) error {
+	if value, exists := items["app.login_user"]; exists {
+		name, ok := value.(string)
+		if !ok || strings.TrimSpace(name) == "" || len(name) > 128 {
+			return errors.New("管理用户名无效")
+		}
+	}
 	if value, exists := items["app.login_password"]; exists {
 		password, ok := value.(string)
-		if !ok || password == "" {
-			return errors.New("登录密码不能为空")
+		if !ok || password == "" || len(password) > 1024 {
+			return errors.New("登录密码无效")
 		}
 		if !strings.HasPrefix(password, "[hash]") {
 			hash, err := config.HashAdminPassword(password)
@@ -156,6 +146,16 @@ func normalizeSensitiveConfiguration(items map[string]any) error {
 		}
 	}
 	if value, exists := items["app.proxies"]; exists {
+		if byScheme, ok := value.(map[string]any); ok {
+			for _, v := range byScheme {
+				if v != nil {
+					if _, valid := v.(string); !valid {
+						return errors.New("代理配置格式错误")
+					}
+				}
+			}
+			return nil
+		}
 		proxy, ok := value.(string)
 		if !ok {
 			return errors.New("代理配置格式错误")

@@ -63,43 +63,32 @@
 </div>
 {% endfor %}
 <script type="text/javascript">
-  // 当前处理的类型
-  var currType = "";
-
   // 保存配置
-  function save_config(type, func, test) {
-    currType = type;
+  function save_config(type, func) {
     const params = input_select_GetVal(`modal-${type}`);
-    params['test'] = test || false;
     params['media.media_server'] = type;
     ajax_post("update_config", params, func);
   }
 
   //保存配置、关闭和刷新页面
   function save_mediaserver_config(type) {
-    $("#modal-" + type).modal('hide');
     save_config(type, function (ret) {
+      if (ret.code !== 0) return show_fail_modal("配置保存失败");
+      $("#modal-" + type).modal("hide");
       window_history_refresh();
     });
   }
 
-  //保存配置和测试配置
   function test_mediaserver_config(type) {
-    $("#" + type + "_test_btn").text("测试中...").attr("disabled", true);
-    save_config(type, function (ret) {
-      let command;
-      {% for Type, MediaServer in MediaServerConf.items() %}
-      if (currType === "{{ Type }}") {
-        command = "{{ MediaServer.test_command }}";
-      }
+    const btn = $("#" + type + "_test_btn");
+    btn.text("测试中...").attr("disabled", true);
+    const commands = {
+      {% for Type, Provider in MediaServerConf.items() %}
+      {{ Type | tojson }}: {{ Provider.test_command | tojson }},
       {% endfor %}
-      ajax_post("test_connection", {"command": command}, function (ret) {
-        if (ret.code === 0) {
-          $("#" + currType + "_test_btn").text("测试成功").attr("disabled", false);
-        } else {
-          $("#" + currType + "_test_btn").text("测试失败！").attr("disabled", false);
-        }
-      });
-    }, true);
+    };
+    ajax_post("test_connection", {command: commands[type], items: input_select_GetVal("modal-" + type)}, function (ret) {
+      btn.text(ret.code === 0 ? "测试成功" : "测试失败！").attr("disabled", false);
+    });
   }
 </script>

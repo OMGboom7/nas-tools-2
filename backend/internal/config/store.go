@@ -13,6 +13,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+var ErrInvalidApplication = errors.New("invalid application authentication settings")
+
 var ErrInvalidConfigPath = errors.New("invalid configuration path")
 
 // Store performs comment-preserving, atomic updates to config.yaml. It reads
@@ -42,6 +44,16 @@ func (store *Store) Snapshot() (map[string]any, error) {
 }
 
 func (store *Store) Update(items map[string]any) error {
+	return store.apply(items, true, false)
+}
+
+// ApplyApplication validates the resulting configuration under the same lock
+// used to publish it. A preview never changes the file or its backup.
+func (store *Store) ApplyApplication(items map[string]any, save bool) error {
+	return store.apply(items, save, true)
+}
+
+func (store *Store) apply(items map[string]any, save, validate bool) error {
 	if len(items) == 0 {
 		return errors.New("at least one configuration item is required")
 	}
@@ -66,11 +78,82 @@ func (store *Store) Update(items map[string]any) error {
 		return err
 	}
 	for _, path := range paths {
-		if err := setNodePath(root, path, items[path]); err != nil {
+		if validate {
+			if err := setApplicationNode(root, path, items[path]); err != nil {
+				return err
+			}
+		} else if err := setNodePath(root, path, items[path]); err != nil {
 			return err
 		}
 	}
+	if validate {
+		restoreYAMLDefinitions(root, make(map[*yaml.Node]bool))
+		var app Application
+		if root.Decode(&app) != nil || strings.TrimSpace(app.App.LoginUser) == "" || len(app.App.LoginUser) > 128 || app.App.LoginPassword == "" || strings.TrimSpace(app.Security.APIKey) == "" {
+			return ErrInvalidApplication
+		}
+	}
+	if !save {
+		return nil
+	}
 	return store.write(root, original, mode)
+}
+
+// Preserve siblings inherited from YAML aliases and merge keys. When a
+// section is shared, write a local override so the alias source stays intact.
+func setApplicationNode(root *yaml.Node, path string, value any) error {
+	part, rest, nested := strings.Cut(path, ".")
+	if !nested {
+		return setNodePath(root, part, value)
+	}
+	child, err := findNodePath(root, part, false)
+	if err != nil {
+		return err
+	}
+	if child == nil {
+		var effective map[string]any
+		if err := root.Decode(&effective); err != nil {
+			return err
+		}
+		section, ok := effective[part].(map[string]any)
+		if !ok {
+			section = map[string]any{}
+		}
+		if err := setNodePath(root, part, section); err != nil {
+			return err
+		}
+		child, err = findNodePath(root, part, false)
+		if err != nil {
+			return err
+		}
+	}
+	if child.Kind == yaml.AliasNode || child.Anchor != "" {
+		// A detached mapping inherits the original until its own keys change.
+		source := child
+		if source.Kind == yaml.AliasNode {
+			source = source.Alias
+		}
+		if source != nil && source.Kind == yaml.MappingNode {
+			override := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{{Kind: yaml.ScalarNode, Tag: "!!merge", Value: "<<"}, child}}
+			for i := 1; i < len(root.Content); i += 2 {
+				if root.Content[i] == child {
+					root.Content[i] = override
+					break
+				}
+			}
+			child = override
+		}
+	}
+	if child.Kind != yaml.MappingNode {
+		if err := setNodePath(root, part, map[string]any{}); err != nil {
+			return err
+		}
+		child, err = findNodePath(root, part, false)
+		if err != nil {
+			return err
+		}
+	}
+	return setApplicationNode(child, rest, value)
 }
 
 func (store *Store) UpdateDirectory(operation, path, value, replacement string) error {

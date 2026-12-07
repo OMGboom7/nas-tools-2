@@ -17,11 +17,12 @@ import (
 var ErrInvalidToken = errors.New("invalid or expired token")
 
 type Claims struct {
-	Generation int64  `json:"generation,omitempty"`
-	SessionID  string `json:"jti,omitempty"`
-	Username   string `json:"username"`
-	IssuedAt   int64  `json:"iat"`
-	Expires    int64  `json:"exp"`
+	Administrator *bool  `json:"admin,omitempty"`
+	Generation    int64  `json:"generation,omitempty"`
+	SessionID     string `json:"jti,omitempty"`
+	Username      string `json:"username"`
+	IssuedAt      int64  `json:"iat"`
+	Expires       int64  `json:"exp"`
 }
 
 type TokenManager struct {
@@ -39,10 +40,10 @@ func NewTokenManager(secret string) (*TokenManager, error) {
 }
 
 func (manager *TokenManager) Issue(username string, lifetime time.Duration) (string, error) {
-	return manager.issue(username, lifetime, 0)
+	return manager.issue(username, lifetime, 0, nil)
 }
 
-func (manager *TokenManager) issue(username string, lifetime time.Duration, generation int64) (string, error) {
+func (manager *TokenManager) issue(username string, lifetime time.Duration, generation int64, administrator *bool) (string, error) {
 	if username == "" || lifetime <= 0 {
 		return "", errors.New("username and positive token lifetime are required")
 	}
@@ -52,7 +53,7 @@ func (manager *TokenManager) issue(username string, lifetime time.Duration, gene
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return "", err
 	}
-	payload, err := json.Marshal(Claims{Generation: generation, SessionID: rawURL(nonce[:]), Username: username, IssuedAt: now.Unix(), Expires: now.Add(lifetime).Unix()})
+	payload, err := json.Marshal(Claims{Administrator: administrator, Generation: generation, SessionID: rawURL(nonce[:]), Username: username, IssuedAt: now.Unix(), Expires: now.Add(lifetime).Unix()})
 	if err != nil {
 		return "", fmt.Errorf("encode token claims: %w", err)
 	}

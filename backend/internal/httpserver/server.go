@@ -277,6 +277,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		if err != nil {
 			return nil, fmt.Errorf("create native authentication: %w", err)
 		}
+		authService.WatchConfiguration(cfg.ApplicationConfigPath)
 		authentication := nativeAuthentication{service: authService}
 		nativeAuth = &authentication
 		nativeSystemConfig, err = systemconfig.Open(application.UserDatabasePath())
@@ -389,6 +390,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/torrentremover/task/delete", configuration.removalForm(deleteRemovalTask, true))
 		mux.HandleFunc("POST /api/v1/config/info", configuration.info)
 		mux.HandleFunc("POST /api/v1/config/update", configuration.update)
+		mux.HandleFunc("GET /api/v1/config/basic", configuration.basic)
 		mux.HandleFunc("GET /api/v1/config/directory", configuration.listDirectories)
 		mux.HandleFunc("POST /api/v1/config/directory", configuration.updateDirectory)
 		mux.HandleFunc("POST /api/v1/config/set", configuration.setSystem)
@@ -1172,8 +1174,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		}
 	}
 	if nativeAuth != nil && nativeConfig != nil {
-		directoryConfig := configurationAPI{store: nativeConfig, authentication: nativeAuth}
+		directoryConfig := configurationAPI{store: nativeConfig, path: cfg.ApplicationConfigPath, authentication: nativeAuth}
 		commandHandlers["update_directory"] = directoryConfig.updateDirectory
+		commandHandlers["update_config"] = directoryConfig.update
 		systemSettings := configurationAPI{authentication: nativeAuth, system: nativeSystemConfig}
 		commandHandlers["set_system_config"] = systemSettings.setSystem
 		commandHandlers["get_sub_path"] = paths.serveHTTP

@@ -25,7 +25,8 @@ func (service *Service) Login(ctx context.Context, name, password string, lifeti
 	}
 	service.mu.RLock()
 	defer service.mu.RUnlock()
-	token, err := service.tokens.issue(name, lifetime, generation)
+	administrator := user.ID == 0
+	token, err := service.tokens.issue(name, lifetime, generation, &administrator)
 	return user, token, err
 }
 
@@ -36,15 +37,31 @@ func (service *Service) IssueToken(username string, lifetime time.Duration) (str
 	}
 	service.mu.RLock()
 	defer service.mu.RUnlock()
-	return service.tokens.issue(username, lifetime, generation)
+	administrator := username == service.application.App.LoginUser
+	return service.tokens.issue(username, lifetime, generation, &administrator)
 }
 
 func (service *Service) VerifyToken(token string) (Claims, error) {
+	if err := service.RefreshConfiguration(); err != nil {
+		return Claims{}, ErrInvalidToken
+	}
 	service.mu.RLock()
 	claims, err := service.tokens.Verify(token)
+	administrator := claims.Username == service.application.App.LoginUser
 	service.mu.RUnlock()
 	if err != nil {
 		return Claims{}, err
+	}
+	if claims.Administrator != nil && *claims.Administrator != administrator {
+		return Claims{}, ErrInvalidToken
+	}
+	// Before tokens recorded the role, regular sessions were identified only
+	// by name. Require fresh authentication if the admin now shadows a user.
+	if claims.Administrator == nil && administrator {
+		var collision bool
+		if err := service.users.database.QueryRow("SELECT EXISTS(SELECT 1 FROM CONFIG_USERS WHERE NAME=? AND ID>0)", claims.Username).Scan(&collision); err != nil || collision {
+			return Claims{}, ErrInvalidToken
+		}
 	}
 	digest := sha256.Sum256([]byte(token))
 	var valid bool

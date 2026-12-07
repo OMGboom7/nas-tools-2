@@ -1325,7 +1325,8 @@
     ajax_post("update_config", params, function (ret) {
       if (flag) {
         $("#" + type + "_btn").text("保存").attr("disabled", false);
-        window_history_refresh()
+        if (ret.code === 0) window_history_refresh();
+        else show_fail_modal("配置保存失败");
       }
     });
   }

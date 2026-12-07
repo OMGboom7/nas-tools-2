@@ -2228,3 +2228,28 @@ export async function systemPreference(token: string, key: PreferenceKey, update
   if (!result.success || typeof result.data?.raw !== "string") throw new ApiError(result.message || "无法读取系统设置", result.code);
   return result.data.raw;
 }
+
+export interface BasicConfigField {
+  key: string;
+  label: string;
+  group: string;
+  kind: "checkbox" | "select" | "text" | "secret";
+  options?: [string, string][];
+  value?: string | boolean;
+  configured?: boolean;
+}
+
+export async function readBasicConfig(token: string, signal?: AbortSignal) {
+  const response = await fetch("/api/v1/config/basic", { headers: {Authorization: token}, cache: "no-store", signal });
+  const result = await readResponse<BasicConfigField[]>(response);
+  if (!result.success || !result.data) throw new ApiError(result.message || "配置读取失败", result.code);
+  return result.data;
+}
+
+export async function updateApplicationConfig(token: string, changes: Record<string, string | boolean>, preview: boolean) {
+  const result = await readResponse(await fetch("/api/v1/config/update", {
+    method: "POST", headers: {Authorization: token, "Content-Type": "application/json"},
+    body: JSON.stringify({items: {...changes, test: preview}}),
+  }));
+  if (!result.success) throw new ApiError(result.message || "配置更新失败", result.code);
+}

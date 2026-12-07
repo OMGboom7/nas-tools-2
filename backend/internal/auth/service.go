@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"unicode"
@@ -23,6 +24,9 @@ var administratorPermissions = []string{
 }
 
 type Service struct {
+	configMu    sync.Mutex
+	configPath  string
+	configFile  os.FileInfo
 	mu          sync.RWMutex
 	application config.Application
 	users       *SQLiteUserStore
@@ -43,6 +47,34 @@ func NewService(application config.Application) (*Service, error) {
 	return service, nil
 }
 
+// A long-lived server also observes saves from the local configuration CLI.
+func (service *Service) WatchConfiguration(path string) { service.configPath = path }
+
+func (service *Service) RefreshConfiguration() error {
+	if service.configPath == "" {
+		return nil
+	}
+	service.configMu.Lock()
+	defer service.configMu.Unlock()
+	info, err := os.Stat(service.configPath)
+	if err != nil {
+		return err
+	}
+	last := service.configFile
+	if last != nil && os.SameFile(last, info) && last.ModTime() == info.ModTime() && last.Size() == info.Size() {
+		return nil
+	}
+	app, err := config.LoadApplication(service.configPath)
+	if err != nil {
+		return err
+	}
+	if err := service.ReloadApplication(app); err != nil {
+		return err
+	}
+	service.configFile = info
+	return nil
+}
+
 func (service *Service) ReloadApplication(application config.Application) error {
 	service.mu.Lock()
 	defer service.mu.Unlock()
@@ -58,6 +90,9 @@ func (service *Service) ReloadApplication(application config.Application) error 
 }
 
 func (service *Service) Authenticate(ctx context.Context, username, password string) (User, error) {
+	if err := service.RefreshConfiguration(); err != nil {
+		return User{}, ErrInvalidCredentials
+	}
 	if username == "" || len(username) > 128 || password == "" || len(password) > 1024 {
 		return User{}, ErrInvalidCredentials
 	}

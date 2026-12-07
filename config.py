@@ -1,10 +1,8 @@
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
-from threading import Lock
-import ruamel.yaml
+from threading import Lock, RLock
 import re
 
 def go_helper_path():
@@ -150,7 +148,8 @@ def singleconfig(cls):
         global _CONFIG
         if not _CONFIG:
             with lock:
-                _CONFIG = cls(*args, **kwargs)
+                if _CONFIG is None:
+                    _CONFIG = cls(*args, **kwargs)
         return _CONFIG
 
     return _singleconfig
@@ -163,33 +162,26 @@ class Config(object):
     _user = None
 
     def __init__(self):
+        self._reload_lock = RLock()
         self._config_path = os.environ.get('NASTOOL_CONFIG')
         if not os.environ.get('TZ'):
             os.environ['TZ'] = 'Asia/Shanghai'
         self.init_config()
 
     def init_config(self):
-        try:
+        with self._reload_lock:
             if not self._config_path:
-                print("【Config】NASTOOL_CONFIG 环境变量未设置，程序无法工作，正在退出...")
-                quit()
+                raise ValueError("未设置 NASTOOL_CONFIG")
             if not os.path.exists(self._config_path):
-                os.makedirs(os.path.dirname(self._config_path), exist_ok=True)
-                cfg_tp_path = os.path.join(self.get_inner_config_path(), "config.yaml")
-                cfg_tp_path = cfg_tp_path.replace("\\", "/")
-                shutil.copy(cfg_tp_path, self._config_path)
-                print("【Config】config.yaml 配置文件不存在，已将配置文件模板复制到配置目录...")
-            with open(self._config_path, mode='r', encoding='utf-8') as cf:
-                try:
-                    # 读取配置
-                    print("正在加载配置：%s" % self._config_path)
-                    self._config = ruamel.yaml.YAML().load(cf)
-                except Exception as e:
-                    print("【Config】配置文件 config.yaml 格式出现严重错误！请检查：%s" % str(e))
-                    self._config = {}
-        except Exception as err:
-            print("【Config】加载 config.yaml 配置出错：%s" % str(err))
-            return False
+                run_go_helper("init-db", timeout=60)
+            stamp = self._file_stamp()
+            config = json.loads(run_go_helper("application-config", "read"))
+            self._config = config
+            self._stamp = stamp
+
+    def _file_stamp(self):
+        info = os.stat(self._config_path)
+        return info.st_ino, info.st_mtime_ns, info.st_size
 
     @property
     def current_user(self):
@@ -206,15 +198,12 @@ class Config(object):
         return self.get_config('app').get("user_agent") or DEFAULT_UA
 
     def get_config(self, node=None):
-        if not node:
-            return self._config
-        return self._config.get(node, {})
-
-    def save_config(self, new_cfg):
-        self._config = new_cfg
-        with open(self._config_path, mode='w', encoding='utf-8') as sf:
-            yaml = ruamel.yaml.YAML()
-            return yaml.dump(new_cfg, sf)
+        with self._reload_lock:
+            if self._file_stamp() != self._stamp:
+                self.init_config()
+            if not node:
+                return self._config
+            return self._config.get(node, {})
 
     def get_config_path(self):
         return os.path.dirname(self._config_path)

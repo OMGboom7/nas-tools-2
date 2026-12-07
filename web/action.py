@@ -12,7 +12,6 @@ from pathlib import Path
 
 from flask import current_app, g
 from flask_login import logout_user, current_user
-from werkzeug.security import generate_password_hash
 
 import log
 from functools import partial
@@ -79,10 +78,13 @@ def service_test(action, data, fields):
         return {"code": -1, "msg": "诊断服务暂不可用"}
 
 
-def admin_download_client(action, data):
+def is_config_administrator():
     api_user = getattr(g, "api_username", None)
-    allowed = api_user == Config().get_config("app").get("login_user") if api_user else getattr(current_user, "admin", 0)
-    if not allowed:
+    return api_user == Config().get_config("app").get("login_user") if api_user else getattr(current_user, "admin", False)
+
+
+def admin_download_client(action, data):
+    if not is_config_administrator():
         return {"code": 403, "msg": "仅管理员可以管理下载器"}
     return download_settings(action, data)
 
@@ -530,52 +532,6 @@ class WebAction:
         started = start_media_message(msg, in_from, user_id, channel_scope)
         if started:
             ThreadHelper().start_thread(search_media_by_message, (started, in_from, user_id, user_name))
-
-    @staticmethod
-    def set_config_value(cfg, cfg_key, cfg_value):
-        """
-        根据Key设置配置值
-        """
-        # 密码
-        if cfg_key == "app.login_password":
-            if cfg_value and not cfg_value.startswith("[hash]"):
-                cfg['app']['login_password'] = "[hash]%s" % generate_password_hash(
-                    cfg_value)
-            else:
-                cfg['app']['login_password'] = cfg_value or "password"
-            return cfg
-        # 代理
-        if cfg_key == "app.proxies":
-            if cfg_value:
-                if not cfg_value.startswith("http") and not cfg_value.startswith("sock"):
-                    cfg['app']['proxies'] = {
-                        "https": "http://%s" % cfg_value, "http": "http://%s" % cfg_value}
-                else:
-                    cfg['app']['proxies'] = {"https": "%s" %
-                                                      cfg_value, "http": "%s" % cfg_value}
-            else:
-                cfg['app']['proxies'] = {"https": None, "http": None}
-            return cfg
-        # 最大支持三层赋值
-        keys = cfg_key.split(".")
-        if keys:
-            if len(keys) == 1:
-                cfg[keys[0]] = cfg_value
-            elif len(keys) == 2:
-                if not cfg.get(keys[0]):
-                    cfg[keys[0]] = {}
-                cfg[keys[0]][keys[1]] = cfg_value
-            elif len(keys) == 3:
-                if cfg.get(keys[0]):
-                    if not cfg[keys[0]].get(keys[1]) or isinstance(cfg[keys[0]][keys[1]], str):
-                        cfg[keys[0]][keys[1]] = {}
-                    cfg[keys[0]][keys[1]][keys[2]] = cfg_value
-                else:
-                    cfg[keys[0]] = {}
-                    cfg[keys[0]][keys[1]] = {}
-                    cfg[keys[0]][keys[1]][keys[2]] = cfg_value
-
-        return cfg
 
     @staticmethod
     def __sch(data):
@@ -1099,27 +1055,15 @@ class WebAction:
         logout_user()
         return {"code": 0}
 
-    def __update_config(self, data):
-        """
-        更新配置信息
-        """
-        cfg = Config().get_config()
-        cfgs = dict(data).items()
-        # 仅测试不保存
-        config_test = False
-        # 修改配置
-        for key, value in cfgs:
-            if key == "test" and value:
-                config_test = True
-                continue
-            # 生效配置
-            cfg = self.set_config_value(cfg, key, value)
-
-        # 保存配置
-        if not config_test:
-            Config().save_config(cfg)
-
-        return {"code": 0}
+    @staticmethod
+    def __update_config(data):
+        if not is_config_administrator():
+            return {"code": 403, "msg": "仅管理员可以修改应用配置"}
+        try:
+            return json.loads(run_go_helper("application-config", "update",
+                                            payload=json.dumps(data, allow_nan=False).encode()))
+        except (ValueError, OSError, subprocess.SubprocessError):
+            return {"code": 1, "msg": "应用配置保存失败"}
 
     @staticmethod
     def __add_or_edit_sync_path(data):
@@ -1221,6 +1165,8 @@ class WebAction:
 
     @staticmethod
     def __test_connection(data):
+        if "items" in (data or {}) and not is_config_administrator():
+            return {"code": 403, "msg": "仅管理员可以测试配置草稿"}
         try:
             ok = json.loads(run_go_helper("config-test", payload=json.dumps(data or {}).encode(), timeout=35))
             return {"code": 0 if ok else 1}
@@ -1815,9 +1761,7 @@ class WebAction:
         """
         设置系统设置（数据库）
         """
-        user = getattr(g, "api_username", None)
-        admin = user == Config().get_config("app").get("login_user") if user else getattr(current_user, "admin", False)
-        if not admin:
+        if not is_config_administrator():
             return {"code": 403, "msg": "仅管理员可以修改系统配置"}
         return SystemConfig().save_web_setting(data)
 

@@ -37,6 +37,10 @@ make python-exit-status
 
 ## 当前基线
 
+2026-12-07 应用配置更新 `update_config` 已接入 Go。React「基础设置」提供系统、媒体、服务、安全、OCR 和实验室六组设置。旧网页命令、REST 表单和两个本地发行程序共用校验及写入逻辑。预检和无效修改均保留现有文件与备份，保存时保留未编辑字段、YAML 注释、共享配置及整数精度。页面仅显示密码和密钥的配置状态。旧媒体服务器页面使用表单中的地址和凭据测试连接。过渡部署的 Python 配置类通过 Go 读取首次初始化和后续保存的配置，已移除原 YAML 写入实现及 ruamel.yaml 依赖。[配置更新](../../backend/internal/httpserver/application_config.go) · [React 基础设置](../../frontend/src/pages/BasicConfigPage.tsx) · [配置回归](../../backend/internal/httpserver/application_config_test.go)
+
+独立 Chrome 和空 PATH 的 Go 服务完成了预检、密码变更、无效分类名拦截、保存及重启读回。两个本地发行程序轮换密钥后，运行中的服务均拒绝了旧会话。配置、认证、初始化包及相关 HTTP 竞态回归、Go 静态检查、368 项前端测试、生产构建和 Linux AMD64 程序构建通过。183 个旧网页操作中 175 个由 Go 接管，1 个改用离线恢复，覆盖 96.2%。逐项调用确认剩余 7 个，包括文件整理与管理 6 个及保存自定义网页脚本。仓库仍跟踪 211 个 Python 文件，混合部署仍有 4 处插件 Flask 调用。30 个内置插件的部署验收、AMD64 容器运行及真实 NAS 升级回滚仍待完成。
+
 2026-12-07 通用系统设置 `set_system_config` 已接入 Go。管理员可从 React 服务页进入「系统偏好设置」，保存电影和剧集的默认订阅条件、同步媒体库编号及索引站点编号。旧网页仍可提交列表和嵌套对象，原 REST 表单继续接受文本。默认下载器与下载设置沿用原来的编号校验。React 保存订阅偏好时只修改编辑过的字段，保留未识别字段和大整数；其他客户端先保存时返回冲突。过渡部署中的 Python 系统设置类改为调用 Go 读取当前数据库，已删除旧字典访问文件与重复的 SQLAlchemy 模型。[设置接口](../../backend/internal/httpserver/system_settings.go) · [旧值兼容](../../backend/internal/systemconfig/legacy_values.go) · [React 偏好页](../../frontend/src/components/SystemPreferences.tsx)
 
 本机独立 Chrome、临时数据库和空 PATH 的 Go 服务已验证四组偏好、重启读回、过期编辑冲突及重新读取。两个发行程序均与原 Python 设置类和旧网页动作完成联测。系统设置、数据库、刮削包与相关 HTTP 竞态回归、Go 静态检查、368 项前端测试、生产构建及 Linux AMD64 程序构建通过。183 个旧网页操作中 174 个已接入 Go，1 个改用离线恢复，合计 95.6%。其余 8 项已在独立进程中逐项核对，包括文件整理与管理 6 个、更新配置文件和保存自定义网页脚本。仓库剩余 211 个 Python 文件。内置插件部署验收、AMD64 容器运行、真实 NAS 升级回滚及移除混合部署 Flask 调用仍待完成。

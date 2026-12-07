@@ -188,32 +188,65 @@ func (p configurationProbe) run(ctx context.Context, input any) bool {
 	return true
 }
 
+// A draft probe must use the credentials submitted for this host. Never
+// fill missing values from the saved service or publish the draft.
+func (p configurationProbe) check(ctx context.Context, fields map[string]any) bool {
+	input, draft := fields["items"]
+	if !draft {
+		return p.run(ctx, fields["command"])
+	}
+	items, ok := input.(map[string]any)
+	if !ok {
+		return false
+	}
+	cmd, _ := fields["command"].(string)
+	kind := connectionCommands[cmd]
+	switch kind {
+	case "builtin":
+		return true
+	case "emby", "jellyfin", "plex":
+		settings := map[string]any{}
+		for _, key := range []string{"host", "api_key", "token", "servername", "username", "password"} {
+			if value, ok := items[kind+"."+key].(string); ok {
+				settings[key] = value
+			}
+		}
+		return testMediaConnection(ctx, kind, settings, p.transport, true) == nil
+	default:
+		return false
+	}
+}
+
 func (p configurationProbe) handler(auth *nativeAuthentication) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, err := auth.service.VerifyToken(r.Header.Get("Authorization")); err != nil {
+		claims, err := auth.service.VerifyToken(r.Header.Get("Authorization"))
+		if err != nil {
 			writeAPIError(w, 401, 401, "登录状态无效或已过期")
 			return
 		}
 		form := r.URL.Path == "/api/v1/config/test"
-		var command any
+		fields := map[string]any{}
 		if form {
 			r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 			if r.ParseForm() != nil || !r.PostForm.Has("command") {
 				writeAPIError(w, 400, 400, "缺少测试命令")
 				return
 			}
-			command = r.PostForm.Get("command")
+			fields["command"] = r.PostForm.Get("command")
 		} else {
-			fields, err := decodeBrushFields(r.Body)
+			fields, err = decodeBrushFields(r.Body)
 			if err != nil {
 				writeAPIError(w, 400, 400, "测试参数无效")
 				return
 			}
-			command = fields["command"]
+			if _, draft := fields["items"]; draft && !auth.service.IsAdministrator(claims.Username) {
+				writeAPIError(w, 403, 403, "仅管理员可以测试配置草稿")
+				return
+			}
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		passed := p.run(ctx, command)
+		passed := p.check(ctx, fields)
 		code := 1
 		if passed {
 			code = 0
@@ -239,5 +272,5 @@ func ConfigurationTestCommand(ctx context.Context, path string, in io.Reader, ou
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	p := configurationProbe{store: config.NewStore(path), databasePath: (config.Application{Path: path}).UserDatabasePath()}
-	return json.NewEncoder(out).Encode(p.run(ctx, fields["command"]))
+	return json.NewEncoder(out).Encode(p.check(ctx, fields))
 }
