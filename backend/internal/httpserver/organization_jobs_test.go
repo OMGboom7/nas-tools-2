@@ -76,6 +76,10 @@ func TestOrganizationCopyJobsPersistPreviewAndExecuteOnlyAfterConfirmation(t *te
 	if status != 200 || job.State != "completed" {
 		t.Fatal(status, body)
 	}
+	progress := performFormRequest(f.handler, "/api/v1/system/progress", f.token, url.Values{"type": {"filetransfer"}})
+	if progress.Code != 200 || !strings.Contains(progress.Body.String(), job.ID) || !strings.Contains(progress.Body.String(), `"value":100`) {
+		t.Fatal(progress.Code, progress.Body.String())
+	}
 	for _, item := range job.Items {
 		if item.State != "completed" {
 			t.Fatal(item)

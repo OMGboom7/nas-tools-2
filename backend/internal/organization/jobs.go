@@ -1030,3 +1030,12 @@ func (s *Store) AdvanceMoveCleanup(ctx context.Context, id string, index int, p 
 	}
 	return tx.Commit()
 }
+
+func (s *Store) LatestJobID(ctx context.Context) (string, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, "SELECT ID FROM GO_ORGANIZATION_JOBS ORDER BY CREATED DESC,rowid DESC LIMIT 1").Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}

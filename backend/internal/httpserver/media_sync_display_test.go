@@ -134,7 +134,7 @@ func TestMediaDisplayLookupHasNoMediaServerCallsAndCannotChangeTasks(t *testing.
 		}
 	}
 	w = performFormRequest(f.handler, "/api/v1/system/progress", f.token, url.Values{"type": {"search"}})
-	if w.Code != 501 || f.calls != calls {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"state":"idle"`) || f.calls != calls {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }

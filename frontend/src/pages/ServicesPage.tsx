@@ -7,6 +7,7 @@ import { BackupRestorePanel } from "../components/BackupRestorePanel";
 import { RecognitionCachePanel } from "../components/RecognitionCachePanel";
 import { BackupExport } from "../components/AutoBackupManager";
 import { ManualServicePanel } from "../components/ManualServicePanel";
+import { TaskProgress } from "../components/TaskProgress";
 import { SystemDiagnostics } from "../components/SystemDiagnostics";
 import { SystemMaintenancePanel } from "../components/SystemMaintenancePanel";
 import { MediaRefreshManager } from "../components/MediaRefreshManager";
@@ -181,6 +182,8 @@ export function ServicesPage({ session, currentPath, onNavigate, onLogout, onSes
         {filtered.length === 0 ? <div className="inline-empty">没有符合当前筛选条件的服务。</div> : <section className="service-grid" aria-label="服务列表">{filtered.map((service) => <ServiceCard key={testKey(service)} service={service} test={tests[testKey(service)]} batchTesting={batchTesting} onTest={() => void runTest(service)} onEdit={service.kind === "indexer" ? undefined : () => editService(service)} onDelete={service.kind === "downloader" ? () => { setDeleteText(""); setDeleting(service); } : undefined} onDefault={service.kind === "downloader" && !service.default ? () => void makeDefault(service) : undefined} />)}</section>}
       </>}
       {!downloadersOnly && <>
+      <TaskProgress key={session.token + "-progress"} token={session.token} onSessionExpired={onSessionExpired}
+        admin={String(session.user.userid) === "0"} canSearch={session.user.userpris.includes("资源搜索")} />
       <SystemDiagnostics key={`diagnostics-${session.token}`} token={session.token} onSessionExpired={onSessionExpired} />
       <ServiceDiagnostics key={session.token} token={session.token} onSessionExpired={onSessionExpired} />
       {state.kind === "ready" && String(session.user.userid) === "0" &&

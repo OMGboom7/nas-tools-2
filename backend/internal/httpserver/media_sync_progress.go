@@ -46,27 +46,6 @@ func (api mediaSyncAPI) progress(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "data": map[string]any{"activities": activities, "indeterminate": true}})
 }
-func (api mediaSyncAPI) compatProgress(w http.ResponseWriter, r *http.Request) {
-	if _, ok := api.authorizeCompat(w, r); !ok {
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
-	if err := r.ParseForm(); err != nil {
-		writeAPIError(w, 400, 400, "invalid progress request")
-		return
-	}
-	if r.Form.Get("type") != "mediasync" {
-		writeAPIError(w, 501, 501, "this progress type has not been migrated; no legacy fallback")
-		return
-	}
-	detail, err := api.legacyProgressDetail(r.Context())
-	if err != nil {
-		writeAPIError(w, 503, 503, "media synchronization progress unavailable")
-		return
-	}
-	writeJSON(w, 200, detail)
-}
-
 func (api mediaSyncAPI) legacyProgressDetail(ctx context.Context) (map[string]any, error) {
 	a, err := api.store.LatestActivity(ctx)
 	if err != nil {

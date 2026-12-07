@@ -18,6 +18,7 @@ import (
 )
 
 type nativeExternalResourceSearch struct {
+	progress    *searchActivity
 	system      *systemconfig.Store
 	auth        *nativeAuthentication
 	resources   *searchcache.Store
@@ -37,8 +38,8 @@ func (service *nativeExternalResourceSearch) search(ctx context.Context, token, 
 	return service.searchSelected(ctx, token, keyword, quick, nil)
 }
 
-func (service *nativeExternalResourceSearch) searchSelected(ctx context.Context, token, keyword string, quick bool, requested []string) (searchData, bool, error) {
-	data := searchData{Keyword: keyword, Items: []searchMedia{}}
+func (service *nativeExternalResourceSearch) searchSelected(ctx context.Context, token, keyword string, quick bool, requested []string) (data searchData, handled bool, runErr error) {
+	data = searchData{Keyword: keyword, Items: []searchMedia{}}
 	claims, err := service.auth.service.VerifyToken(token)
 	if err != nil {
 		return data, true, err
@@ -54,6 +55,8 @@ func (service *nativeExternalResourceSearch) searchSelected(ctx context.Context,
 	if !permitted {
 		return data, true, errNativeSearchPermission
 	}
+	finish := service.progress.begin(strconv.FormatInt(user.ID, 10) + ":" + user.Name)
+	defer func() { finish(runErr == nil && handled) }()
 	resources, err := service.fetchResources(ctx, keyword, requested)
 	if err != nil {
 		return data, true, err

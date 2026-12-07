@@ -434,6 +434,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		nativeSearchResources = searchcache.New()
 	}
 	search := searchService{}
+	searchRuns := &searchActivity{}
 	siteLimits := &siteRequestLimiter{}
 	var nativeBrowser browserruntime.Renderer
 	if cfg.DisableLegacy && cfg.BrowserBinary != "" {
@@ -444,7 +445,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		if searchBrowser == nil && cfg.BrowserBinary != "" {
 			searchBrowser = browserruntime.New(cfg.BrowserBinary)
 		}
-		search.native = &nativeExternalResourceSearch{system: nativeSystemConfig, auth: nativeAuth, resources: nativeSearchResources, transport: transport, images: images,
+		search.native = &nativeExternalResourceSearch{progress: searchRuns, system: nativeSystemConfig, auth: nativeAuth, resources: nativeSearchResources, transport: transport, images: images,
 			siteLimits: siteLimits, browser: searchBrowser,
 			sites: nativeSites, config: nativeConfig, catalogPath: cfg.SiteCatalogPath,
 			recognition: &mediaNameAPI{service: subscriptionService{client: &http.Client{Transport: transport}, configStore: nativeConfig, systemConfig: nativeSystemConfig, words: nativeWords}, categories: mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}},
@@ -553,7 +554,6 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("POST /api/v1/library/sync/lookup", mediaSync.lookup)
 	mux.HandleFunc("POST /api/v1/library/sync/status", mediaSync.compatSyncStatus)
 	mux.HandleFunc("GET /api/v1/library/sync/progress", mediaSync.progress)
-	mux.HandleFunc("POST /api/v1/system/progress", mediaSync.compatProgress)
 	mux.HandleFunc("GET /api/v1/library/sync/schedule", mediaSync.scheduleStatus)
 	mux.HandleFunc("POST /api/v1/library/sync/schedule/review", mediaSync.scheduleReview)
 	mux.HandleFunc("POST /api/v1/library/sync/schedule/activate", mediaSync.scheduleActivate)
@@ -563,6 +563,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	}
 	organizer := newDirectoryOrganizer(cfg, subscriptions, organizationJobs)
 	organizer.auth, organizer.records = nativeAuth, organizationRecords
+	organizer.progress = &transferActivity{}
 	if organizer.jobs != nil {
 		mediaSync.manualJobs.organizer = &organizer
 	} else if !cfg.DisableLegacy && organization.CopySupported && nativeUserDatabasePath != "" {
@@ -1079,9 +1080,15 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	}
 	mux.HandleFunc("/api/v1/open-subtitles", nativeOpenSubtitles.manage)
 	mux.HandleFunc("/api/v1/open-subtitles/", nativeOpenSubtitles.manage)
+	progress := taskProgressAPI{organizer: &organizer, media: mediaSync, login: nativeSiteLogin, search: searchRuns, auth: nativeAuth}
+	mux.HandleFunc("POST /api/v1/system/progress", progress.poll)
 	mux.HandleFunc("GET /stream-progress", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("type") == "mediasync" {
 			mediaSync.streamProgress(w, r)
+			return
+		}
+		if kind := r.URL.Query().Get("type"); kind == "search" || kind == "filetransfer" {
+			progress.streamActivity(w, r, kind)
 			return
 		}
 		nativeSiteLogin.legacyProgress(w, r)
@@ -1188,6 +1195,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		}
 	}
 	if cfg.DisableLegacy && nativeAuth != nil {
+		commandHandlers["refresh_process"] = progress.poll
 		registerSystemMaintenance(mux, commandHandlers, nativeAuth, maintenance)
 		classicSearch := classicSearchAPI{catalog: titleCatalog, search: search.native, path: cfg.ApplicationConfigPath}
 		mux.HandleFunc("POST /api/v1/search/keyword", classicSearch.serve)

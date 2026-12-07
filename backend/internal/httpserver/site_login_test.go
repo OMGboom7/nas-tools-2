@@ -512,6 +512,10 @@ func TestSiteLoginLegacyRetryAndProgressOnlyReadOriginalAfterCookieChanges(t *te
 	if response.Code != 200 || !strings.Contains(response.Body.String(), originalID) || calls.Load() != 1 {
 		t.Fatal("progress did not read original", response.Code, response.Body.String(), calls.Load())
 	}
+	progress := f.request(t, "POST", "/do", map[string]any{"cmd": "refresh_process", "data": map[string]any{"type": "sitecookie"}})
+	if progress.Code != 200 || !strings.Contains(progress.Body.String(), originalID) || calls.Load() != 1 {
+		t.Fatal("poll did not read original batch", progress.Code, progress.Body.String())
+	}
 	manual := f.request(t, "POST", "/do", map[string]any{"cmd": "update_site_cookie_ua", "data": map[string]any{"site_id": text(f.site.ID), "site_cookie": "manual=private", "site_ua": "manual-agent"}})
 	if manual.Code != 200 {
 		t.Fatal(manual.Code, manual.Body.String())

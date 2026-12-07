@@ -206,19 +206,9 @@ func (api *siteLoginAPI) legacyStart(w http.ResponseWriter, r *http.Request, act
 	}
 }
 func (api *siteLoginAPI) latest(ctx context.Context, actor string) (sitelogin.Batch, []sitelogin.Record, error) {
-	// The newest record carries the original batch ID; don't create progress
-	// state or start work merely because a progress consumer connected.
-	records, err := api.store.List(ctx, 1)
-	if err != nil {
-		return sitelogin.Batch{}, nil, err
-	}
-	for _, r := range records {
-		if r.Actor == actor {
-			return api.store.Batch(ctx, r.Batch)
-		}
-	}
-	return sitelogin.Batch{}, nil, nil
+	return api.store.LatestBatchForActor(ctx, actor)
 }
+
 func (api *siteLoginAPI) legacyProgress(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("type") != "sitecookie" {
 		writeAPIError(w, 501, 501, "该进度类型尚未迁移")
@@ -238,51 +228,74 @@ func (api *siteLoginAPI) legacyProgress(w http.ResponseWriter, r *http.Request) 
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
-		b, records, err := api.latest(r.Context(), actor)
+		detail, err := api.progressDetail(r, actor)
 		if err != nil {
 			return
 		}
-		completed := 0
-		message := "暂无站点登录请求"
-		active := false
-		for _, record := range records {
-			view := api.view(r.Context(), record, actor, r.Header.Get("Authorization"))
-			if !sitelogin.Active(record.State) {
-				completed++
-			} else {
-				active = true
-				message = record.Name + " " + record.State
-			}
-			if c := view.Challenge; c != nil {
-				switch c.Kind {
-				case "captcha":
-					message = c.Image + "|" + c.Nonce
-				case "email":
-					message = "data:email|" + c.Nonce
-				case "email_code":
-					message = "data:email_verify_code|" + c.Nonce
-				case "two_step":
-					message = "data:two_step_code|" + c.Nonce
-				}
-				break
-			}
-		}
-		value := 0
-		if len(records) > 0 {
-			value = completed * 100 / len(records)
-		}
-		payload, _ := json.Marshal(map[string]any{"code": 0, "value": value, "text": message, "enable": active, "batch_id": b.ID})
+		payload, _ := json.Marshal(detail)
 		if _, err = fmt.Fprintf(w, "data: %s\n\n", payload); err != nil {
 			return
 		}
 		flusher.Flush()
-		if !active && len(records) > 0 {
+		if detail["enable"] == false && detail["batch_id"] != "" {
 			return
 		}
 		select {
 		case <-r.Context().Done():
 			return
 		case <-ticker.C:
+			if _, err := api.auth.service.VerifyToken(r.Header.Get("Authorization")); err != nil {
+				return
+			}
+			if _, _, err := api.authority(actor); err != nil {
+				return
+			}
+
 		}
 	}
+}
+
+func (api *siteLoginAPI) progressDetail(r *http.Request, actor string) (map[string]any, error) {
+	b, records, err := api.latest(r.Context(), actor)
+	if err != nil {
+		return nil, err
+	}
+	completed := 0
+	message := "暂无站点登录请求"
+	active := false
+	challengeMessage := ""
+	for _, record := range records {
+		if !sitelogin.Active(record.State) {
+			completed++
+			continue
+		}
+		active = true
+		if challengeMessage != "" {
+			continue
+		}
+		message = record.Name + " " + record.State
+		view := api.view(r.Context(), record, actor, r.Header.Get("Authorization"))
+		if c := view.Challenge; c != nil {
+			switch c.Kind {
+			case "captcha":
+				challengeMessage = c.Image + "|" + c.Nonce
+			case "email":
+				challengeMessage = "data:email|" + c.Nonce
+			case "email_code":
+				challengeMessage = "data:email_verify_code|" + c.Nonce
+			case "two_step":
+				challengeMessage = "data:two_step_code|" + c.Nonce
+			}
+		}
+	}
+	value := 0
+	if len(records) > 0 {
+		value = completed * 100 / len(records)
+		if !active {
+			message = "站点登录任务已结束"
+		} else if challengeMessage != "" {
+			message = challengeMessage
+		}
+	}
+	return map[string]any{"code": 0, "value": value, "text": message, "enable": active, "batch_id": b.ID}, nil
 }

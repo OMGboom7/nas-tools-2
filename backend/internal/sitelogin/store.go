@@ -270,3 +270,19 @@ func readBatch(ctx context.Context, q rowReader, id string) (Batch, error) {
 	}
 	return b, nil
 }
+
+func (s *Store) LatestBatchForActor(ctx context.Context, actor string) (Batch, []Record, error) {
+	var id string
+	err := s.db.QueryRowContext(ctx, "SELECT BATCH_ID FROM GO_SITE_LOGIN_JOBS WHERE ACTOR=? ORDER BY CREATED DESC,ID LIMIT 1", actor).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Batch{}, nil, nil
+	}
+	if err != nil {
+		return Batch{}, nil, err
+	}
+	b, rows, err := s.Batch(ctx, id)
+	if err == nil && b.Actor != actor {
+		return Batch{}, nil, ErrState
+	}
+	return b, rows, err
+}

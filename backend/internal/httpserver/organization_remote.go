@@ -210,6 +210,8 @@ func (api organizationAPI) runRemoteJob(ctx context.Context, job organization.Jo
 	if !api.remoteApproval.Valid() || job.Remote == nil || job.State != "ready" && job.State != "needs_review" && job.State != "completed" {
 		return organization.ErrState
 	}
+	finish := api.progress.begin(job.ID)
+	defer finish()
 	guard, err := api.jobs.AcquireJob(ctx, "rclone-namespace:NASTOOL")
 	if err != nil {
 		return err

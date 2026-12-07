@@ -23,27 +23,33 @@ type classicSearchAPI struct {
 	path    string
 }
 
-func allowClassicSearch(w http.ResponseWriter, r *http.Request, auth *nativeAuthentication) bool {
+func classicSearchOwner(w http.ResponseWriter, r *http.Request, auth *nativeAuthentication) (string, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	claims, err := auth.service.VerifyToken(r.Header.Get("Authorization"))
 	if err != nil {
 		writeAPIError(w, 401, 401, "登录状态无效或已过期")
-		return false
+		return "", false
 	}
 	user, err := auth.service.FindUser(r.Context(), claims.Username)
 	if err != nil {
 		writeAPIError(w, 401, 401, "当前账户不可用")
-		return false
+		return "", false
 	}
 	if !slices.Contains(user.Permissions, "资源搜索") {
 		writeAPIError(w, 403, 403, "需要资源搜索权限")
-		return false
+		return "", false
 	}
-	return true
+	return strconv.FormatInt(user.ID, 10) + ":" + user.Name, true
+}
+
+func allowClassicSearch(w http.ResponseWriter, r *http.Request, auth *nativeAuthentication) bool {
+	_, ok := classicSearchOwner(w, r, auth)
+	return ok
 }
 
 func (a classicSearchAPI) serve(w http.ResponseWriter, r *http.Request) {
-	if !allowClassicSearch(w, r, a.search.auth) {
+	owner, ok := classicSearchOwner(w, r, a.search.auth)
+	if !ok {
 		return
 	}
 	web := r.URL.Path == "/do"
@@ -63,7 +69,11 @@ func (a classicSearchAPI) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
+	finish := a.search.progress.begin(owner)
+	success := false
+	defer func() { finish(success) }()
 	code, message := a.run(ctx, fields, quick)
+	success = code >= 0
 	if web {
 		reply := map[string]any{"code": code}
 		if message != "" {

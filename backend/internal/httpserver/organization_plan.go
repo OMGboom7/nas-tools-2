@@ -21,6 +21,7 @@ import (
 )
 
 type organizationAPI struct {
+	progress *transferActivity
 	// Only an internally selected classic sync record may expose its disabled roots.
 	manualRecord            int64
 	manualDownload          bool

@@ -427,6 +427,8 @@ func (api organizationAPI) runJob(ctx context.Context, job organization.Job, rec
 		}
 		return api.runRemoteJob(ctx, job, action)
 	}
+	finish := api.progress.begin(job.ID)
+	defer finish()
 	ctx, close, err := api.guardSeedingMove(ctx, job)
 	if err != nil {
 		return err

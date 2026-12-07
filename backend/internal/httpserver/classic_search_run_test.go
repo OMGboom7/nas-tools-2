@@ -64,6 +64,14 @@ func TestClassicSearchQuickPublication(t *testing.T) {
 	}
 	const selected = `{"site":["Selected(Prowlarr)"],"pix":"1080p"}`
 	post(selected, "0")
+	progress := nativeJSONRequest(h, "POST", "/do", f.token, `{"cmd":"refresh_process","data":{"type":"search"}}`)
+	if progress.Code != 200 || !strings.Contains(progress.Body.String(), `"state":"completed"`) {
+		t.Fatal(progress.Code, progress.Body.String())
+	}
+	stream := nativeJSONRequest(h, "GET", "/stream-progress?type=search", f.token, "")
+	if stream.Code != 200 || !strings.Contains(stream.Body.String(), `"value":100`) {
+		t.Fatal(stream.Code, stream.Body.String())
+	}
 	var first, last int
 	var name, link string
 	if err := f.db.QueryRow("SELECT ID,TORRENT_NAME,ENCLOSURE FROM SEARCH_RESULT_INFO ORDER BY ID LIMIT 1").Scan(&first, &name, &link); err != nil || !strings.HasSuffix(name, ".B") || link != testMagnet {
@@ -79,6 +87,10 @@ func TestClassicSearchQuickPublication(t *testing.T) {
 	countRows(2)
 	broken = true
 	post(selected, "-1")
+	progress = performFormRequest(h, "/api/v1/system/progress", f.token, url.Values{"type": {"search"}})
+	if progress.Code != 200 || !strings.Contains(progress.Body.String(), `"state":"failed"`) {
+		t.Fatal(progress.Code, progress.Body.String())
+	}
 	post("{", "-1")
 	countRows(2)
 	if err := f.db.QueryRow("SELECT MAX(ID) FROM SEARCH_RESULT_INFO").Scan(&last); err != nil || last != first+1 {
