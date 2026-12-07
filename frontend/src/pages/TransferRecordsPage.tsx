@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 
-type HistoryRow = { ID: number; TITLE?: string; TYPE?: string; DATE?: string; SOURCE_PATH?: string; SOURCE_FILENAME?: string; DEST_PATH?: string; DEST_FILENAME?: string; MODE?: string };
+import { SelectedMediaRemoval } from "./SelectedMediaRemoval";
+import type { MediaRemovalSelection } from "../api/mediaRemoval";
+
+type HistoryRow = { ID: number; idText: string; TITLE?: string; TYPE?: string; DATE?: string; SOURCE_PATH?: string; SOURCE_FILENAME?: string; DEST_PATH?: string; DEST_FILENAME?: string; MODE?: string };
 type UnknownRow = { idText: string; path: string; to: string; sync_mode: string };
 type Records = { total: number; currentPage: number; pageNum: number; result?: HistoryRow[]; items?: UnknownRow[] };
 type Props = { admin: boolean; path: string; token: string; onNavigate: (path: string) => void; onSessionExpired: () => void };
@@ -25,6 +28,7 @@ export function TransferRecordsPage({ path, token, admin, onNavigate, onSessionE
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [confirm, setConfirm] = useState<"selected" | "all">();
+  const [flag,setFlag]=useState<MediaRemovalSelection["flag"]>("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -61,14 +65,19 @@ export function TransferRecordsPage({ path, token, admin, onNavigate, onSessionE
       {unknown ? <table><thead><tr>{admin && <th>选择</th>}<th>源路径</th><th>目标目录</th><th>整理方式</th></tr></thead><tbody>
         {records.items?.map(row => <tr key={row.idText}>{admin && <td><input type="checkbox" aria-label={"选择 " + row.path} disabled={busy || !!confirm} checked={selected.includes(row.idText)}
           onChange={e => setSelected(e.target.checked ? [...selected, row.idText] : selected.filter(id => id !== row.idText))} /></td>}<td>{row.path}</td><td>{row.to}</td><td>{row.sync_mode}</td></tr>)}
-      </tbody></table> : <table><thead><tr><th>标题</th><th>类型</th><th>源文件</th><th>目标文件</th><th>整理方式</th><th>时间</th></tr></thead><tbody>
-        {records.result?.map((row, index) => <tr key={index}><td>{row.TITLE}</td><td>{row.TYPE}</td><td>{[row.SOURCE_PATH,row.SOURCE_FILENAME].filter(Boolean).join("/")}</td><td>{[row.DEST_PATH,row.DEST_FILENAME].filter(Boolean).join("/")}</td><td>{row.MODE}</td><td>{row.DATE}</td></tr>)}
+      </tbody></table> : <table><thead><tr>{admin && <th>选择</th>}<th>标题</th><th>类型</th><th>源文件</th><th>目标文件</th><th>整理方式</th><th>时间</th></tr></thead><tbody>
+        {records.result?.map(row => <tr key={row.idText}>{admin && <td><input type="checkbox" checked={selected.includes(row.idText)}
+        aria-label={"选择历史 " + row.idText} onChange={e=>setSelected(e.target.checked ? [...selected,row.idText] : selected.filter(id => id !== row.idText))} /></td>}<td>{row.TITLE}</td><td>{row.TYPE}</td><td>{[row.SOURCE_PATH,row.SOURCE_FILENAME].filter(Boolean).join("/")}</td><td>{[row.DEST_PATH,row.DEST_FILENAME].filter(Boolean).join("/")}</td><td>{row.MODE}</td><td>{row.DATE}</td></tr>)}
       </tbody></table>}
       <button disabled={busy || page <= 1} onClick={() => navigate(page - 1)}>上一页</button><button disabled={busy || page >= (pages || 1)} onClick={() => navigate(page + 1)}>下一页</button>
       {unknown && admin && <div><button disabled={busy || !selected.length} onClick={() => setConfirm("selected")}>移除选中记录</button> <button disabled={busy || records.total === 0 && !keyword} onClick={() => setConfirm("all")}>清空未识别记录</button></div>}
       {confirm && <section aria-label="确认清理记录"><p>{confirm === "all" ? "清空所有未识别记录，包括当前筛选范围外的记录？" : "移除所选的 " + selected.length + " 条记录？"} 源文件会保留。</p>
         <button disabled={busy} onClick={() => void remove()}>确认清理</button> <button disabled={busy} onClick={() => setConfirm(undefined)}>取消</button></section>}
     </>}
+    {!unknown && admin && <><label>所选历史的文件范围 <select value={flag} onChange={e=>setFlag(e.target.value as MediaRemovalSelection["flag"])}>
+      <option value="">仅历史及对应去重记录</option><option value="del_source">包含源文件</option><option value="del_dest">包含媒体库文件</option><option value="del_all">包含源文件和媒体库文件</option>
+    </select></label>
+    <SelectedMediaRemoval token={token} selection={{logids:selected,flag}} disabled={busy} onExpired={onSessionExpired} onChanged={()=>setRevision(n=>n+1)} /></>}
     <button onClick={() => onNavigate("/organization")}>打开整理工作区</button>
   </section>;
 }

@@ -88,9 +88,6 @@ func mediaRemovalStoredPath(dir, name string) (string, error) {
 	return path.Join(dir, name), nil
 }
 func (api *organizationAPI) mediaRemovalLocation(ctx context.Context, absolute, role, driver string) (mediaRemovalPath, error) {
-	if !path.IsAbs(absolute) || path.Clean(absolute) != absolute || absolute == "/" {
-		return mediaRemovalPath{}, organization.ErrPath
-	}
 	roots, err := api.roots(ctx)
 	if err != nil {
 		return mediaRemovalPath{}, err
@@ -98,27 +95,37 @@ func (api *organizationAPI) mediaRemovalLocation(ctx context.Context, absolute, 
 	options := roots.Targets
 	if role == "source" {
 		options = roots.Sources
-	} else if role == "file" {
-		options = append(append([]organizationRoot{}, roots.Sources...), roots.Targets...)
+	}
+	return resolveRemovalPath(removalAliases(options, driver), absolute, role, driver)
+}
+
+func removalAliases(roots []organizationRoot, driver string) []organizationRoot {
+	options := append([]organizationRoot(nil), roots...)
+	if driver == "" {
+		for _, root := range roots {
+			if canonical, err := filepath.EvalSymlinks(root.Path); err == nil && canonical != root.Path {
+				root.Path = canonical
+				options = append(options, root)
+			}
+		}
+	}
+	return options
+}
+
+func resolveRemovalPath(options []organizationRoot, absolute, role, driver string) (mediaRemovalPath, error) {
+	if !path.IsAbs(absolute) || path.Clean(absolute) != absolute || absolute == "/" {
+		return mediaRemovalPath{}, organization.ErrPath
 	}
 	var selected mediaRemovalPath
 	best := 0
 	for _, root := range options {
-		aliases := []string{root.Path}
-		if driver == "" {
-			if canonical, err := filepath.EvalSymlinks(root.Path); err == nil && canonical != root.Path {
-				aliases = append(aliases, canonical)
-			}
+		if !strings.HasPrefix(absolute, root.Path+"/") {
+			continue
 		}
-		for _, base := range aliases {
-			if !strings.HasPrefix(absolute, base+"/") {
-				continue
-			}
-			relative := strings.TrimPrefix(absolute, base+"/")
-			if mediaRemovalRelative(relative) && len(base) > best {
-				selected = mediaRemovalPath{RootID: root.ID, Driver: driver, Path: relative, Role: role}
-				best = len(base)
-			}
+		relative := strings.TrimPrefix(absolute, root.Path+"/")
+		if mediaRemovalRelative(relative) && len(root.Path) > best {
+			selected = mediaRemovalPath{RootID: root.ID, Driver: driver, Path: relative, Role: role}
+			best = len(root.Path)
 		}
 	}
 	if selected.RootID == "" {
@@ -428,7 +435,7 @@ func (api *organizationAPI) prepareMediaRemoval(ctx context.Context, in mediaRem
 		s, yes := scopes[key]
 		if !yes {
 			var c *remotestore.Client
-			s, c, err = api.recoveryScope(ctx, p.RootID, p.Driver)
+			s, c, err = api.mediaRemovalScope(ctx, p.RootID, p.Driver)
 			if err != nil {
 				closeClients()
 				return organization.MediaRemovalReview{}, empty, err
@@ -462,7 +469,15 @@ func (api *organizationAPI) prepareMediaRemoval(ctx context.Context, in mediaRem
 		return nil
 	})
 	defer stop()
+	boundary, err := api.removalBoundary(ctx)
+	if err != nil {
+		closeAll()
+		return organization.MediaRemovalReview{}, empty, err
+	}
 	read := func(u *mediaRemovalReadUnit) error {
+		if err := boundary(u.unit.Definition); err != nil {
+			return err
+		}
 		present, err := organization.MediaRemovalPresence(call, u.unit.Definition.Scope, u.unit.Definition.Path, u.client)
 		if err != nil {
 			return err

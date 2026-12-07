@@ -37,7 +37,7 @@ func (api *organizationAPI) serveMediaRemovalStatus(w http.ResponseWriter, r *ht
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	roots, err := api.roots(ctx)
+	roots, err := api.mediaRemovalRoots(ctx, "")
 	if err != nil {
 		writeOrganizationError(w, err)
 		return
@@ -53,10 +53,10 @@ func (api *organizationAPI) serveMediaRemovalStatus(w http.ResponseWriter, r *ht
 			drivers = append(drivers, driver)
 		}
 	}
-	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "data": map[string]any{"roots": append(append([]organizationRoot{}, roots.Sources...), roots.Targets...), "drivers": drivers, "removals": items}})
+	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "data": map[string]any{"roots": roots, "drivers": drivers, "removals": items}})
 }
 func (api *organizationAPI) serveMediaRemovalBrowse(w http.ResponseWriter, r *http.Request) {
-	api.serveRecoveryBrowse(w, r)
+	api.browseRecoveryScope(w, r, api.mediaRemovalScope)
 }
 func (api *organizationAPI) serveMediaRemovalPreview(w http.ResponseWriter, r *http.Request) {
 	if !api.jobsAuthorized(w, r) {
@@ -248,12 +248,23 @@ func (api *organizationAPI) serveMediaRemovalRecord(w http.ResponseWriter, r *ht
 	}
 	defer closeClients()
 	validate := func(call context.Context) error {
+		boundary, err := api.removalBoundary(call)
+		if err != nil {
+			return err
+		}
 		for _, u := range v.Definition.Units {
+			if err := boundary(u.Definition); err != nil {
+				return err
+			}
 			if err := api.recoveryScopeCurrent(call, u.Definition.Scope); err != nil {
 				return err
 			}
 		}
 		return api.jobs.CheckMediaRemovalOpen(call, v.ID)
+	}
+	if err := validate(ctx); err != nil {
+		writeOrganizationError(w, err)
+		return
 	}
 	call, stop := recoveryWatch(ctx, validate)
 	defer stop()
@@ -426,8 +437,14 @@ func (api *organizationAPI) decodeCompatMediaFiles(w http.ResponseWriter, r *htt
 			writeAPIError(w, 400, 400, "select legacy files or a complete structured deletion batch, not both")
 			return body.mediaRemovalInput, false
 		}
+		roots, err := api.mediaRemovalRoots(r.Context(), body.Driver)
+		if err != nil {
+			writeOrganizationError(w, err)
+			return body.mediaRemovalInput, false
+		}
+		aliases := removalAliases(roots, body.Driver)
 		for _, file := range body.Files {
-			p, err := api.mediaRemovalLocation(r.Context(), file, "file", body.Driver)
+			p, err := resolveRemovalPath(aliases, file, "file", body.Driver)
 			if err != nil {
 				writeOrganizationError(w, err)
 				return body.mediaRemovalInput, false

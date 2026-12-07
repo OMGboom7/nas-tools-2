@@ -92,3 +92,16 @@ test("media removal retains its known stable ID before a potentially lost save r
   const {MediaRemovalManager}=await import(url(source));const html=renderToStaticMarkup(createElement(MediaRemovalManager,{token:"token",enabled:true,onSessionExpired(){},onChanged(){}}));
   assert.ok(html.includes("只读核验这个稳定编号"));assert.ok(html.includes("保存响应丢失"));
 });
+
+test("file selection posts only to the read-only endpoint and rejects a substituted path", async t => {
+  const picked = {files:["/test-library/Film/one.mkv"]};
+  let path = "Film/one.mkv";
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "/api/v1/organization/files/delete/selection");
+    assert.deepEqual(JSON.parse(options.body), picked);
+    return response({flag:"", historyIds:[], paths:[{rootId:"root", driver:"", role:"file", path}]});
+  });
+  assert.equal((await api.selectClassicRemoval("fixture", picked)).paths[0].path, path);
+  path = "Film/other.mkv";
+  await assert.rejects(api.selectClassicRemoval("fixture", picked));
+});

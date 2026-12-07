@@ -14,17 +14,15 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-func (api organizationAPI) fileRoots(ctx context.Context) ([]organizationRoot, error) {
-	roots, err := api.roots(ctx)
-	if err != nil {
-		return nil, err
-	}
+// File-manager-only roots do not grant transfer or remote storage access.
+func (api organizationAPI) localFileRoots() ([]organizationRoot, error) {
 	cfg, err := api.service.configStore.Snapshot()
 	if err != nil {
 		return nil, err
 	}
 	media := objectValue(cfg["media"])
 	items := []organizationRoot{}
+	seen := map[string]bool{}
 	for _, group := range []struct{ key, label string }{
 		{"media_default_path", "文件管理默认目录"}, {"unknown_path", "未识别目录"},
 	} {
@@ -36,8 +34,24 @@ func (api organizationAPI) fileRoots(ctx context.Context) ([]organizationRoot, e
 			return nil, err
 		}
 		for _, p := range paths {
+			if seen[p] {
+				continue
+			}
+			seen[p] = true
 			items = append(items, organizationRoot{ID: subscriptionResourceKey("file:" + p), Path: p, Label: group.label})
 		}
+	}
+	return items, nil
+}
+
+func (api organizationAPI) fileRoots(ctx context.Context) ([]organizationRoot, error) {
+	roots, err := api.roots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, err := api.localFileRoots()
+	if err != nil {
+		return nil, err
 	}
 	items = append(items, roots.Sources...)
 	items = append(items, roots.Targets...)

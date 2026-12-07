@@ -89,6 +89,13 @@ func (api *organizationAPI) recoveryScopeCurrent(ctx context.Context, s organiza
 	if organization.Digest(snapshot) != s.ConfigDigest {
 		return organization.ErrState
 	}
+	if s.Root.Kind == "file-manager" {
+		current, _, err := api.mediaRemovalScope(ctx, s.Root.ID, "")
+		if err != nil || s.Remote != nil || current != s {
+			return organization.ErrState
+		}
+		return nil
+	}
 	roots, err := api.roots(ctx)
 	if err != nil {
 		return err
@@ -198,6 +205,9 @@ func (api *organizationAPI) serveRecoveryStatus(w http.ResponseWriter, r *http.R
 	writeJSON(w, 200, map[string]any{"code": 0, "success": true, "data": map[string]any{"roots": append(append([]organizationRoot{}, roots.Sources...), roots.Targets...), "drivers": drivers, "disposals": disposals}})
 }
 func (api *organizationAPI) serveRecoveryBrowse(w http.ResponseWriter, r *http.Request) {
+	api.browseRecoveryScope(w, r, api.recoveryScope)
+}
+func (api *organizationAPI) browseRecoveryScope(w http.ResponseWriter, r *http.Request, resolve func(context.Context, string, string) (organization.RecoveryScope, *remotestore.Client, error)) {
 	if !api.jobsAuthorized(w, r) {
 		return
 	}
@@ -210,7 +220,7 @@ func (api *organizationAPI) serveRecoveryBrowse(w http.ResponseWriter, r *http.R
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	s, c, err := api.recoveryScope(ctx, in.RootID, in.Driver)
+	s, c, err := resolve(ctx, in.RootID, in.Driver)
 	if err != nil {
 		writeOrganizationError(w, err)
 		return

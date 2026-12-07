@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, listMediaFiles, mediaFileRoots, renameMediaFile, type MediaFileEntry, type OrganizationRoot } from "../api/client";
 
+import { SelectedMediaRemoval } from "./SelectedMediaRemoval";
+
 export function MediaFilesPage({ token, onExpired, initialDirectory }: { initialDirectory: string | null; token: string; onExpired: () => void }) {
+  const [selected,setSelected] = useState<string[]>([]);
   const requested = useRef(initialDirectory);
   const [roots, setRoots] = useState<OrganizationRoot[]>();
   const [rootId, setRootId] = useState("");
@@ -50,7 +53,7 @@ export function MediaFilesPage({ token, onExpired, initialDirectory }: { initial
 
   function navigate(next: string, id = rootId) {
     setEditing(undefined); setEntries(undefined); setError(""); setNotice("");
-    setRootId(id); setDirectory(next);
+    setRootId(id); setDirectory(next); setSelected([]);
   }
 
   async function save() {
@@ -58,7 +61,7 @@ export function MediaFilesPage({ token, onExpired, initialDirectory }: { initial
     setBusy(true); setError(""); setNotice("");
     try {
       const target = await renameMediaFile(token, root.path + "/" + editing.path, name);
-      setNotice("已重命名为 " + target); setEditing(undefined); setEntries(undefined); setRevision(n => n + 1);
+      setSelected([]); setNotice("已重命名为 " + target); setEditing(undefined); setEntries(undefined); setRevision(n => n + 1);
     } catch (e) { report(e); }
     finally { setBusy(false); }
   }
@@ -81,10 +84,14 @@ export function MediaFilesPage({ token, onExpired, initialDirectory }: { initial
     </form>}
     {root && !entries && !error && <p role="status">正在读取目录…</p>}
     {entries?.length === 0 && <p>此目录为空。</p>}
-    {!!entries?.length && <table><thead><tr><th>名称</th><th>操作</th></tr></thead><tbody>
-      {entries.map(item => <tr key={item.path}><td>{item.directory
+    {!!entries?.length && <table><thead><tr><th>选择</th><th>名称</th><th>操作</th></tr></thead><tbody>
+      {entries.map(item => <tr key={item.path}>
+        <td><input type="checkbox" aria-label={"选择 " + item.name} checked={selected.includes(item.path)} disabled={busy}
+          onChange={e => setSelected(e.target.checked ? [...selected,item.path] : selected.filter(p => p !== item.path))} /></td><td>{item.directory
         ? <button disabled={busy} onClick={() => navigate(item.path)}>{item.name}</button> : item.name}</td>
         <td><button disabled={busy} aria-label={"重命名 " + item.name} onClick={() => { setEditing(item); setName(item.name); setNotice(""); setError(""); }}>重命名</button></td></tr>)}
     </tbody></table>}
+    {root && <SelectedMediaRemoval token={token} selection={{files:selected.map(p => root.path + "/" + p)}} disabled={busy}
+      onExpired={onExpired} onChanged={() => {setSelected([]);setRevision(n => n+1);}} />}
   </section>;
 }

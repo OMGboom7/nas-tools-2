@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, type LibraryStorage } from "../api/client";
-import { browseMediaRemoval, continueMediaRemoval, createMediaRemoval, getMediaRemovals, mediaRemovalGranted, previewMediaRemoval, returnMediaRemovalCapture, reviewMediaRemoval, stopMediaRemoval, type MediaRemoval, type MediaRemovalConsent, type MediaRemovalPath, type MediaRemovalSelection, type MediaRemovalStatus } from "../api/mediaRemoval";
+import { browseMediaRemoval, continueMediaRemoval, createMediaRemoval, getMediaRemovals, mediaRemovalGranted, previewMediaRemoval, returnMediaRemovalCapture, reviewMediaRemoval, stopMediaRemoval, type MediaRemoval, type MediaRemovalConsent, type MediaRemovalPath, type MediaRemovalSelection, type MediaRemovalStatus, type RemovalScope } from "../api/mediaRemoval";
 import type { RecoveryBrowse } from "../api/recoveryObjects";
 
 const emptyConsent=():MediaRemovalConsent=>({confirm:false,confirmHistoryDeletion:false,confirmDedupeReset:false,confirmPermanentDeletion:false,confirmOnlyCopyRisk:false,confirmExpandedScope:false,confirmOldExecutorsStopped:false,confirmCloseRelated:false,confirmRemoteExclusive:false});
@@ -32,7 +32,7 @@ function RemovalDetails({value}:{value:MediaRemoval}) {
   </>;
 }
 
-export function MediaRemovalManager({token,enabled,onSessionExpired,onChanged,historySeed}:{token:string;enabled:boolean;onSessionExpired:()=>void;onChanged:()=>void;historySeed?:{id:string;nonce:number}}) {
+export function MediaRemovalManager({token,enabled,onSessionExpired,onChanged,historySeed,initialScope,onDismiss}:{onDismiss?:()=>void;initialScope?:RemovalScope;token:string;enabled:boolean;onSessionExpired:()=>void;onChanged:()=>void;historySeed?:{id:string;nonce:number}}) {
   const [status,setStatus]=useState<MediaRemovalStatus|null>(null),[ids,setIds]=useState(""),[flag,setFlag]=useState<MediaRemovalSelection["flag"]>("");
   const [paths,setPaths]=useState<MediaRemovalPath[]>([]),[rootId,setRootId]=useState(""),[driver,setDriver]=useState<LibraryStorage>(""),[directory,setDirectory]=useState("."),[selectedPath,setSelectedPath]=useState("");
   const [attachId,setAttachId]=useState(""),[role,setRole]=useState<"file"|"source"|"library">("file"),[browse,setBrowse]=useState<RecoveryBrowse|null>(null);
@@ -43,6 +43,17 @@ export function MediaRemovalManager({token,enabled,onSessionExpired,onChanged,hi
   function invalidate(){setPreview(null);setReview(null);setConsent(emptyConsent());setStopConfirm(false);setReturnConfirm(false);setReturnStopped(false);}
   function scopeChanged(){invalidate();setRead(false);}
   useEffect(()=>{epoch.current++;inFlight.current=false;stopFlight.current=false;setStatus(null);setIds("");setFlag("");setPaths([]);setRootId("");setDriver("");setDirectory(".");setSelectedPath("");setAttachId("");setRole("file");setBrowse(null);setReason("");setRead(false);setLookupId("");invalidate();setBusy(false);setStopping(false);setUncertain(false);setError("");seedSeen.current=historySeed?.nonce??-1;return()=>{epoch.current++;};},[token]);
+  useEffect(() => {
+    if (!initialScope) return;
+    let current = true;
+    setIds(initialScope.historyIds.join(", ")); setPaths(initialScope.paths); setFlag(initialScope.flag);
+    getMediaRemovals(token).then(value => { if (current) setStatus(value); }).catch(e => {
+      if (!current) return;
+      if (e instanceof ApiError && e.code === 401) onSessionExpired();
+      else setError(e instanceof Error ? e.message : "删除批次读取失败");
+    });
+    return () => { current = false; };
+  }, [token, initialScope]);
   useEffect(()=>{if(!historySeed||historySeed.nonce===seedSeen.current||busy||stopping)return;seedSeen.current=historySeed.nonce;setIds(historySeed.id);setFlag("");setPaths([]);setUncertain(false);scopeChanged();},[historySeed,busy,stopping]);
   async function operate(action:()=>Promise<void>,mutation=false){
     if(!enabled||inFlight.current)return;const version=++epoch.current;inFlight.current=true;setBusy(true);setError("");
@@ -66,6 +77,7 @@ export function MediaRemovalManager({token,enabled,onSessionExpired,onChanged,hi
     finally{if(version===epoch.current){inFlight.current=false;stopFlight.current=false;setBusy(false);setStopping(false);setStopConfirm(false);}}
   }
   return <section aria-label="历史与媒体永久删除"><h2>历史与媒体永久删除</h2>
+    {onDismiss && <button type="button" disabled={busy||stopping} onClick={onDismiss}>关闭审核</button>}
     <p>先只读审核并保存稳定批次，再新审核后明确执行一次。历史、源、媒体库和附件不是同一种授权。全部所选范围完成后才删除对应历史、转移黑名单和同步去重行；部分失败保留原记录。不会操作下载器、启动 Python 插件或清空其他历史。</p>
     <p>完整目录、蓝光载荷、链接及未知成员均属于所展示范围，最多 20,000 个对象。审核和执行前重复完整读取；远程没有通用原子删除，不保证旧版本物理容量已回收。没有自动重启续办或错误重试。</p>
     {error&&<p role="alert">{error}</p>}<button type="button" disabled={!enabled||busy||stopping} onClick={()=>void operate(load)}>只读刷新删除批次与配置范围</button>

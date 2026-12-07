@@ -409,3 +409,102 @@ func TestMediaRemovalHTTPAggregateBoundsAndMergedMissingHistoryNeverInventsAnEve
 		t.Fatal("already missing file emitted successful deletion", events, err)
 	}
 }
+
+func TestMediaRemovalClassicCommandsDeliverReviewedScopeAndReceipt(t *testing.T) {
+	for _, cmd := range []string{"delete_history", "delete_files"} {
+		t.Run(cmd, func(t *testing.T) {
+			x := recoveryHTTPFixture(t, "")
+			const id int64 = 9007199254740993
+			mediaRemovalHTTPHistory(t, x, id)
+			libraryWriteHTTP(t, x.f.source, "original.mkv", "original")
+			x.put(t, "Movie/movie.mkv", "library")
+			extra := t.TempDir()
+			libraryWriteHTTP(t, extra, "未识别.mp4", "file")
+			libraryWriteHTTP(t, extra, "keep.txt", "keep")
+			if err := config.NewStore(x.f.f.path).Update(map[string]any{"media.unknown_path": extra}); err != nil {
+				t.Fatal(err)
+			}
+			fields := map[string]any{"logids": []string{"9007199254740993"}, "flag": "del_source"}
+			if cmd == "delete_files" {
+				fields = map[string]any{"files": []string{path.Join(extra, "未识别.mp4")}}
+			}
+			req := func(stage string, body map[string]any) *httptest.ResponseRecorder {
+				raw, _ := json.Marshal(map[string]any{"cmd": cmd, "data": body})
+				return nativeJSONRequest(x.f.f.handler, "POST", "/do"+stage, x.f.f.token, string(raw))
+			}
+			if r := req("", fields); r.Code != 409 {
+				t.Fatal(r.Code, r.Body.String())
+			}
+			selected := recoveryData[mediaRemovalInput](t, req("?stage=select", fields))
+			if cmd == "delete_history" && (len(selected.HistoryIDs) != 1 || selected.HistoryIDs[0] != "9007199254740993" || selected.Flag != "del_source") {
+				t.Fatal(selected)
+			}
+			if cmd == "delete_files" && (len(selected.Paths) != 1 || selected.Paths[0].Path != "未识别.mp4") {
+				t.Fatal(selected)
+			}
+			if r := req("?stage=save", fields); r.Code != 400 {
+				t.Fatal(r.Code, r.Body.String())
+			}
+			fields["confirmRead"] = true
+			fields["decision"] = "review selected fixture"
+			p := recoveryData[organization.MediaRemovalReview](t, req("?stage=preview", fields))
+			fields["requestId"], fields["fingerprint"] = p.RequestID, p.Fingerprint
+			for k, v := range mediaRemovalHTTPGrants() {
+				fields[k] = v
+			}
+			saved := recoveryData[organization.MediaRemovalReview](t, req("?stage=save", fields))
+			again := recoveryData[organization.MediaRemovalReview](t, req("?stage=save", fields))
+			if saved.State != "ready" || saved.ID != again.ID {
+				t.Fatal(saved, again)
+			}
+			if _, err := os.Stat(path.Join(extra, "未识别.mp4")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(path.Join(x.f.source, "original.mkv")); err != nil {
+				t.Fatal(err)
+			}
+			review := mediaRemovalHTTPReview(t, x, saved.ID)
+			done := recoveryData[organization.MediaRemovalReview](t, mediaRemovalHTTPRequest(t, x, "POST", "/"+saved.ID+"/continue", mergeRecovery(mediaRemovalHTTPGrants(), map[string]any{"fingerprint": review.Fingerprint})))
+			if done.State != "completed" {
+				t.Fatal(done.State)
+			}
+			for file, present := range map[string]bool{path.Join(extra, "未识别.mp4"): cmd == "delete_history", path.Join(x.f.source, "original.mkv"): cmd == "delete_files", path.Join(extra, "keep.txt"): true, path.Join(x.root, "Movie/movie.mkv"): true} {
+				_, err := os.Stat(file)
+				if present && err != nil || !present && !os.IsNotExist(err) {
+					t.Fatal(file, err)
+				}
+			}
+			for _, table := range []string{"TRANSFER_HISTORY", "TRANSFER_BLACKLIST", "SYNC_HISTORY"} {
+				var count int
+				if err := x.f.f.db.QueryRow("SELECT COUNT(*) FROM "+table+" WHERE ID=?", id).Scan(&count); err != nil || (count == 1) != (cmd == "delete_files") {
+					t.Fatal(table, count, err)
+				}
+			}
+		})
+	}
+}
+
+func TestMediaRemovalClassicProtectsConfiguredRootsAndConfigVolume(t *testing.T) {
+	x := recoveryHTTPFixture(t, "")
+	outer := t.TempDir()
+	nested := path.Join(outer, "Group", "Library")
+	libraryWriteHTTP(t, nested, "keep.txt", "keep")
+	if err := config.NewStore(x.f.f.path).Update(map[string]any{"media.media_default_path": outer, "media.unknown_path": nested}); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{nested, path.Dir(nested)} {
+		raw, _ := json.Marshal(map[string]any{"files": []string{file}, "confirmRead": true, "decision": "reject infrastructure"})
+		r := nativeJSONRequest(x.f.f.handler, "POST", "/api/v1/organization/files/delete/plan", x.f.f.token, string(raw))
+		if r.Code < 400 {
+			t.Fatal(r.Code, r.Body.String())
+		}
+	}
+	if err := config.NewStore(x.f.f.path).Update(map[string]any{"media.media_default_path": path.Dir(x.f.f.path)}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"files": []string{x.f.f.path}, "confirmRead": true, "decision": "reject config"})
+	r := nativeJSONRequest(x.f.f.handler, "POST", "/api/v1/organization/files/delete/plan", x.f.f.token, string(raw))
+	if r.Code < 400 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+}

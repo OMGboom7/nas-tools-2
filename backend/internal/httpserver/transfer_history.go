@@ -175,6 +175,7 @@ func (api transferHistoryAPI) run(ctx context.Context, op string, fields map[str
 	for _, row := range result.Rows {
 		mode, _ := row["MODE"].(string)
 		if history {
+			row["idText"] = text(row["ID"])
 			row["SYNC_MODE"], row["RMT_MODE"] = row["MODE"], recordMode(mode)
 			items = append(items, row)
 		} else if path, _ := row["PATH"].(string); path != "" {

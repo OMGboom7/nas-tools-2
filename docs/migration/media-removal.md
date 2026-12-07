@@ -4,6 +4,12 @@
 
 本模块将旧 `delete_history` 的记录、来源／媒体库选择及精确黑名单／同步去重清理接入 Go；直接文件选择接入同一流程。不是恢复副本清理的别名，也不把未知当前文件当作原整理凭证。管理员先只读审核完整范围，再保存稳定批次，另行新审核并明确执行一次；没有后台删除 worker、启动重放或自动错误重试。
 
+## 文件管理页和整理历史页
+
+在独立 Go 服务的 `/mediafile` 或 `/history` 勾选项目后，点击“审核所选项目的删除范围”。文件管理支持批量选择；历史页可选择仅清理记录、附带来源、附带媒体库或两边都删。保存批次后可用稳定编号重新查看范围和执行结果。
+
+旧网页命令 `delete_files` 接收 `files` 绝对路径数组，`delete_history` 接收 `logids` 数组和原 `flag`。在 Go 服务上，直接提交只有旧选择字段的 `POST /do` 返回 HTTP 409 及待审核范围。调用方可使用 `/do?stage=select` 获取选择、用 `stage=preview` 提交读取授权和原因，再用 `stage=save` 提交本次审核签名及独立确认。通过 `GET /api/v1/organization/media-removals/{id}` 读取新审核后，向同一资源的 `/continue` 提交执行确认。React 通过独立的 `/api/v1/organization/files/delete/selection` 与 `/api/v1/organization/history/delete/selection` 选择范围，以防旧服务器把选择请求当作删除指令。
+
 ## 范围与兼容
 
 - 历史编号用十进制字符串传递，支持 SQLite 正 int64 范围，不经过 JavaScript 浮点数。批次最多 100 条历史、1,024 个独立对象范围；整个批次最多 20,000 个目录／文件／链接，总载荷上限沿用 1 PiB，累计前检查溢出。完整读取仍受两小时操作预算限制，数值边界不代表真实大盘吞吐已验收。

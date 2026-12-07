@@ -49,3 +49,25 @@ export async function reviewMediaRemoval(token:string,id:string):Promise<MediaRe
 export async function continueMediaRemoval(token:string,v:MediaRemoval,c:MediaRemovalConsent):Promise<MediaRemoval>{if(v?.mediaSyncReceipt)throw new ApiError("请到插件页的 Emby 同步删除管理区，按原同步删除编号重新审核并独立确认继续",409);if(!validMediaRemoval(v)||!v.canContinue||v.state==="preview"||!hash(v.fingerprint)||!mediaRemovalGranted(v,c))throw new ApiError("请新审核整个剩余批次并分别确认本次执行",400);return receipt(await request<MediaRemoval>(token,`/${v.id}/continue`,{fingerprint:v.fingerprint,confirmRead:true,...c}),v);}
 export async function stopMediaRemoval(token:string,v:MediaRemoval,confirm=false):Promise<MediaRemoval>{if(!validMediaRemoval(v)||!confirm)throw new ApiError("停止整批须明确确认",400);const out=receipt(await request<MediaRemoval>(token,`/${v.id}/close`,{confirm:true,confirmClose:true}),v);if(!["closed","completed"].includes(out.state))throw new ApiError("整批停止回执未核实，请只读刷新",503);return out;}
 export async function returnMediaRemovalCapture(token:string,v:MediaRemoval,ordinal:number,confirm=false,stopped=false):Promise<MediaRemoval>{if(!validMediaRemoval(v)||!Number.isInteger(ordinal)||!v.units[ordinal]?.review?.canReturn||!confirm||!stopped)throw new ApiError("仅归还尚未删成员的整个捕获对象，须独立确认",400);return receipt(await request<MediaRemoval>(token,`/${v.id}/return-capture`,{fingerprint:v.fingerprint,ordinal,confirm:true,confirmReturnCapture:true,confirmOldExecutorsStopped:true}),v);}
+
+export type RemovalScope = Pick<MediaRemovalSelection, "historyIds" | "paths" | "flag">;
+export type ClassicRemoval = {files:string[]} | {logids:string[];flag:MediaRemovalSelection["flag"]};
+
+export async function selectClassicRemoval(token:string, data:ClassicRemoval):Promise<RemovalScope> {
+  const files = "files" in data;
+  const response = await fetch("/api/v1/organization/" + (files ? "files" : "history") + "/delete/selection", {
+    method:"POST", headers:{Authorization:token,"Content-Type":"application/json"},
+    body:JSON.stringify(data),
+  });
+  const result = await response.json();
+  if (!response.ok || result.code !== 0) throw new ApiError(result.message || "无法选择删除范围", response.status);
+  const scope:RemovalScope = result.data;
+  if (!scope || !Array.isArray(scope.paths) || !Array.isArray(scope.historyIds)
+      || scope.flag !== (files ? "" : data.flag)
+      || (files ? scope.historyIds.length !== 0 || scope.paths.length !== data.files.length ||
+        !scope.paths.every((p,i) => !!p && !!p.rootId && p.driver === "" && p.role === "file" && relative(p.path) && data.files[i].endsWith("/" + p.path))
+        : scope.paths.length !== 0 || JSON.stringify(scope.historyIds) !== JSON.stringify(data.logids))) {
+    throw new ApiError("返回的删除范围与所选项目不一致", 409);
+  }
+  return scope;
+}

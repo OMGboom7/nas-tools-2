@@ -629,6 +629,8 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("GET /api/v1/organization/unknown/deletions", organizer.serveUnknownDeletes)
 	mux.HandleFunc("POST /api/v1/organization/unknown/deletions/{receipt}/restore", organizer.serveUnknownRestore)
 	mux.HandleFunc("GET /api/v1/organization/history", organizer.serveHistoryRecords)
+	mux.HandleFunc("POST /api/v1/organization/history/delete/selection", organizer.mediaRemovalCommand(true, "select"))
+	mux.HandleFunc("POST /api/v1/organization/files/delete/selection", organizer.mediaRemovalCommand(false, "select"))
 	mux.HandleFunc("POST /api/v1/organization/history/delete", organizer.serveCompatHistoryRemoval)
 	mux.HandleFunc("POST /api/v1/organization/history/delete/plan", organizer.serveCompatHistoryRemovalPreview)
 	mux.HandleFunc("GET /api/v1/organization/files", organizer.serveFileBrowser)
@@ -1180,6 +1182,8 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	}
 	if nativeAuth != nil && nativeConfig != nil {
 		directoryConfig := configurationAPI{store: nativeConfig, path: cfg.ApplicationConfigPath, authentication: nativeAuth}
+		commandHandlers["delete_files"] = organizer.mediaRemovalCommand(false, "")
+		commandHandlers["delete_history"] = organizer.mediaRemovalCommand(true, "")
 		commandHandlers["rename_file"] = organizer.serveFileRename
 		commandHandlers["update_directory"] = directoryConfig.updateDirectory
 		commandHandlers["update_config"] = directoryConfig.update
