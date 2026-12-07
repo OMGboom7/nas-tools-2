@@ -5,34 +5,20 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/0xforee/nas-tools/backend/internal/chinesetext"
 	"github.com/0xforee/nas-tools/backend/internal/douban"
-	"github.com/longbridgeapp/opencc"
 	"golang.org/x/text/unicode/norm"
 )
-
-var chineseConverter struct {
-	once  sync.Once
-	mu    sync.Mutex
-	value *opencc.OpenCC
-	err   error
-}
 
 func simplified(s string) (string, bool) {
 	if s == "" || len(s) > 1024 || !utf8.ValidString(s) || strings.ContainsFunc(s, unicode.IsControl) {
 		return "", false
 	}
-	chineseConverter.once.Do(func() { chineseConverter.value, chineseConverter.err = opencc.New("t2s") })
-	if chineseConverter.err != nil {
-		return "", false
-	}
-	chineseConverter.mu.Lock()
-	out, err := chineseConverter.value.Convert(s)
-	chineseConverter.mu.Unlock()
+	out, err := chinesetext.Simplified(s)
 	return out, err == nil
 }
 

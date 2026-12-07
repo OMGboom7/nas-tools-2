@@ -61,7 +61,7 @@ func identifyCompanion(ctx context.Context, stem string, words []wordconfig.Word
 	if err != nil {
 		return companionIdentity{}, err
 	}
-	cn, en := mediameta.TitleNames(meta.Title)
+	cn, en := meta.TitleNames()
 	e := meta.Episodes
 	if e.TV && e.Season == nil {
 		one := 1

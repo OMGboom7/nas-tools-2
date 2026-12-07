@@ -66,7 +66,7 @@ func classicLocalTitle(title string, processed wordconfig.ProcessResult, meta me
 		}
 	}
 	edition := meta.ClassicEdition()
-	cn, en := mediameta.TitleNames(meta.Title)
+	cn, en := meta.TitleNames()
 	info := map[string]any{
 		"id": nil, "orgid": nil, "tmdb_id": nil, "imdb_id": nil, "title": nil, "year": brushOptionalText(meta.Year),
 		"type": label, "media_type": label, "vote": 0, "image": nil, "overview": "", "link": "",

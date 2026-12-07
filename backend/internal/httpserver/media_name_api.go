@@ -204,6 +204,12 @@ func (api mediaNameAPI) recognizeMedia(ctx context.Context, title, subtitle, for
 	if cacheKind == "" {
 		cacheKind = kind
 	}
+	combinedKey := recognitionKey(meta, cacheKind)
+	// Old Go versions could cache a bilingual name as a single string.
+	// Use the original parser's preferred name for new lookups.
+	if cn, en := meta.TitleNames(); cn != "" && en != "" {
+		meta.Title = mediameta.LookupName(cn, en)
+	}
 	key := recognitionKey(meta, cacheKind)
 	expireCache := false
 	var cached recognitioncache.Entry
@@ -214,6 +220,12 @@ func (api mediaNameAPI) recognizeMedia(ctx context.Context, title, subtitle, for
 		}
 		expireCache = recognitioncache.ExpireEnabled(snapshot)
 		cached, err = recognitioncache.Lookup(ctx, api.service.databasePath, key, expireCache)
+		if err == nil && cached == nil && combinedKey != key {
+			cached, err = recognitioncache.Lookup(ctx, api.service.databasePath, combinedKey, expireCache)
+			if cached != nil {
+				key = combinedKey
+			}
+		}
 		if err != nil {
 			return nil, &recognitionFailure{500, "recognition cache is unavailable"}
 		}

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/0xforee/nas-tools/backend/internal/config"
+	"github.com/0xforee/nas-tools/backend/internal/recognitioncache"
 )
 
 func TestNativeMediaNameRecognitionCombinesWordsMetadataIdentityAndCategory(t *testing.T) {
@@ -131,5 +132,42 @@ func TestNativeNameRecognitionNoMatchAuthenticationAndInputValidation(t *testing
 	}
 	if calls != 2 {
 		t.Fatal("invalid metadata called upstream")
+	}
+}
+
+func TestNativeMediaNameBilingualLookupAndExistingCache(t *testing.T) {
+	searches := 0
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/3/search/tv":
+			searches++
+			if got := r.URL.Query().Get("query"); got != "长夜" {
+				t.Fatalf("metadata lookup used %q", got)
+			}
+			return jsonResponse(r, `{"results":[{"id":100,"name":"长夜","first_air_date":"2025-01-01"}]}`), nil
+		case "/3/tv/100":
+			return jsonResponse(r, `{"id":100,"name":"长夜","first_air_date":"2025-01-01"}`), nil
+		default:
+			t.Fatalf("unexpected request %s", r.URL)
+			return nil, nil
+		}
+	})
+	handler, token, path := nativeServicesFixture(t, "", nil, transport)
+	if err := config.NewStore(filepath.Join(filepath.Dir(path), "config.yaml")).Update(map[string]any{"app.rmt_tmdbkey": "key", "app.tmdb_domain": "tmdb.test"}); err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"name": {"[Studio] 長夜 第二季 Bright Night [02][1080p]"}}
+	r := performFormRequest(handler, "/api/v1/service/name/test", token, form)
+	if r.Code != 200 || !strings.Contains(r.Body.String(), `"name":"长夜"`) || searches != 1 {
+		t.Fatal(r.Code, r.Body.String(), searches)
+	}
+	_, err := recognitioncache.Run(t.Context(), path, "put", recognitioncache.Request{Entries: map[string]recognitioncache.Entry{"[电视剧]长夜 Bright Night-None-None": {"id": "0"}}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Set("name", "[Studio] 长夜 Bright Night [02][1080p]")
+	r = performFormRequest(handler, "/api/v1/service/name/test", token, form)
+	if r.Code != 200 || searches != 1 || !strings.Contains(r.Body.String(), `"name":"无法识别"`) {
+		t.Fatal("previous combined-name cache entry was ignored", searches, r.Body.String())
 	}
 }

@@ -328,11 +328,11 @@ func TestOrganizationVideoMetadataSwitchAndRecognition(t *testing.T) {
 
 func TestOrganizationPreviewExpandsReleaseMetadata(t *testing.T) {
 	f, source, _, input := organizationFixture(t)
-	err := config.NewStore(f.path).Update(map[string]any{"media.movie_name_format": "{title}/{edition}/{title}-{videoCodec}-{audioCodec}-{part}"})
+	err := config.NewStore(f.path).Update(map[string]any{"media.movie_name_format": "{name}/{edition}/{title}-{videoCodec}-{audioCodec}-{part}"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	organizationFile(t, source, "Movie.2026.1080p.UHD.BluRay.X265.10bit.DTS-HD.MA5.1.DoVi.PartA.mkv")
+	organizationFile(t, source, "2025.7.22.Movie.2026.1080p.UHD.BluRay.X265.10bit.DTS-HD.MA5.1.DoVi.PartA.mkv")
 	status, plan, body := organizationPreview(t, f, input)
 	if status != 200 || len(plan.Items) != 1 || plan.Items[0].Status != "available" || plan.Items[0].Target != "Movie/BluRay DoVi UHD/Movie-X265 10bit-DTS-HD MA 5.1-PartA.mkv" {
 		t.Fatal(body)

@@ -51,7 +51,7 @@ func (a classicSearchAPI) prepareBatch(ctx context.Context, target *classicKeywo
 		if err != nil {
 			return nil, err
 		}
-		cn, en := mediameta.TitleNames(parsed.Title)
+		cn, en := parsed.TitleNames()
 		label, original := "电影", "original_title"
 		if text(target.TMDB["media_type"]) == "tv" {
 			label, original = "电视剧", "original_name"

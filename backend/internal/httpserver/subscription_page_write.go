@@ -249,7 +249,7 @@ func (s subscriptionService) removeSubscriptionPage(ctx context.Context, data ma
 		if err != nil {
 			return nil, err
 		}
-		name = mediameta.LookupName(mediameta.TitleNames(meta.Title))
+		name = mediameta.LookupName(meta.TitleNames())
 		form.Set("name", name)
 	}
 	reply := map[string]any{"code": 0, "page": data["page"], "name": name}

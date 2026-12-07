@@ -27,7 +27,7 @@ func organizationDirectoryNames(root, relative string) []string {
 }
 
 func parsedFileIdentity(meta mediameta.Metadata) mediameta.FileIdentity {
-	cn, en := mediameta.TitleNames(meta.Title)
+	cn, en := meta.TitleNames()
 	file := mediameta.FileIdentity{CN: cn, EN: en, Year: meta.Year, Kind: "电影"}
 	if meta.Episodes.TV {
 		file.Kind = "电视剧"

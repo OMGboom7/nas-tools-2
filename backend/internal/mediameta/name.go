@@ -129,6 +129,10 @@ func ParseWithOptionsAndPart(ctx context.Context, title, subtitle string, option
 		cutoff = start
 	}
 	metadata.Title = strings.Trim(nameSpaces.ReplaceAllString(clean[:cutoff], " "), " \t\r\n()[]【】-–")
+	metadata.Title, err = releaseTitle(title, metadata.Title, metadata.animeStyle, metadata.Year)
+	if err != nil {
+		return Metadata{}, err
+	}
 	metadata.Source, metadata.classicSource = releaseSource(metadata.Source, title, subtitle)
 	return metadata, nil
 }
@@ -161,7 +165,11 @@ func releaseResolution(title string) (string, int) {
 }
 
 // TitleNames splits a parsed bilingual release name for classic title comparisons.
-func TitleNames(title string) (string, string) {
+func (m Metadata) TitleNames() (string, string) {
+	title := m.Title
+	if !m.animeStyle {
+		title = strings.ReplaceAll(title, "-", " ")
+	}
 	var cn, en []string
 	lastChinese := false
 	for _, token := range strings.Fields(title) {
