@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 )
 
 type systemPathAPI struct {
+	auth        *nativeAuthentication
 	config      *config.Store
 	downloaders *downloaderconfig.Store
 	database    string
@@ -38,30 +40,43 @@ func (api systemPathAPI) serveHTTP(response http.ResponseWriter, request *http.R
 		writeAPIError(response, http.StatusUnauthorized, 401, "missing authorization token")
 		return
 	}
-	if api.config == nil {
+	if api.config == nil || api.auth == nil {
 		writeAPIError(response, http.StatusServiceUnavailable, 503, "native configuration is unavailable")
 		return
 	}
 	request.Body = http.MaxBytesReader(response, request.Body, 16<<10)
-	if err := request.ParseForm(); err != nil {
+	if _, err := api.auth.service.VerifyToken(request.Header.Get("Authorization")); err != nil {
+		writeAPIError(response, http.StatusUnauthorized, 401, "登录已过期")
+		return
+	}
+	fields, err := directoryFields(request)
+	if err != nil {
 		writeAPIError(response, http.StatusBadRequest, 400, "invalid directory request")
 		return
 	}
-	raw := strings.TrimSpace(request.Form.Get("dir"))
-	filter := strings.ToUpper(strings.TrimSpace(request.Form.Get("filter")))
+	raw, _ := fields["dir"].(string)
+	filter, _ := fields["filter"].(string)
+	result, err := api.entries(request.Context(), raw, filter)
+	if err != nil {
+		writeJSON(response, http.StatusOK, map[string]any{"code": -1, "message": "加载路径失败"})
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "count": len(result), "data": result})
+}
+
+func (api systemPathAPI) entries(ctx context.Context, raw, filter string) ([]pathEntry, error) {
+	filter = strings.ToUpper(strings.TrimSpace(filter))
 	if filter == "" {
 		filter = "ALL"
 	}
 	if len(raw) > 4096 || len(filter) > 100 {
-		writeAPIError(response, http.StatusBadRequest, 400, "invalid directory request")
-		return
+		return nil, fmt.Errorf("invalid directory request")
 	}
-	ctx, cancel := context.WithTimeout(request.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	paths, err := api.paths(ctx, raw)
 	if err != nil {
-		writeJSON(response, http.StatusOK, map[string]any{"code": -1, "message": "加载路径失败"})
-		return
+		return nil, err
 	}
 	result := make([]pathEntry, 0, len(paths))
 	for _, path := range paths {
@@ -84,7 +99,7 @@ func (api systemPathAPI) serveHTTP(response http.ResponseWriter, request *http.R
 		}
 		result = append(result, entry)
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"code": 0, "count": len(result), "data": result})
+	return result, nil
 }
 
 func (api systemPathAPI) paths(ctx context.Context, raw string) ([]string, error) {
@@ -96,12 +111,22 @@ func (api systemPathAPI) paths(ctx context.Context, raw string) ([]string, error
 	case "*MEDIA-FOLDERS*":
 		return api.mediaFolders()
 	}
-	if raw == "" {
-		raw = "/"
-	}
 	decoded, err := url.PathUnescape(raw)
 	if err != nil {
 		return nil, err
+	}
+	if decoded == "" || decoded == "/" {
+		if runtime.GOOS == "windows" {
+			var drives []string
+			for drive := 'A'; drive <= 'Z'; drive++ {
+				root := string(drive) + ":/"
+				if info, err := os.Stat(root); err == nil && info.IsDir() {
+					drives = append(drives, root)
+				}
+			}
+			return drives, nil
+		}
+		decoded = "/"
 	}
 	path := filepath.Clean(decoded)
 	info, err := os.Stat(path)

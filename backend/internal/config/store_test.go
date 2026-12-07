@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,5 +85,28 @@ func TestStoreRejectsInvalidPathWithoutChangingFile(t *testing.T) {
 	}
 	if string(contents) != original {
 		t.Fatal("invalid update changed config file")
+	}
+}
+
+func TestDirectoryEditsShareLockAcrossStores(t *testing.T) {
+	_, path, _ := newConfigStoreFixture(t)
+	const writers = 12
+	results := make(chan error, writers)
+	for i := range writers {
+		go func() {
+			results <- NewStore(path).UpdateDirectory("add", "media.movie_path", fmt.Sprintf("/movie/%d", i), "")
+		}()
+	}
+	for range writers {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := NewStore(path).Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg["media"].(map[string]any)["movie_path"].([]any); len(got) != writers {
+		t.Fatal(got)
 	}
 }

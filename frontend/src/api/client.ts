@@ -2193,3 +2193,27 @@ export async function saveCategoryPolicy(token: string, current: CategoryPolicy,
   if (typeof result.revision !== "string" || !result.revision) throw new ApiError("保存结果无法确认，请重新读取");
   return result.revision;
 }
+
+export type LibraryDirectoryKey = "movie_path" | "tv_path" | "anime_path" | "unknown_path";
+export type LibraryDirectories = Record<LibraryDirectoryKey, string[]>;
+
+export async function readLibraryDirectories(token: string, signal?: AbortSignal): Promise<LibraryDirectories> {
+  const result = await readResponse<LibraryDirectories>(await fetch("/api/v1/config/directory", { headers: { Authorization: token }, signal }));
+  if (result.code !== 0 || !result.data) throw new ApiError(result.message || "读取媒体库目录失败", result.code);
+  return result.data;
+}
+
+export async function updateLibraryDirectory(token: string, key: LibraryDirectoryKey, oper: string, value: string, replacement: string) {
+  const result = await readResponse(await fetch("/api/v1/config/directory", {
+    method: "POST", headers: {Authorization: token}, body: new URLSearchParams({key: "media." + key, oper, value, replace_value: replacement}),
+  }));
+  if (result.code !== 0) throw new ApiError(result.message || "保存媒体库目录失败", result.code);
+}
+
+export async function browseLibraryFolders(token: string, dir: string): Promise<string[]> {
+  const result = await readResponse<{ path: string }[]>(await fetch("/api/v1/system/path", {
+    method: "POST", headers: {Authorization: token}, body: new URLSearchParams({dir: encodeURIComponent(dir), filter: "ONLYDIR"}),
+  }));
+  if (result.code !== 0 || !result.data) throw new ApiError(result.message || "读取子目录失败", result.code);
+  return result.data.map(entry => entry.path);
+}

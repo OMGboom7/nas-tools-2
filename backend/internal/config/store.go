@@ -56,6 +56,11 @@ func (store *Store) Update(items map[string]any) error {
 
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	release, err := lockConfigWrite(store.path)
+	if err != nil {
+		return err
+	}
+	defer release()
 	root, original, mode, err := store.read()
 	if err != nil {
 		return err
@@ -77,6 +82,11 @@ func (store *Store) UpdateDirectory(operation, path, value, replacement string) 
 	}
 	store.mu.Lock()
 	defer store.mu.Unlock()
+	release, err := lockConfigWrite(store.path)
+	if err != nil {
+		return err
+	}
+	defer release()
 	root, original, mode, err := store.read()
 	if err != nil {
 		return err
@@ -101,8 +111,8 @@ func (store *Store) UpdateDirectory(operation, path, value, replacement string) 
 			}
 		}
 	}
-	value = filepath.ToSlash(value)
-	replacement = filepath.ToSlash(replacement)
+	value = strings.ReplaceAll(value, "\\", "/")
+	replacement = strings.ReplaceAll(replacement, "\\", "/")
 	switch operation {
 	case "add":
 		values = append(values, value)
@@ -280,5 +290,5 @@ func splitConfigPath(path string) ([]string, error) {
 }
 
 func directoryIdentity(value string) string {
-	return strings.SplitN(filepath.ToSlash(value), "@", 2)[0]
+	return strings.SplitN(strings.ReplaceAll(value, "\\", "/"), "@", 2)[0]
 }

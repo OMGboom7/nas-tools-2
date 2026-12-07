@@ -9,7 +9,6 @@ import sqlite3
 import subprocess
 import time
 from pathlib import Path
-from urllib.parse import unquote
 
 from flask import current_app, g
 from flask_login import logout_user, current_user
@@ -45,10 +44,10 @@ from app.sync import Sync, run_sync_directories
 from app.torrentremover import TorrentRemover, manage_removal_tasks
 from app.utils import StringUtils, PathUtils, \
     SystemUtils, ExceptionUtils, Torrent
-from app.utils.types import RmtMode, OsType, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
+from app.utils.types import RmtMode, SearchType, SyncType, MediaType, MovieTypes, TvTypes, \
     EventType, SystemConfigKey
 from app.message.message import notification_page
-from config import RMT_MEDIAEXT, RMT_SUBEXT, RMT_AUDIO_TRACK_EXT, Config, run_go_helper, media_category, word_page, rss_management, download_settings, sync_paths, indexer_page, account_page, system_diagnostic
+from config import RMT_MEDIAEXT, Config, run_go_helper, media_category, word_page, rss_management, download_settings, sync_paths, indexer_page, account_page, system_diagnostic
 from web.backend.search_torrents import search_medias_for_web, search_media_by_message, start_media_message
 from web.backend.pro_user import ProUser
 from web.backend.web_utils import WebUtils
@@ -109,6 +108,21 @@ def change_sync_path(action, data):
     result = sync_paths(action, fields)
     if result.get("code") == 0:
         Sync().refresh_watchers()
+    return result
+
+
+def library_directory(action, data):
+    if action == "update_directory":
+        actor = getattr(g, "api_username", None)
+        allowed = actor == Config().get_config("app").get("login_user") if actor else getattr(current_user, "admin", False)
+        if not allowed:
+            return {"code": 403, "msg": "仅管理员可以修改媒体库目录"}
+    try:
+        result = json.loads(run_go_helper("library-directory", action, payload=json.dumps(data or {}).encode()))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"code": 1, "msg": "目录服务不可用"}
+    if action == "update_directory" and result.get("code") == 0:
+        Config().init_config()
     return result
 
 
@@ -187,7 +201,7 @@ class WebAction:
             "update_system": self.update_system,
             "logout": self.__logout,
             "update_config": self.__update_config,
-            "update_directory": self.__update_directory,
+            "update_directory": partial(library_directory, "update_directory"),
             "add_or_edit_sync_path": self.__add_or_edit_sync_path,
             "get_sync_path": self.get_sync_path,
             "delete_sync_path": self.__delete_sync_path,
@@ -282,7 +296,7 @@ class WebAction:
             "get_filterrules": self.get_filterrules,
             "get_downloading": self.get_downloading,
             "test_site": self.__test_site,
-            "get_sub_path": self.__get_sub_path,
+            "get_sub_path": partial(library_directory, "get_sub_path"),
             "get_filehardlinks": partial(hardlink_lookup, "get_filehardlinks"),
             "get_dirhardlink": partial(hardlink_lookup, "get_dirhardlink"),
             "rename_file": self.__rename_file,
@@ -561,65 +575,6 @@ class WebAction:
                     cfg[keys[0]][keys[1]] = {}
                     cfg[keys[0]][keys[1]][keys[2]] = cfg_value
 
-        return cfg
-
-    @staticmethod
-    def set_config_directory(cfg, oper, cfg_key, cfg_value, update_value=None):
-        """
-        更新目录数据
-        """
-
-        def remove_sync_path(obj, key):
-            if not isinstance(obj, list):
-                return []
-            ret_obj = []
-            for item in obj:
-                if item.split("@")[0].replace("\\", "/") != key.split("@")[0].replace("\\", "/"):
-                    ret_obj.append(item)
-            return ret_obj
-
-        # 最大支持二层赋值
-        keys = cfg_key.split(".")
-        if keys:
-            if len(keys) == 1:
-                if cfg.get(keys[0]):
-                    if not isinstance(cfg[keys[0]], list):
-                        cfg[keys[0]] = [cfg[keys[0]]]
-                    if oper == "add":
-                        cfg[keys[0]].append(cfg_value)
-                    elif oper == "sub":
-                        cfg[keys[0]].remove(cfg_value)
-                        if not cfg[keys[0]]:
-                            cfg[keys[0]] = None
-                    elif oper == "set":
-                        cfg[keys[0]].remove(cfg_value)
-                        if update_value:
-                            cfg[keys[0]].append(update_value)
-                else:
-                    cfg[keys[0]] = cfg_value
-            elif len(keys) == 2:
-                if cfg.get(keys[0]):
-                    if not cfg[keys[0]].get(keys[1]):
-                        cfg[keys[0]][keys[1]] = []
-                    if not isinstance(cfg[keys[0]][keys[1]], list):
-                        cfg[keys[0]][keys[1]] = [cfg[keys[0]][keys[1]]]
-                    if oper == "add":
-                        cfg[keys[0]][keys[1]].append(
-                            cfg_value.replace("\\", "/"))
-                    elif oper == "sub":
-                        cfg[keys[0]][keys[1]] = remove_sync_path(
-                            cfg[keys[0]][keys[1]], cfg_value)
-                        if not cfg[keys[0]][keys[1]]:
-                            cfg[keys[0]][keys[1]] = None
-                    elif oper == "set":
-                        cfg[keys[0]][keys[1]] = remove_sync_path(
-                            cfg[keys[0]][keys[1]], cfg_value)
-                        if update_value:
-                            cfg[keys[0]][keys[1]].append(
-                                update_value.replace("\\", "/"))
-                else:
-                    cfg[keys[0]] = {}
-                    cfg[keys[0]][keys[1]] = cfg_value.replace("\\", "/")
         return cfg
 
     @staticmethod
@@ -1714,109 +1669,9 @@ class WebAction:
     def get_filterrules():
         return filter_page("get_filterrules")
 
-    def __update_directory(self, data):
-        """
-        维护媒体库目录
-        """
-        cfg = self.set_config_directory(Config().get_config(),
-                                        data.get("oper"),
-                                        data.get("key"),
-                                        data.get("value"),
-                                        data.get("replace_value"))
-        # 保存配置
-        Config().save_config(cfg)
-        return {"code": 0}
-
     @staticmethod
     def __test_site(data):
         return site_action("test_site", data)
-
-    @staticmethod
-    def __get_sub_path(data):
-        """
-        查询下级子目录
-        """
-        r = []
-        try:
-            ft = data.get("filter") or "ALL"
-            d = data.get("dir")
-            if not d or d == "/":
-                if SystemUtils.get_system() == OsType.WINDOWS:
-                    partitions = SystemUtils.get_windows_drives()
-                    if partitions:
-                        dirs = [os.path.join(partition, "/")
-                                for partition in partitions]
-                    else:
-                        dirs = [os.path.join("C:/", f)
-                                for f in os.listdir("C:/")]
-                else:
-                    dirs = [os.path.join("/", f) for f in os.listdir("/")]
-            elif d == "*SYNC-FOLDERS*":
-                sync_dirs = []
-                for id, conf in sync_paths()["result"].items():
-                    sync_dirs.append(conf["from"])
-                    sync_dirs.append(conf["to"])
-                dirs = list(set(sync_dirs))
-            elif d == "*DOWNLOAD-FOLDERS*":
-                dirs = [path.rstrip('/') for path in Downloader().get_download_visit_dirs()]
-            elif d == "*MEDIA-FOLDERS*":
-                media_dirs = []
-                movie_path = Config().get_config('media').get('movie_path')
-                tv_path = Config().get_config('media').get('tv_path')
-                anime_path = Config().get_config('media').get('anime_path')
-                unknown_path = Config().get_config('media').get('unknown_path')
-                if movie_path is not None: media_dirs.extend([path.rstrip('/') for path in movie_path])
-                if tv_path is not None: media_dirs.extend([path.rstrip('/') for path in tv_path])
-                if anime_path is not None: media_dirs.extend([path.rstrip('/') for path in anime_path])
-                if unknown_path is not None: media_dirs.extend([path.rstrip('/') for path in unknown_path])   
-                dirs = list(set(media_dirs))             
-            else:
-                d = os.path.normpath(unquote(d))
-                if not os.path.isdir(d):
-                    d = os.path.dirname(d)
-                dirs = [os.path.join(d, f) for f in os.listdir(d)]
-            dirs.sort()
-            for ff in dirs:
-                if os.path.isdir(ff):
-                    if 'ONLYDIR' in ft or 'ALL' in ft:
-                        r.append({
-                            "path": ff.replace("\\", "/"),
-                            "name": os.path.basename(ff),
-                            "type": "dir",
-                            "rel": os.path.dirname(ff).replace("\\", "/")
-                        })
-                else:
-                    ext = os.path.splitext(ff)[-1][1:]
-                    flag = False
-                    if 'ONLYFILE' in ft or 'ALL' in ft:
-                        flag = True
-                    elif "MEDIAFILE" in ft and f".{str(ext).lower()}" in RMT_MEDIAEXT:
-                        flag = True
-                    elif "SUBFILE" in ft and f".{str(ext).lower()}" in RMT_SUBEXT:
-                        flag = True
-                    elif "AUDIOTRACKFILE" in ft and f".{str(ext).lower()}" in RMT_AUDIO_TRACK_EXT:
-                        flag = True
-                    if flag:
-                        r.append({
-                            "path": ff.replace("\\", "/"),
-                            "name": os.path.basename(ff),
-                            "type": "file",
-                            "rel": os.path.dirname(ff).replace("\\", "/"),
-                            "ext": ext,
-                            "size": StringUtils.str_filesize(os.path.getsize(ff))
-                        })
-
-        except Exception as e:
-            ExceptionUtils.exception_traceback(e)
-            return {
-                "code": -1,
-                "message": '加载路径失败: %s' % str(e)
-            }
-        return {
-            "code": 0,
-            "count": len(r),
-            "data": r
-        }
 
     @staticmethod
     def __rename_file(data):

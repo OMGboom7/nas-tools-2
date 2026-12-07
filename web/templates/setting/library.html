@@ -40,9 +40,9 @@
                       {{ path }}
                     </td>
                     <td>
-                      <a href="javascript:sub_directory_config('movie', '{{ path }}')" title="删除目录">
+                      <button type="button" class="btn btn-link p-0" data-path="{{ path }}" onclick="sub_directory_config('movie', this.dataset.path)" title="移除配置">
                         {{ SVG.x() }}
-                      </a>
+                      </button>
                     </td>
                   </tr>
                 {% endfor %}
@@ -81,9 +81,9 @@
                       {{ path }}
                     </td>
                     <td>
-                      <a href="javascript:sub_directory_config('tv', '{{ path }}')" title="删除目录">
+                      <button type="button" class="btn btn-link p-0" data-path="{{ path }}" onclick="sub_directory_config('tv', this.dataset.path)" title="移除配置">
                         {{ SVG.x() }}
-                      </a>
+                      </button>
                     </td>
                   </tr>
                 {% endfor %}
@@ -122,9 +122,9 @@
                       {{ path }}
                     </td>
                     <td>
-                      <a href="javascript:sub_directory_config('anime', '{{ path }}')" title="删除目录">
+                      <button type="button" class="btn btn-link p-0" data-path="{{ path }}" onclick="sub_directory_config('anime', this.dataset.path)" title="移除配置">
                         {{ SVG.x() }}
-                      </a>
+                      </button>
                     </td>
                   </tr>
                 {% endfor %}
@@ -163,9 +163,9 @@
                       {{ path }}
                     </td>
                     <td>
-                      <a href="javascript:sub_directory_config('unknown', '{{ path }}')" title="删除目录">
+                      <button type="button" class="btn btn-link p-0" data-path="{{ path }}" onclick="sub_directory_config('unknown', this.dataset.path)" title="移除配置">
                         {{ SVG.x() }}
-                      </a>
+                      </button>
                     </td>
                   </tr>
                 {% endfor %}
@@ -224,7 +224,8 @@
     const params = {"oper": "add", "key": "media." + type + "_path", "value": value};
     $("#modal-dirctory").modal('hide');
     ajax_post("update_directory", params, function (ret) {
-      window_history_refresh();
+      if (ret.code === 0) window_history_refresh();
+      else show_fail_modal(ret.msg || ret.message || "目录配置保存失败");
     });
   }
 
@@ -232,7 +233,8 @@
   function sub_directory_config(type, value) {
     const params = {"oper": "sub", "key": "media." + type + "_path", "value": value};
     ajax_post("update_directory", params, function (ret) {
-      window_history_refresh();
+      if (ret.code === 0) window_history_refresh();
+      else show_fail_modal(ret.msg || ret.message || "目录配置保存失败");
     });
   }
 

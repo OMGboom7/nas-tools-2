@@ -389,6 +389,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/torrentremover/task/delete", configuration.removalForm(deleteRemovalTask, true))
 		mux.HandleFunc("POST /api/v1/config/info", configuration.info)
 		mux.HandleFunc("POST /api/v1/config/update", configuration.update)
+		mux.HandleFunc("GET /api/v1/config/directory", configuration.listDirectories)
 		mux.HandleFunc("POST /api/v1/config/directory", configuration.updateDirectory)
 		mux.HandleFunc("POST /api/v1/config/set", configuration.setSystem)
 		for cmd, path := range downloaderPagePaths {
@@ -416,7 +417,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		mux.HandleFunc("POST /api/v1/library/mediaserver/resume", dashboard.serveCompatResume)
 	}
 	mux.HandleFunc("GET /api/v1/dashboard/image", images.serveHTTP)
-	paths := systemPathAPI{config: nativeConfig, downloaders: nativeDownloaders, database: nativeUserDatabasePath}
+	paths := systemPathAPI{auth: nativeAuth, config: nativeConfig, downloaders: nativeDownloaders, database: nativeUserDatabasePath}
 	mux.HandleFunc("POST /api/v1/system/path", paths.serveHTTP)
 	systemTools := systemToolsAPI{config: nativeConfig, transport: transport}
 	mux.HandleFunc("POST /api/v1/system/version", systemTools.version)
@@ -1169,6 +1170,9 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 		}
 	}
 	if nativeAuth != nil && nativeConfig != nil {
+		directoryConfig := configurationAPI{store: nativeConfig, authentication: nativeAuth}
+		commandHandlers["update_directory"] = directoryConfig.updateDirectory
+		commandHandlers["get_sub_path"] = paths.serveHTTP
 		categories := mediaCategoryAPI{config: nativeConfig, configPath: cfg.ApplicationConfigPath, defaultPath: cfg.DefaultCategoryPath}
 		for _, op := range []string{"get_categories", "get_category_config", "update_category_config"} {
 			commandHandlers[op] = categories.policyHandler(nativeAuth, op)

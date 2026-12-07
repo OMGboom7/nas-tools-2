@@ -115,16 +115,17 @@ func (api configurationAPI) updateDirectory(response http.ResponseWriter, reques
 		return
 	}
 	request.Body = http.MaxBytesReader(response, request.Body, 32<<10)
-	if err := request.ParseForm(); err != nil {
+	fields, err := directoryFields(request)
+	if err != nil {
 		writeAPIError(response, http.StatusBadRequest, 400, "目录配置格式错误")
 		return
 	}
-	err := api.store.UpdateDirectory(
-		strings.TrimSpace(request.Form.Get("oper")),
-		strings.TrimSpace(request.Form.Get("key")),
-		request.Form.Get("value"),
-		request.Form.Get("replace_value"),
-	)
+	if request.URL.Path == "/do" {
+		err = updateLibraryDirectory(api.store, fields)
+	} else {
+		// Other REST clients also edit list-valued directory settings outside the media library.
+		err = api.store.UpdateDirectory(strings.TrimSpace(request.Form.Get("oper")), strings.TrimSpace(request.Form.Get("key")), request.Form.Get("value"), request.Form.Get("replace_value"))
+	}
 	if err != nil {
 		writeAPIError(response, http.StatusBadRequest, 400, err.Error())
 		return

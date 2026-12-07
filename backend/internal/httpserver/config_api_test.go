@@ -210,3 +210,63 @@ func loginForTest(t *testing.T, handler http.Handler, username, password string)
 	}
 	return result.Data.Token
 }
+
+func TestLibraryDirectoriesShareRESTClassicAndScopedReads(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	original := "# retained\napp: {login_user: admin, login_password: password}\nsecurity: {api_key: test-secret}\nmedia:\n  movie_path: 'C:\\Films@old'\n"
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(config.Config{DisableLegacy: true, ApplicationConfigPath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := loginForTest(t, h, "admin", "password")
+	list := func() map[string][]string {
+		t.Helper()
+		w := nativeJSONRequest(h, "GET", "/api/v1/config/directory", token, "")
+		var res struct{ Data map[string][]string }
+		if w.Code != 200 || strings.Contains(w.Body.String(), "test-secret") || json.Unmarshal(w.Body.Bytes(), &res) != nil || len(res.Data) != 4 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return res.Data
+	}
+	if got := list()["movie_path"]; len(got) != 1 || got[0] != `C:\Films@old` {
+		t.Fatal(got)
+	}
+	const update = `{"cmd":"update_directory","data":{"oper":"set","key":"media.movie_path","value":"C:/Films","replace_value":"D:\\Movies@new"}}`
+	if w := nativeJSONRequest(h, "POST", "/do", token, update); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if got := list()["movie_path"]; len(got) != 1 || got[0] != "D:/Movies@new" {
+		t.Fatal(got)
+	}
+	for _, kind := range []string{"tv_path", "anime_path", "unknown_path"} {
+		w := performFormRequest(h, "/api/v1/config/directory", token, url.Values{"oper": {"add"}, "key": {"media." + kind}, "value": {dir}})
+		if w.Code != 200 || len(list()[kind]) != 1 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	if w := nativeJSONRequest(h, "POST", "/do", token, `{"cmd":"update_directory","data":{"oper":"sub","key":"media.movie_path","value":"D:/Movies@other"}}`); w.Code != 200 || len(list()["movie_path"]) != 0 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(contents), "# retained") {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		token, body string
+		code        int
+	}{
+		{"invalid", update, 401}, {token, `{"cmd":"update_directory","data":{"oper":"set","key":"app.login_password","value":"password","replace_value":"new"}}`, 400},
+	} {
+		w := nativeJSONRequest(h, "POST", "/do", tc.token, tc.body)
+		if w.Code != tc.code {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(contents) {
+		t.Fatal("rejected call changed configuration")
+	}
+}

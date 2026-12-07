@@ -5,6 +5,7 @@ import { clearSession, loadSession, saveSession } from "./auth/storage";
 import { PeoplePage } from "./pages/PeoplePage";
 import { PersonCreditsPage } from "./pages/PersonCreditsPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { LibraryDirectoriesPage } from "./pages/LibraryDirectoriesPage";
 import { MediaCategoryPage } from "./pages/MediaCategoryPage";
 import { CustomWordsPage } from "./pages/CustomWordsPage";
 import { FilterRulesPage } from "./pages/FilterRulesPage";
@@ -114,6 +115,11 @@ export function App() {
   }
   const mediaDetail = parseMediaDetailPath(path);
   if (mediaDetail) return <Suspense fallback={<p role="status">正在加载媒体详情界面…</p>}><MediaDetailPage key={`${session.user.userid}:${mediaDetail.kind}:${mediaDetail.id}`} session={session} kind={mediaDetail.kind} id={mediaDetail.id} onNavigate={handleNavigate} onLogout={handleLogout} onSessionExpired={handleSessionExpired} /></Suspense>;
+  if (path === "/library" && String(session.user.userid) === "0") {
+    return <WorkspaceLayout user={session.user} currentPath="/organization" section="媒体整理" page="媒体库目录" onNavigate={handleNavigate} onLogout={handleLogout}>
+      <LibraryDirectoriesPage key={session.token} token={session.token} onSessionExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
+  }
   if (path === "/directorysync" && String(session.user.userid) === "0") {
     return <WorkspaceLayout user={session.user} currentPath="/organization" section="媒体整理" page="目录同步" onNavigate={handleNavigate} onLogout={handleLogout}>
       <SyncConfigManager key={session.token} token={session.token} enabled autoLoad onSessionExpired={handleSessionExpired} />

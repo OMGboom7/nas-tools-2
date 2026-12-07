@@ -47,7 +47,7 @@ from app.torrentremover import TorrentRemover
 from app.utils import DomUtils, SystemUtils, ExceptionUtils, StringUtils
 from app.utils.types import *
 from config import PT_TRANSFER_INTERVAL, Config, TMDB_API_DOMAINS, run_go_helper, indexer_page
-from web.action import WebAction, library_dashboard, library_artwork_key, hardlink_lookup, subscription_calendar
+from web.action import WebAction, library_directory, library_dashboard, library_artwork_key, hardlink_lookup, subscription_calendar
 from web.apiv1 import apiv1_bp
 from web.backend.WXBizMsgCrypt3 import WXBizMsgCrypt
 from web.backend.pro_user import ProUser
@@ -967,8 +967,10 @@ def indexer():
 @App.route('/library', methods=['POST', 'GET'])
 @login_required
 def library():
-    return render_template("setting/library.html",
-                           Config=Config().get_config())
+    result = library_directory("list", {})
+    if result.get("code") != 0:
+        return "媒体库目录读取失败", 503
+    return render_template("setting/library.html", Config={"media": result["data"]})
 
 
 # 媒体服务器页面
