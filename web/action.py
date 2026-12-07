@@ -1621,18 +1621,13 @@ class WebAction:
 
     @staticmethod
     def __rename_file(data):
-        """
-        文件重命名
-        """
-        path = data.get("path")
-        name = data.get("name")
-        if path and name:
-            try:
-                shutil.move(path, os.path.join(os.path.dirname(path), name))
-            except Exception as e:
-                ExceptionUtils.exception_traceback(e)
-                return {"code": -1, "msg": str(e)}
-        return {"code": 0}
+        if not is_config_administrator():
+            return {"code": 403, "msg": "仅管理员可以重命名文件"}
+        try:
+            return json.loads(run_go_helper("library-directory", "rename_file",
+                                            payload=json.dumps(data, allow_nan=False).encode()))
+        except (ValueError, OSError, subprocess.SubprocessError):
+            return {"code": 1, "msg": "重命名失败"}
 
     def __delete_files(self, data):
         """

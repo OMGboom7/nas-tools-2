@@ -631,6 +631,8 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	mux.HandleFunc("GET /api/v1/organization/history", organizer.serveHistoryRecords)
 	mux.HandleFunc("POST /api/v1/organization/history/delete", organizer.serveCompatHistoryRemoval)
 	mux.HandleFunc("POST /api/v1/organization/history/delete/plan", organizer.serveCompatHistoryRemovalPreview)
+	mux.HandleFunc("GET /api/v1/organization/files", organizer.serveFileBrowser)
+	mux.HandleFunc("POST /api/v1/organization/files/rename", organizer.serveFileRename)
 	mux.HandleFunc("POST /api/v1/organization/files/delete/plan", organizer.serveCompatMediaFilesPreview)
 	mux.HandleFunc("POST /api/v1/organization/files/delete", organizer.serveCompatMediaFilesRemoval)
 	mux.HandleFunc("GET /api/v1/organization/media-removals", organizer.serveMediaRemovalStatus)
@@ -1178,6 +1180,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	}
 	if nativeAuth != nil && nativeConfig != nil {
 		directoryConfig := configurationAPI{store: nativeConfig, path: cfg.ApplicationConfigPath, authentication: nativeAuth}
+		commandHandlers["rename_file"] = organizer.serveFileRename
 		commandHandlers["update_directory"] = directoryConfig.updateDirectory
 		commandHandlers["update_config"] = directoryConfig.update
 		systemSettings := configurationAPI{authentication: nativeAuth, system: nativeSystemConfig}

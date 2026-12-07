@@ -21,6 +21,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
 import { SyncConfigManager } from "./pages/SyncConfigManager";
 import { TransferRecordsPage } from "./pages/TransferRecordsPage";
+import { MediaFilesPage } from "./pages/MediaFilesPage";
 import { OrganizationPage } from "./pages/OrganizationPage";
 import { PluginsPage } from "./pages/PluginsPage";
 import { UsersPage } from "./pages/UsersPage";
@@ -46,7 +47,7 @@ function currentRoute() {
   const list = recommendationRoute(pathname, search);
   if (list) return list;
   if (pathname === "/services" && new URLSearchParams(search).has("chatTransfer")) return pathname + search;
-  return ["/resources", "/tmdbcache", "/recommend", "/discovery_person", "/organization", "/history", "/unidentification", "/rss_history"].includes(pathname) ? pathname + search : pathname;
+  return ["/mediafile", "/resources", "/tmdbcache", "/recommend", "/discovery_person", "/organization", "/history", "/unidentification", "/rss_history"].includes(pathname) ? pathname + search : pathname;
 }
 
 export function App() {
@@ -137,6 +138,11 @@ export function App() {
   if (path === "/system-preferences" && String(session.user.userid) === "0") {
     return <WorkspaceLayout user={session.user} currentPath="/services" section="系统设置" page="系统偏好设置" onNavigate={handleNavigate} onLogout={handleLogout}>
       <SystemPreferences key={session.token} token={session.token} onExpired={handleSessionExpired} />
+    </WorkspaceLayout>;
+  }
+  if ((path === "/mediafile" || path.startsWith("/mediafile?")) && String(session.user.userid) === "0") {
+    return <WorkspaceLayout user={session.user} currentPath="/mediafile" section="媒体整理" page="文件管理" onNavigate={handleNavigate} onLogout={handleLogout}>
+      <MediaFilesPage key={session.token + path} initialDirectory={new URLSearchParams(path.split("?")[1]).get("dir")} token={session.token} onExpired={handleSessionExpired} />
     </WorkspaceLayout>;
   }
   if (path === "/library" && String(session.user.userid) === "0") {

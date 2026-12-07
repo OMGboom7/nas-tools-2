@@ -119,6 +119,20 @@ func LibraryDirectoryCommand(ctx context.Context, path, action string, in io.Rea
 			return reply.Encode(map[string]any{"code": 1, "msg": err.Error()})
 		}
 		return reply.Encode(map[string]any{"code": 0})
+	case "rename_file":
+		database := (config.Application{Path: path}).UserDatabasePath()
+		downloaders, err := downloaderconfig.Open(database)
+		if err != nil {
+			return err
+		}
+		defer downloaders.Close()
+		api := organizationAPI{service: subscriptionService{configStore: store, databasePath: database, downloaders: downloaders}}
+		target, err := api.renameMediaFile(ctx, fields)
+		if err != nil {
+			status, msg := fileOperationError(err)
+			return reply.Encode(map[string]any{"code": status, "msg": msg})
+		}
+		return reply.Encode(map[string]any{"code": 0, "data": map[string]string{"path": target}})
 	case "get_sub_path":
 		app := config.Application{Path: path}
 		api := systemPathAPI{config: store, database: app.UserDatabasePath()}

@@ -2285,3 +2285,26 @@ export async function editWebCustomization(token: string, edit?: WebCustomizatio
     throw new ApiError(result.message || "网页定制读写失败", result.code);
   return result.data;
 }
+
+const mediaFilesURL = "/api/v1/organization/files";
+export type MediaFileEntry = { name: string; path: string; directory: boolean };
+
+export async function mediaFileRoots(token: string, signal: AbortSignal) {
+  const result = await readResponse<OrganizationRoot[]>(await fetch(mediaFilesURL, { headers: { Authorization: token }, signal }));
+  if (result.code !== 0 || !Array.isArray(result.data)) throw new ApiError(result.message || "读取目录失败", result.code);
+  return result.data;
+}
+
+export async function listMediaFiles(token: string, root: string, path: string, signal: AbortSignal) {
+  const result = await readResponse<MediaFileEntry[]>(await fetch(mediaFilesURL + "?" + new URLSearchParams({ root, path }), { headers: { Authorization: token }, signal }));
+  if (result.code !== 0 || !Array.isArray(result.data)) throw new ApiError(result.message || "读取文件失败", result.code);
+  return result.data;
+}
+
+export async function renameMediaFile(token: string, path: string, name: string) {
+  const result = await readResponse<{path: string}>(await fetch(mediaFilesURL + "/rename", {
+    method: "POST", headers: { Authorization: token, "Content-Type": "application/json" }, body: JSON.stringify({ path, name }),
+  }));
+  if (result.code !== 0 || !result.data?.path) throw new ApiError(result.message || "重命名失败", result.code);
+  return result.data.path;
+}

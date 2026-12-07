@@ -156,6 +156,10 @@ func favoriteOtherClaims(ctx context.Context, r recoveryReader, d FavoriteMoveDe
 	if e := mediaRemovalClaimed(ctx, r, locations, nil, d.Receipt); e != nil {
 		return e
 	}
+	return recoveryDisposalClaims(ctx, r, locations)
+}
+
+func recoveryDisposalClaims(ctx context.Context, r recoveryReader, locations []string) error {
 	yes, e := recoveryTable(ctx, r, "GO_RECOVERY_DISPOSALS")
 	if e != nil || !yes {
 		return e

@@ -71,14 +71,11 @@ func recoveryRows(ctx context.Context, r recoveryReader, query string, args ...a
 	return result, rows.Err()
 }
 func recoveryOwnerRecords(ctx context.Context, r recoveryReader) ([]recoveryOwnerRecord, error) {
+	return readRecoveryOwners(ctx, r, false)
+}
+
+func readRecoveryOwners(ctx context.Context, r recoveryReader, activeOnly bool) ([]recoveryOwnerRecord, error) {
 	records := []recoveryOwnerRecord{}
-	jobs, err := recoveryRows(ctx, r, `SELECT ID,STATE,DEFINITION FROM GO_ORGANIZATION_JOBS ORDER BY ID`)
-	if err != nil {
-		return nil, err
-	}
-	if len(jobs) > 5000 {
-		return nil, ErrLimit
-	}
 	scrapes, err := recoveryTable(ctx, r, "GO_SCRAPE_JOBS")
 	if err != nil {
 		return nil, err
@@ -86,6 +83,23 @@ func recoveryOwnerRecords(ctx context.Context, r recoveryReader) ([]recoveryOwne
 	subtitles, err := recoveryTable(ctx, r, "GO_SUBTITLE_JOBS")
 	if err != nil {
 		return nil, err
+	}
+	jobsQuery := `SELECT ID,STATE,DEFINITION FROM GO_ORGANIZATION_JOBS`
+	if activeOnly {
+		jobsQuery += " WHERE STATE!='completed'"
+		if scrapes {
+			jobsQuery += " OR ID IN (SELECT JOB_ID FROM GO_SCRAPE_JOBS WHERE STATE IN ('pending','running'))"
+		}
+		if subtitles {
+			jobsQuery += " OR ID IN (SELECT JOB_ID FROM GO_SUBTITLE_JOBS WHERE STATE IN ('pending','running'))"
+		}
+	}
+	jobs, err := recoveryRows(ctx, r, jobsQuery+" ORDER BY ID")
+	if err != nil {
+		return nil, err
+	}
+	if len(jobs) > 5000 {
+		return nil, ErrLimit
 	}
 	for _, row := range jobs {
 		rec := recoveryOwnerRecord{kind: "organization", id: row[0], state: row[1], definition: row[2], rows: []string{}, paths: []string{}}
@@ -175,7 +189,7 @@ func recoveryOwnerRecords(ctx context.Context, r recoveryReader) ([]recoveryOwne
 	if !yes {
 		return records, nil
 	}
-	libraries, err := recoveryRows(ctx, r, `SELECT ID,STATE,DEFINITION FROM GO_LIBRARY_SCRAPE_JOBS ORDER BY ID`)
+	libraries, err := recoveryRows(ctx, r, `SELECT ID,STATE,DEFINITION FROM GO_LIBRARY_SCRAPE_JOBS WHERE (?=0 OR STATE!='completed') ORDER BY ID`, activeOnly)
 	if err != nil {
 		return nil, err
 	}

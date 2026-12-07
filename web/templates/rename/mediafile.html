@@ -402,6 +402,10 @@
     let path = $("#mediafile_modify_path").val();
     let name = $("#mediafile_modify_name").val();
     ajax_post("rename_file", {path: path, name: name}, function (ret) {
+      if (ret.code !== 0) {
+        show_fail_modal("重命名失败，请检查名称、目录权限及同名文件");
+        return;
+      }
       $("#modal-mediafile-modify").modal('hide');
       refresh_files();
     });
