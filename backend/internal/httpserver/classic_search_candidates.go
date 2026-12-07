@@ -156,6 +156,7 @@ func (b *classicSearchBatch) candidate(ctx context.Context, r externalindexer.Re
 			return nil, err
 		}
 	}
+	edition := m.ClassicEdition()
 	ep := m.Episodes
 	f := filterconfig.ResourceFilter{
 		Group: group,
@@ -163,7 +164,7 @@ func (b *classicSearchBatch) candidate(ctx context.Context, r externalindexer.Re
 			Title: title, Subtitle: sub, SizeBytes: float64(r.Size), Movie: !ep.TV, Episodes: ep.Count,
 			RequireKnown: true, UploadFactor: r.UploadFactor, DownloadFactor: r.DownloadFactor,
 		},
-		Original: r.Title, Edition: strings.TrimSpace(m.Source + " " + m.Effect), Pixels: m.Resolution,
+		Original: r.Title, Edition: edition.String(), Pixels: m.Resolution,
 		ReleaseGroup: m.Team, Separator: b.labels.ReleaseSeparator,
 		Quality: text(b.args["restype"]), Resolution: text(b.args["pix"]), Team: text(b.args["team"]),
 		Promotion: text(b.args["sp_state"]), Include: text(b.args["include"]), Exclude: text(b.args["exclude"]),
@@ -205,7 +206,7 @@ func (b *classicSearchBatch) candidate(ctx context.Context, r externalindexer.Re
 		Site: r.Indexer, SiteOrder: order, ResourceOrder: decision.Order,
 		Seeders: classicScalar(r.Seeders), Peers: classicScalar(r.Peers),
 		UploadFactor: classicScalar(r.UploadFactor), DownloadFactor: classicScalar(r.DownloadFactor),
-		Quality: brushOptionalText(m.Source), Pixels: brushOptionalText(m.Resolution), Effect: brushOptionalText(m.Effect),
+		Quality: brushOptionalText(edition.Source), Pixels: brushOptionalText(m.Resolution), Effect: brushOptionalText(edition.Effect),
 		Video: brushOptionalText(m.ClassicVideoCodec()), Team: brushOptionalText(m.Team), Poster: "", Image: "",
 	}
 	if v := b.target; v != nil {

@@ -122,7 +122,8 @@ func (a classicWebDownloads) media(ctx context.Context, i classicWebItem, user s
 	if season != "" {
 		n.Title += " " + season
 	}
-	for _, v := range []string{meta.Source, meta.Effect, meta.Resolution} {
+	edition := meta.ClassicEdition()
+	for _, v := range []string{edition.Source, edition.Effect, meta.Resolution} {
 		if v != "" {
 			n.Quality += " " + v
 		}

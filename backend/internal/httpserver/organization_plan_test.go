@@ -326,15 +326,15 @@ func TestOrganizationVideoMetadataSwitchAndRecognition(t *testing.T) {
 	}
 }
 
-func TestOrganizationPreviewExpandsVideoAndAudioFormats(t *testing.T) {
+func TestOrganizationPreviewExpandsReleaseMetadata(t *testing.T) {
 	f, source, _, input := organizationFixture(t)
-	err := config.NewStore(f.path).Update(map[string]any{"media.movie_name_format": "{title}/{title}-{videoCodec}-{audioCodec}"})
+	err := config.NewStore(f.path).Update(map[string]any{"media.movie_name_format": "{title}/{edition}/{title}-{videoCodec}-{audioCodec}-{part}"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	organizationFile(t, source, "Movie.2026.1080p.X265.10bit.DTS-HD.MA5.1.mkv")
+	organizationFile(t, source, "Movie.2026.1080p.UHD.BluRay.X265.10bit.DTS-HD.MA5.1.DoVi.PartA.mkv")
 	status, plan, body := organizationPreview(t, f, input)
-	if status != 200 || len(plan.Items) != 1 || plan.Items[0].Status != "available" || plan.Items[0].Target != "Movie/Movie-X265 10bit-DTS-HD MA 5.1.mkv" {
+	if status != 200 || len(plan.Items) != 1 || plan.Items[0].Status != "available" || plan.Items[0].Target != "Movie/BluRay DoVi UHD/Movie-X265 10bit-DTS-HD MA 5.1-PartA.mkv" {
 		t.Fatal(body)
 	}
 }

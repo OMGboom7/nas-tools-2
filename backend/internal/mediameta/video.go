@@ -46,8 +46,8 @@ func releaseVideo(title string) (string, int) {
 // ClassicVideoCodec supplies the legacy search, recognition and filename fields.
 // Native resource search can still display a codec from a compound anime tag.
 func (m Metadata) ClassicVideoCodec() string {
-	if m.animeVideoTerm != nil {
-		return *m.animeVideoTerm
+	if m.animeStyle {
+		return m.animeVideoTerm
 	}
 	return m.VideoCodec
 }

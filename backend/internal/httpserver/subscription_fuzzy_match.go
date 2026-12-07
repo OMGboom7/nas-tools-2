@@ -223,7 +223,7 @@ func (m *fuzzySubscriptionMatcher) selectCandidates(ctx context.Context, resourc
 		if !matched || item.site == nil || !rssDownloadURLAllowed(item.resource.DownloadURL) {
 			continue
 		}
-		texts := []string{item.meta.Source + " " + item.meta.Effect, item.meta.Resolution, item.meta.Team, item.revised + " " + item.subtitle, item.revised + " " + item.subtitle}
+		texts := []string{item.meta.ClassicEdition().String(), item.meta.Resolution, item.meta.Team, item.revised + " " + item.subtitle, item.revised + " " + item.subtitle}
 		if texts[2] == "" {
 			texts[2] = item.revised
 		}

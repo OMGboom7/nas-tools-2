@@ -37,9 +37,9 @@ make python-exit-status
 
 ## 当前基线
 
-[发布名测试集](../../backend/internal/mediameta/testdata/release_names.json)沿用原 Python 测试的 59 条输入，每条核对 11 个字段。Go 搜索解析链在影片类型、季、集、年份、分辨率、音频编码和视频编码这 7 个字段上全部一致。季集识别覆盖 `#13`、`S01 13-14`、`[TV 01-26 Fin]` 和 `西部世界 12.mkv`。年份和分辨率覆盖像素尺寸、方括号清晰度、连续年份及 3D 标签后的年份。
+[发布名测试集](../../backend/internal/mediameta/testdata/release_names.json)沿用原 Python 测试的 59 条输入，每条核对 11 个字段。Go 搜索解析链在影片类型、季、集、年份、分辨率、音视频编码、发行版本和分段这 9 个字段上全部一致。季集识别覆盖 `#13`、`S01 13-14`、`[TV 01-26 Fin]` 和 `西部世界 12.mkv`。年份和分辨率覆盖像素尺寸、方括号清晰度、连续年份及 3D 标签后的年份。
 
-Go 现可从 `AAC5.1`、`Atmos TrueHD 7.1`、`DTS-HD MA5.1` 等发布名读出编码和声道，同一结果用于搜索、识别接口与整理模板的 `{audioCodec}`。普通发布名中的 `H.264` 显示为 `H264`，`X265.10bit` 显示为 `X265 10bit`。旧搜索、识别和整理模板沿用旧版动漫发布名的首个独立视频标签；React 资源搜索仍可从 `HEVC-10bit` 读出编码和位深。视频字段迁移后，11 个字段完全一致的样例从 27 条增至 30 条。其余 29 条仍存在中英文片名、分段或发行版本差异。在 `backend/` 运行 `go test -tags migrationaudit -count=1 ./internal/httpserver -run '^TestReleaseNameParity$'` 可逐条查看。仓库当前跟踪 204 个 Python 文件。
+Go 现可从 `AAC5.1`、`Atmos TrueHD 7.1`、`DTS-HD MA5.1` 等发布名读出编码和声道，同一结果用于搜索、识别接口与整理模板的 `{audioCodec}`。普通发布名中的 `H.264` 显示为 `H264`，`X265.10bit` 显示为 `X265 10bit`。旧搜索、识别和整理模板沿用旧版动漫发布名的首个独立视频标签；React 资源搜索仍可从 `HEVC-10bit` 读出编码和位深。发行版本和分段迁移后，11 个字段完全一致的样例从 30 条增至 38 条。剩余 21 条的差异仅涉及中英文片名。按旧规则读取版本时会对特效去重并逆序组合，例如 `BluRay DoVi UHD`。整理预览和媒体库查找共用 `{edition}` 与保留原拼写的 `{part}`，已验证包含 `PartA` 的目标路径。在 `backend/` 运行 `go test -tags migrationaudit -count=1 ./internal/httpserver -run '^TestReleaseNameParity$'` 可逐条查看。仓库当前跟踪 204 个 Python 文件。
 
 Go 已接管 `POST /dirlist`，原 Flask 目录树处理函数已删除。旧表单继续返回 jQuery 文件树，React 文件管理页的「浏览目录与硬链接」使用同一处理函数的 JSON 表示。文件系统、媒体库、下载和同步目录共用原 Go 路径服务，精确匹配的同步目录可以跳转到对应端。使用临时目录、数据库、空 PATH 的正式程序与独立 Chrome 验证了目录跳转、显示文件和返回；竞态回归另覆盖两种表单编码、含百分号的路径、目录类别和 HTML 转义。该入口沿用目录查询的登录权限，文件操作仍使用原有文件管理接口。
 

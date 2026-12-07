@@ -65,6 +65,7 @@ func classicLocalTitle(title string, processed wordconfig.ProcessResult, meta me
 			seasons = []int{1}
 		}
 	}
+	edition := meta.ClassicEdition()
 	cn, en := mediameta.TitleNames(meta.Title)
 	info := map[string]any{
 		"id": nil, "orgid": nil, "tmdb_id": nil, "imdb_id": nil, "title": nil, "year": brushOptionalText(meta.Year),
@@ -72,8 +73,8 @@ func classicLocalTitle(title string, processed wordconfig.ProcessResult, meta me
 		"season": seasons, "episode": brushEpisodeList(ep.Episode, ep.EndEpisode), "backdrop": "../static/img/tmdb.webp", "poster": "",
 		"org_string": title, "rev_string": processed.Title, "subtitle": nil,
 		"cn_name": brushOptionalText(cn), "en_name": brushOptionalText(en),
-		"total_seasons": seasonCount, "total_episodes": ep.Count, "part": brushOptionalText(meta.Part),
-		"resource_type": brushOptionalText(meta.Source), "resource_effect": brushOptionalText(meta.Effect), "resource_pix": brushOptionalText(meta.Resolution),
+		"total_seasons": seasonCount, "total_episodes": ep.Count, "part": brushOptionalText(meta.PartLabel()),
+		"resource_type": brushOptionalText(edition.Source), "resource_effect": brushOptionalText(edition.Effect), "resource_pix": brushOptionalText(meta.Resolution),
 		"resource_team": brushOptionalText(meta.Team), "customization": brushOptionalText(meta.Customization), "video_encode": brushOptionalText(meta.ClassicVideoCodec()), "audio_encode": brushOptionalText(meta.AudioCodec),
 		"category": "", "douban_id": 0, "keyword": nil, "original_language": nil, "original_title": nil, "release_date": nil, "networks": nil, "runtime": 0,
 		"fav": "0", "rss_sites": []string{}, "search_sites": []string{}, "site": nil, "site_order": 0, "user_name": nil, "enclosure": nil,

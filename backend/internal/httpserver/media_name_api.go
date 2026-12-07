@@ -344,10 +344,11 @@ func (api mediaNameAPI) recognizeMedia(ctx context.Context, title, subtitle, for
 			episodeLink += "/episode/" + strconv.Itoa(*meta.Episodes.Episode)
 		}
 	}
+	edition := meta.ClassicEdition()
 	return &nativeRecognition{cacheKey: key, cacheHit: cached != nil, expireCache: expireCache, libraryCategory: libraryCategory, meta: meta, detail: detail, kind: kind, subtitle: processedSubtitle.Title, data: map[string]any{
 		"type": typeName, "name": meta.Title, "title": verifiedTitle, "year": year,
-		"season_episode": seasonEpisode, "part": meta.Part, "tmdbid": detail.ID, "tmdblink": link, "tmdb_S_E_link": episodeLink,
-		"category": category, "restype": meta.Source, "effect": meta.Effect, "pix": meta.Resolution,
+		"season_episode": seasonEpisode, "part": meta.PartLabel(), "tmdbid": detail.ID, "tmdblink": link, "tmdb_S_E_link": episodeLink,
+		"category": category, "restype": edition.Source, "effect": edition.Effect, "pix": meta.Resolution,
 		"team": meta.Team, "customization": meta.Customization, "video_codec": meta.ClassicVideoCodec(), "audio_codec": meta.AudioCodec,
 		"org_string": title, "rev_string": processed.Title, "ignored_words": processed.Ignored, "replaced_words": processed.Replaced, "offset_words": processed.Offsets,
 	}}, nil

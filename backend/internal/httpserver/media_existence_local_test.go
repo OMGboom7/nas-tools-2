@@ -48,6 +48,18 @@ func TestLocalMediaCoverageMovieAndSeasons(t *testing.T) {
 	if err != nil || !coverage.Complete {
 		t.Fatalf("favorite movie=%+v %v", coverage, err)
 	}
+	if err := service.configStore.Update(map[string]any{"media.movie_name_format": "{title}/{edition}/{part}/{title}"}); err != nil {
+		t.Fatal(err)
+	}
+	meta, err = mediameta.Parse("Movie.2025.1080p.UHD.BluRay.DoVi.PartA", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put("Movie/BluRay DoVi UHD/PartA/Movie.mkv")
+	coverage, err = service.nativeMediaExistence(t.Context(), meta, detail, "movie")
+	if err != nil || !coverage.Complete {
+		t.Fatalf("release edition and case-sensitive part directory=%+v %v", coverage, err)
+	}
 	if err := json.Unmarshal([]byte(`{"id":100,"name":"Show","first_air_date":"2025-01-01","seasons":[{"season_number":1,"episode_count":3}]}`), &detail); err != nil {
 		t.Fatal(err)
 	}

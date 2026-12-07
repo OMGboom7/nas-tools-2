@@ -8,7 +8,9 @@ import (
 
 // A marker must follow release context; e.g. "The Godfather Part II 1974"
 // retains its film title. Token boundaries prevent CD123/discfan substring cuts.
-var releasePartToken = regexp.MustCompile(`(?i)(?:^|[ ._\[(-])((?:PART|CD|DVD|DISK|DISC)(?:[ ._\[(-]*(?:[0-9]{1,2}|III|II|I|[ABC]))?)`)
+var releasePartToken = regexp.MustCompile(`(?i)(?:^|[ ._\[(-])(PART(?:[ ._\[(-]*(?:III|[0-9ABI]{1,2}|C))?|(?:CD|DVD|DISK|DISC)(?:[ ._\[(-]*(?:[0-9]{1,2}|III|II|I|[ABC]))?)`)
+
+var partSeparators = strings.NewReplacer(" ", "", ".", "", "_", "", "-", "", "[", "", "(", "")
 
 var manualPartToken = regexp.MustCompile(`^(?:PART(?:[0-9ABI]{0,2}|C|III)|(?:CD|DVD|DISK|DISC)[0-9]{0,2})$`)
 
@@ -62,14 +64,16 @@ func scanReleaseParts(input string, inheritedContext, explicitPart bool) (string
 		if !inheritedContext && (contextEnd < 0 || contextEnd > start) {
 			continue
 		}
-		value := strings.ToUpper(strings.NewReplacer(" ", "", ".", "", "_", "", "-", "", "[", "", "(", "").Replace(input[start:end]))
-		if value == "PART" {
+		value := partSeparators.Replace(input[start:end])
+		if strings.EqualFold(value, "PART") {
 			continue
 		}
-		if part != "" && part != value && !explicitPart {
+		if part != "" && !strings.EqualFold(part, value) && !explicitPart {
 			return "", input, errors.New("ambiguous release part")
 		}
-		part = value
+		if part == "" {
+			part = value
+		}
 		for i := start; i < end; i++ {
 			masked[i] = ' '
 		}

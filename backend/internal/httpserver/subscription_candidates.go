@@ -99,7 +99,7 @@ func planSubscriptionCandidates(ctx context.Context, input subscriptionCandidate
 		if item.meta.Episodes.TV != input.TV || !rssDownloadURLAllowed(item.resource.DownloadURL) {
 			continue
 		}
-		texts := []string{item.meta.Source + " " + item.meta.Effect, item.meta.Resolution, item.meta.Team, item.revised + " " + item.subtitle, item.revised + " " + item.subtitle}
+		texts := []string{item.meta.ClassicEdition().String(), item.meta.Resolution, item.meta.Team, item.revised + " " + item.subtitle, item.revised + " " + item.subtitle}
 		if texts[2] == "" {
 			texts[2] = item.revised
 		} // Legacy release-group fallback searches the processed title.

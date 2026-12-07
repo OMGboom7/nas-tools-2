@@ -71,3 +71,7 @@ func TestReleaseNameAudioParity(t *testing.T) {
 func TestReleaseNameVideoParity(t *testing.T) {
 	checkReleaseNameFields(t, "video_codec")
 }
+
+func TestReleaseNameEditionAndPartParity(t *testing.T) {
+	checkReleaseNameFields(t, "restype", "part")
+}
