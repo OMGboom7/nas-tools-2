@@ -20,7 +20,7 @@ cp web/backend/user.sites.bin config/default-category.yaml "$assets/"
 cp -R scripts/sqls "$assets/"
 mkdir -p "$(dirname -- "$output")"
 cd "$stage"
-flags='-s -w'
+flags="-s -w -X main.releaseVersion=v$(cat "$root/VERSION")"
 if [ "$(go env GOOS)" = windows ]; then
     arch=$(go env GOARCH)
     GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" go tool rsrc \

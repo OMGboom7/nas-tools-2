@@ -57,6 +57,7 @@ async function verifyServer(username, password) {
     const js = await fetch(new URL(script, origin));
     assert.equal(js.status, 200);
     assert.match(js.headers.get('content-type'), /javascript/);
+    assert.ok((await js.arrayBuffer()).byteLength > 0, 'download the React bundle before closing the server');
     const docs = await fetch(origin + '/api/v1/swagger.json');
     assert.ok(Object.keys((await docs.json()).paths).length > 0);
     const response = await fetch(origin + '/api/v1/user/login', {
@@ -90,6 +91,9 @@ try {
   mkdirSync(scratch);
   copyFileSync(binary, executable);
   chmodSync(executable, 0o755);
+  const version = command('--version');
+  assert.equal(version.status, 0, version.stderr);
+  assert.equal(version.stdout.trim(), 'v' + readFileSync(new URL('../VERSION', import.meta.url), 'utf8').trim());
   const fresh = join(fixture, 'config');
   for (let i = 0; i < 2; i++) {
     const init = command('--init-db');

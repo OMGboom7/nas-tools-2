@@ -28,13 +28,12 @@ subprocess.run([str(db_binary), "init-db"], check=True, env=init_env)
 if sys.argv[1:] == ["--init-db"]:
     sys.exit(0)
 
-from config import run_go_helper
+from config import APP_VERSION, run_go_helper
 import log
 from web.action import WebAction
 from web.main import App
 from app.helper import init_chrome
 from initializer import check_config, start_config_monitor, stop_config_monitor
-from version import APP_VERSION
 
 
 def sigal_handler(num, stack):

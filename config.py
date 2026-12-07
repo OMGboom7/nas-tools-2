@@ -5,6 +5,8 @@ from pathlib import Path
 from threading import Lock, RLock
 import re
 
+APP_VERSION = "v" + Path(__file__).with_name("VERSION").read_text(encoding="utf-8").strip()
+
 def go_helper_path():
     helper = os.environ.get("NASTOOL_DB_BINARY")
     if not helper:

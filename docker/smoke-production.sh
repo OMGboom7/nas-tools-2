@@ -24,6 +24,8 @@ wait_ready() {
     done
 }
 wait_ready
+version_file="$(dirname "$0")/../VERSION"
+test "$(docker exec "$container" /usr/local/bin/nas-tools-go --version)" = "v$(cat "$version_file")"
 docker exec "$container" sh -ec '
     test "$(readlink /proc/1/exe)" = /usr/local/bin/nas-tools-go || grep -qx nas-tools-go /proc/1/comm
     grep -Eq "^Uid:[[:space:]]+911([[:space:]]|$)" /proc/1/status

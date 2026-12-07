@@ -37,6 +37,8 @@ make python-exit-status
 
 ## 当前基线
 
+仓库根目录的 `VERSION` 统一提供镜像标签、独立发行版本和源码启动版本，旧的 `version.py` 已删除。通过 Make、容器或单文件脚本构建的服务支持 `--version`，版本随可执行文件保存。版本查询可在配置初始化前执行。仓库尚保留 206 个 Python 源文件。
+
 Windows 单文件发行包已接入 Go 和 React，原图标嵌入 EXE，独立配置目录及 `--init-db` 与 Linux 发行包共用实现。Windows 桌面使用通知区域打开主页、查看日志、退出，服务日志保存到配置目录下的 `logs/nas-tools.log`。仓库已删除 PyInstaller 规格、打包钩子、专属依赖和 wxPython 托盘。五个独立发布文件均从 Go 构建。交叉构建已核对 x64 GUI 子系统和图标内容；实际 Windows 桌面与升级回归由发行工作流执行，结论需以该工作流的运行记录为准。
 
 2026-12-07 Linux 的四个单文件发布名现由两个静态 Go 程序提供。AMD64、ARM64 各构建一次，同架构的常规与 musl 版本使用相同字节。发行包内置 React、站点目录、默认分类和初始化脚本，保留程序旁的 `config/`、显式 `NASTOOL_CONFIG` 以及 `--init-db`。本机以同一打包入口生成宿主版本，在空 PATH 下使用新、旧两套临时数据库各启动两次，验证了登录、React 资源、健康检查和两份升级前 SQLite 备份。两份最终 ELF 又分别在断网 Linux 虚拟机中通过首次初始化、两轮新旧账户登录、React 页面、健康检查、重启与数据库备份完整性检查。ARM64 原生运行，AMD64 使用 Rosetta 翻译。原生 AMD64 机器与实际 NAS 仍待验收。Windows 单文件与托盘仍走 PyInstaller。

@@ -10,6 +10,7 @@ WORKDIR /build/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 WORKDIR /build
+COPY VERSION ./
 COPY backend/cmd backend/cmd
 COPY backend/internal backend/internal
 COPY package/build-standalone.sh package/

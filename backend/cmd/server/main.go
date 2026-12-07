@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/0xforee/nas-tools/backend/internal/mediaserver"
 	"log/slog"
 	"os"
@@ -39,7 +40,14 @@ import (
 	"github.com/0xforee/nas-tools/backend/internal/transferhistory"
 )
 
+// Official builds set this from the repository's VERSION file at link time.
+var releaseVersion = "dev"
+
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Fprintln(os.Stdout, releaseVersion)
+		return
+	}
 	if err := configureInstallation(); err != nil {
 		slog.Error("installation configuration failed", "error", err)
 		os.Exit(1)

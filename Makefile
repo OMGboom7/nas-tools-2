@@ -7,13 +7,13 @@ backend-dev:
 		NASTOOL_SITE_CATALOG="$${NASTOOL_SITE_CATALOG:-$$root/web/backend/user.sites.bin}" \
 		NASTOOL_DEFAULT_CATEGORY="$${NASTOOL_DEFAULT_CATEGORY:-$$root/config/default-category.yaml}" \
 		NASTOOL_INIT_SQL_DIR="$${NASTOOL_INIT_SQL_DIR:-$$root/scripts/sqls}" \
-		go run ./cmd/server
+		go run -ldflags="-X main.releaseVersion=v$$(cat ../VERSION)" ./cmd/server
 
 backend-test:
 	cd backend && go test ./...
 
 backend-build:
-	cd backend && mkdir -p bin && go build -o bin/nas-tools-go ./cmd/server
+	cd backend && mkdir -p bin && go build -ldflags="-X main.releaseVersion=v$$(cat ../VERSION)" -o bin/nas-tools-go ./cmd/server
 
 db-build:
 	cd backend && mkdir -p bin && go build -trimpath -o bin/ ./cmd/nas-tools-db

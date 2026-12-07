@@ -7,9 +7,8 @@ from app.media.tmdbv3api.as_obj import AsObj
 from app.media.meta import MetaInfo
 from app.utils import ExceptionUtils, SystemUtils, RequestUtils, IpUtils
 from app.utils.types import MediaType
-from config import Config, run_go_helper
+from config import APP_VERSION, Config, run_go_helper
 from app.media.tmdbv3api import TMDbException
-from version import APP_VERSION
 
 
 class WebUtils:

@@ -12,9 +12,10 @@ WORKDIR /build/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
+COPY VERSION ./
 ARG TARGETOS
 ARG TARGETARCH
-RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/nas-tools-go ./cmd/server
+RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.releaseVersion=v$(cat VERSION)" -o /out/nas-tools-go ./cmd/server
 RUN mkdir -p /out/licenses \
     && cp "$(go list -m -f '{{.Dir}}' github.com/longbridgeapp/opencc)/LICENSE" /out/licenses/opencc-LICENSE \
     && cp "$(go list -m -f '{{.Dir}}' github.com/liuzl/da)/LICENSE" /out/licenses/da-LICENSE \
