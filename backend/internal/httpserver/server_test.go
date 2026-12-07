@@ -489,3 +489,38 @@ func TestPublicAPIDocumentation(t *testing.T) {
 		t.Fatal("classic REST specification", err, w.Code, spec.BasePath, len(spec.Paths))
 	}
 }
+
+func TestRobotsPolicyWithAndWithoutFrontend(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<title>SPA fallback</title>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dist := range []string{"", dir} {
+		h, err := newHandler(config.Config{FrontendDist: dist, DisableLegacy: true}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, method := range []string{"GET", "POST", "HEAD", "OPTIONS", "PUT"} {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(method, "/robots.txt", nil))
+			switch method {
+			case "OPTIONS", "PUT":
+				want := 405
+				if method == "OPTIONS" {
+					want = 204
+				}
+				if w.Code != want || w.Header().Get("Allow") != "GET, HEAD, POST, OPTIONS" {
+					t.Fatal(method, w.Code, w.Header())
+				}
+			default:
+				body := "User-agent: *\nDisallow: /\n"
+				if method == "HEAD" {
+					body = ""
+				}
+				if w.Code != 200 || w.Header().Get("Content-Type") != "text/plain; charset=utf-8" || w.Body.String() != body {
+					t.Fatal(method, w.Code, w.Body.String())
+				}
+			}
+		}
+	}
+}

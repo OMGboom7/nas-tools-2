@@ -3,6 +3,7 @@ package httpserver
 import (
 	"context"
 	"crypto/rand"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -221,6 +223,7 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", health)
+	mux.HandleFunc("/robots.txt", serveRobots)
 	var nativeAuth *nativeAuthentication
 	var nativeConfig *config.Store
 	var nativeSystemConfig *systemconfig.Store
@@ -1378,6 +1381,23 @@ func buildRuntimeRoutes(cfg config.Config, transport http.RoundTripper, runnerOu
 	}
 	*runnerOut = rssRunner
 	return logging(handler), nil
+}
+
+//go:embed robots.txt
+var robotsPolicy string
+
+func serveRobots(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodPost:
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		http.ServeContent(w, r, "robots.txt", time.Time{}, strings.NewReader(robotsPolicy))
+	case http.MethodOptions:
+		w.Header().Set("Allow", "GET, HEAD, POST, OPTIONS")
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		w.Header().Set("Allow", "GET, HEAD, POST, OPTIONS")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
 }
 
 func health(response http.ResponseWriter, _ *http.Request) {

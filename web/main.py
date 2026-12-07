@@ -18,7 +18,7 @@ from urllib import parse
 from urllib.parse import quote, unquote
 
 from dotenv import load_dotenv
-from flask import Flask, request, json, render_template, make_response, session, send_from_directory, send_file, \
+from flask import Flask, request, json, render_template, make_response, session, send_file, \
     redirect, Response
 from flask_compress import Compress
 from flask_cors import CORS
@@ -1190,12 +1190,6 @@ def dirlist():
         r.append('加载路径失败: %s' % str(e))
     r.append('</ul>')
     return make_response(''.join(r), 200)
-
-
-# 禁止搜索引擎
-@App.route('/robots.txt', methods=['GET', 'POST'])
-def robots():
-    return send_from_directory("", "robots.txt")
 
 
 # 响应企业微信消息
